@@ -21,7 +21,7 @@
     },
     "author": "FullStacked",
     "license": "MIT",
-    "description": "The Portable JavaScript Runtime",
+    "description": "Run JavaScript and TypeScript projects with Node.js and browser APIs in the same file. Written by you or your coding agent and running in the browser already built into your devices.",
     "homepage": "https://fullstacked.org",
     "repository": {
         "type": "git",

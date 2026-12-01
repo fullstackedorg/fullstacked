@@ -7,11 +7,12 @@
   </a>
 </p>
 
-<h3 align="center">Build anything. Run it everywhere.</h3>
+<h3 align="center">Build in JavaScript. Run it on every device you own.</h3>
 
 <p align="center">
   Run JavaScript and TypeScript projects with Node.js and browser APIs in the same file.<br>
-  No server to start, no build to configure. Build on your computer, then pull and run the same project on your phone.
+  Written by you or your coding agent and running in the browser already built into your devices.<br>
+  Build at the speed of thought.
 </p>
 
 <p align="center">
@@ -27,7 +28,13 @@
   <a href="#download">Download</a>
 </p>
 
-![FullStacked on a computer: clone a project, install it and run it, right in the app](https://files.fullstacked.org/fullstacked.png)
+Use it for dashboards, trackers, team tools and anything you want on your phone as much as on your computer. No separate frontend, no API layer, no server, and nothing to deploy: push a change, pull it, and it runs on iPhone, iPad, Android, Mac, Windows and Linux.
+
+![FullStacked on a computer: clone a project, install it and run it, right in FullStacked](https://files.fullstacked.org/fullstacked.png)
+
+## Writing software is cheap now. Running it is too.
+
+Your agent writes a tool in minutes. FullStacked takes care of everything after that: no build to configure, no server to host, nothing to deploy. Make software for this week, change it every day, and start over when you need something else.
 
 ## One file. Both worlds.
 
@@ -42,7 +49,7 @@ Your UI and your logic run in the same JavaScript context, bridged to a native c
 
 ## Get started
 
-From `npm install` to your phone: build locally, push to Git, run it everywhere.
+From `npm install` to your phone: build locally, push to Git, run it on every device.
 
 **1. Install.** Add FullStacked to any JavaScript or TypeScript project.
 
@@ -82,7 +89,7 @@ git commit -am "first version"
 git push
 ```
 
-**5. Run it everywhere.** Open the FullStacked app on any device, pull and run.
+**5. Run it on every device.** Open FullStacked on any device, pull and run.
 
 ```sh
 git clone https://github.com/you/my-project
@@ -91,9 +98,19 @@ npm install
 fullstacked
 ```
 
+### Build with your coding agent
+
+A FullStacked project is a normal JavaScript project, so Claude Code, Cursor or any coding agent works in it as is. Ask for what you want, mention FullStacked and `index.tsx`, then run `npx fullstacked` to see the result. The [docs](https://docs.fullstacked.org) list every Node.js module that's available, so point your agent there before it reaches for one.
+
+## When FullStacked isn't the right fit
+
+- **A public website for everyone.** FullStacked runs projects for you and the people you share them with, on their own devices. To serve the open web, use a web host.
+- **A server.** `http`, `child_process` and `vm` aren't available. Use `fetch` to call servers, and Node.js, Deno or Bun to write them.
+- **Heavy native work.** Projects run in the webview with a Go core underneath. Games pushing the GPU or video editing belong in a native toolkit.
+
 ## Download
 
-Install FullStacked in your projects and get the app on every device. The app opens on a shell: clone a repository and run it.
+Add FullStacked to your projects and get it on every device. It opens on a shell: clone a repository and run it.
 
 **Stable** releases are the ones to use.
 
@@ -117,7 +134,7 @@ Install FullStacked in your projects and get the app on every device. The app op
 
 See [Releases](https://docs.fullstacked.org/contributing/releases) for how versions and channels work.
 
-If a project takes over the app, <kbd>Cmd+Shift+T</kbd> (Apple), <kbd>Ctrl+Shift+T</kbd> (Windows, Linux, Android) or holding three fingers on a touch screen for 1.5s restarts it on the shell in [safe mode](https://docs.fullstacked.org/getting-started#safe-mode).
+If a project takes over FullStacked, <kbd>Cmd+Shift+T</kbd> (Apple), <kbd>Ctrl+Shift+T</kbd> (Windows, Linux, Android) or holding three fingers on a touch screen for 1.5s restarts it on the shell in [safe mode](https://docs.fullstacked.org/getting-started#safe-mode).
 
 ## The Node.js you know, on every device
 
@@ -137,7 +154,7 @@ Projects import Node's built-in modules as they would in Node (`node:` prefix or
 
 ## FullStacked Cloud
 
-Want to jumpstart your development? [FullStacked Cloud](https://fullstacked.cloud) gives you and your AI agent every resource to build any tool you imagine: Git hosting, managed databases, private network access and an MCP server. One click connects the app.
+Want to jumpstart your development? [FullStacked Cloud](https://fullstacked.cloud) gives you and your AI agent every resource to build any tool you imagine: Git hosting, managed databases, private network access and an MCP server. One click connects FullStacked.
 
 - Postgres, Redis, MongoDB and S3 in one click
 - Share a project and it's on your team's devices instantly

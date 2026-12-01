@@ -1,6 +1,8 @@
 # FullStacked
 
-**Code, run and share JavaScript projects anywhere: Node's APIs on every device, iOS and Android included.**
+**Build in JavaScript. Run it on every device you own.**
+
+Run JavaScript and TypeScript projects with Node.js and browser APIs in the same file. Written by you or your coding agent and running in the browser already built into your devices. Build at the speed of thought.
 
 FullStacked is a runtime for projects written in TypeScript and JavaScript. A project imports `node:fs`, `node:net` or `node:crypto`, uses npm packages, and draws its UI with the DOM, all in the same file. FullStacked bundles and runs it on macOS, Windows, Linux, iOS, iPadOS, Android and ChromeOS, or from a terminal with Node.
 
