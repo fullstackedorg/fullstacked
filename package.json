@@ -42,5 +42,8 @@
         "cpu-features": false,
         "ssh2": false,
         "@parcel/watcher": false
+    },
+    "overrides": {
+        "tar": "^8.1.0"
     }
 }

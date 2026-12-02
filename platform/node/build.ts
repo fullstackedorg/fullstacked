@@ -2,6 +2,8 @@ import path from "node:path";
 import url from "node:url";
 import fs from "node:fs";
 import child_process from "node:child_process";
+import crypto from "node:crypto";
+import os from "node:os";
 import esbuild from "esbuild";
 import {
     arch,
@@ -60,8 +62,40 @@ const binding = {
 const bindingFilePath = path.resolve(currentDirectory, "gyp", "binding.gyp");
 fs.writeFileSync(bindingFilePath, JSON.stringify(binding, null, 4));
 
+/**
+ * The Node.js headers for node-gyp as a local file, checked against SHASUMS256.txt. node-gyp 13
+ * streams its own download into tar.extract(), which tar 8 no longer accepts, and every tar 7 has
+ * advisories (GHSA-25mm-r35j-6hgm...). From a file, node-gyp extracts with tar.extract({ file }),
+ * which tar 8 supports. Drop this (and the tar override) once node-gyp depends on tar 8
+ * (https://github.com/nodejs/node-gyp/pull/3396).
+ */
+async function nodeHeaders(): Promise<string | null> {
+    const url = process.release.headersUrl;
+    if (!url) return null;
+    const name = path.basename(new URL(url).pathname);
+    const file = path.join(os.tmpdir(), `fullstacked-${name}`);
+    if (fs.existsSync(file)) return file;
+    const get = async (u: string) => {
+        const res = await fetch(u);
+        if (!res.ok) throw new Error(`${res.status} downloading ${u}`);
+        return Buffer.from(await res.arrayBuffer());
+    };
+    const [tarball, sums] = await Promise.all([
+        get(url),
+        get(new URL("SHASUMS256.txt", url).href)
+    ]);
+    const sha = crypto.createHash("sha256").update(tarball).digest("hex");
+    if (!sums.toString().split("\n").includes(`${sha}  ${name}`)) {
+        throw new Error(`checksum mismatch for ${url}`);
+    }
+    fs.writeFileSync(file, tarball);
+    return file;
+}
+
+const headers = await nodeHeaders();
+
 child_process.execSync(
-    `npx node-gyp --directory=${path.resolve(currentDirectory, "gyp")} --arch=${arch} clean configure build`,
+    `npx node-gyp --directory=${path.resolve(currentDirectory, "gyp")} --arch=${arch}${headers ? ` --tarball=${JSON.stringify(headers)}` : ""} clean configure build`,
     {
         env: {
             ...process.env,
