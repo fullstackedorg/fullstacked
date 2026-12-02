@@ -1,0 +1,43 @@
+# docs.fullstacked.org: docs/ as a static site, built by the stable release of @fullstacked/docs
+# (https://github.com/fullstackedorg/docs). Settings > Pages > Source must be "GitHub Actions".
+name: Docs
+
+on:
+    push:
+        branches: [main]
+        paths: ["docs/**", ".github/workflows/docs.yml"]
+    workflow_dispatch:
+
+permissions:
+    contents: read
+    pages: write
+    id-token: write
+
+concurrency:
+    group: pages
+    cancel-in-progress: false
+
+jobs:
+    build:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v7
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: lts/*
+            # Title and description from docs/_config.yml, URL from docs/CNAME, "Edit" links from
+            # the GitHub Actions environment.
+            - run: npx --yes @fullstacked/docs@latest build docs --out _site
+            - uses: actions/upload-pages-artifact@v5
+              with:
+                  path: _site
+
+    deploy:
+        needs: build
+        runs-on: ubuntu-latest
+        environment:
+            name: github-pages
+            url: ${{ steps.deployment.outputs.page_url }}
+        steps:
+            - id: deployment
+              uses: actions/deploy-pages@v5
