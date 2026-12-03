@@ -1,6 +1,7 @@
 package git
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -92,7 +93,7 @@ func TestCheckoutTagsCreatedAfterClone(t *testing.T) {
 	}
 
 	localDir := t.TempDir()
-	if _, err := git.PlainClone(localDir, &git.CloneOptions{URL: remoteDir}); err != nil {
+	if _, err := CustomCloneContext(context.Background(), localDir, &git.CloneOptions{URL: remoteDir}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -161,7 +162,7 @@ func TestFetchAll(t *testing.T) {
 		t.Fatal(err)
 	}
 	localDir := t.TempDir()
-	if _, err := git.PlainClone(localDir, &git.CloneOptions{URL: remoteDir}); err != nil {
+	if _, err := CustomCloneContext(context.Background(), localDir, &git.CloneOptions{URL: remoteDir}); err != nil {
 		t.Fatal(err)
 	}
 

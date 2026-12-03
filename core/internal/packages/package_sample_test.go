@@ -20,6 +20,11 @@ func TestPackageSampleExactLockfileMatch(t *testing.T) {
 		httpClient = origClient
 	}()
 
+	// the reference lockfile comes from npm itself
+	if _, err := exec.LookPath("npm"); err != nil {
+		t.Skip("npm is not installed")
+	}
+
 	// 1. Prepare temp directory for npm install --package-lock-only reference
 	sampleBytes, err := os.ReadFile("test/package-sample.json")
 	if err != nil {

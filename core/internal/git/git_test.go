@@ -1,6 +1,7 @@
 package git
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -93,7 +94,7 @@ func TestPullPushAlreadyUpToDate(t *testing.T) {
 	}
 	defer os.RemoveAll(localDir)
 
-	_, err = git.PlainClone(localDir, &git.CloneOptions{
+	_, err = CustomCloneContext(context.Background(), localDir, &git.CloneOptions{
 		URL: remoteDir,
 	})
 	if err != nil {
