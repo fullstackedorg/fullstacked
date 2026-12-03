@@ -1244,16 +1244,6 @@ func checkout(directory string, ref string, create bool, tunnel string) (*types.
 			}
 			defer dir.Close()
 
-			refType, remote, err := dir.FindRefType(ctx, ref)
-			if err != nil {
-				store.StreamError(ctx, streamId, err)
-				return
-			}
-
-			if create {
-				refType = RefBranch
-			}
-
 			repository, err := dir.Repository()
 			if err != nil {
 				store.StreamError(ctx, streamId, err)
@@ -1266,9 +1256,40 @@ func checkout(directory string, ref string, create bool, tunnel string) (*types.
 				return
 			}
 
+			// like `git checkout -b`, a new branch starts at HEAD and
+			// carries local changes (staged, unstaged, untracked) over
+			if create {
+				err = worktree.Checkout(&git.CheckoutOptions{
+					Branch: plumbing.NewBranchReferenceName(ref),
+					Create: true,
+					Keep:   true,
+				})
+				if err != nil {
+					store.StreamError(ctx, streamId, err)
+					return
+				}
+				store.StreamChunk(ctx, streamId, nil, true)
+				return
+			}
+
+			refType, remote, err := dir.FindRefType(ctx, ref)
+			if err != nil {
+				store.StreamError(ctx, streamId, err)
+				return
+			}
+
 			progress := &GitStream{
 				ctx:      ctx,
 				streamId: streamId,
+			}
+
+			// go-git moves HEAD before it checks the worktree, so a refused
+			// checkout (local changes) would leave HEAD on the target
+			// while the files and index still match the previous ref
+			previousHead, err := repository.Storer.Reference(plumbing.HEAD)
+			if err != nil {
+				store.StreamError(ctx, streamId, err)
+				return
 			}
 
 			switch refType {
@@ -1303,12 +1324,12 @@ func checkout(directory string, ref string, create bool, tunnel string) (*types.
 				if err == nil {
 					err = worktree.Checkout(&git.CheckoutOptions{
 						Branch: plumbing.NewBranchReferenceName(ref),
-						Create: create,
 					})
 				}
 			}
 
 			if err != nil {
+				repository.Storer.SetReference(previousHead)
 				store.StreamError(ctx, streamId, err)
 				return
 			}

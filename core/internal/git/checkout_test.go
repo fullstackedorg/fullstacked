@@ -1,6 +1,7 @@
 package git
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -199,5 +200,77 @@ func TestFetchAll(t *testing.T) {
 	remoteRef, err := repo.Reference(plumbing.NewRemoteReferenceName("origin", branch), true)
 	if err != nil || remoteRef.Hash() != second {
 		t.Errorf("origin/%s not updated: %v", branch, err)
+	}
+}
+
+// Creating a branch starts it at HEAD, so local changes (staged, unstaged and
+// untracked) carry over to it untouched, like `git checkout -b`.
+func TestCheckoutCreateKeepsLocalChanges(t *testing.T) {
+	dir := t.TempDir()
+	repo, err := git.PlainInit(dir, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := commitFile(t, repo, dir, "v1")
+	initial, err := repo.Head()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "staged.txt"), []byte("staged"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	w, _ := repo.Worktree()
+	if _, err := w.Add("staged.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "file.txt"), []byte("unstaged"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "untracked.txt"), []byte("untracked"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, stream := mockStreamContext(t, dir)
+	s, err := checkout(dir, "feature", true, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runStream(t, ctx, stream, s); err != nil {
+		t.Fatalf("checkout -b with local changes: %v", err)
+	}
+
+	head, err := repo.Head()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if head.Name() != plumbing.NewBranchReferenceName("feature") || head.Hash() != first {
+		t.Errorf("HEAD is %s at %s, want refs/heads/feature at %s", head.Name(), head.Hash(), first)
+	}
+	for file, want := range map[string]string{"file.txt": "unstaged", "staged.txt": "staged", "untracked.txt": "untracked"} {
+		if content, _ := os.ReadFile(filepath.Join(dir, file)); string(content) != want {
+			t.Errorf("%s is %q, want %q", file, content, want)
+		}
+	}
+	status, err := w.Status()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := status.File("staged.txt").Staging; s != git.Added {
+		t.Errorf("staged.txt staging status is %q, want Added", s)
+	}
+	if s := status.File("file.txt").Worktree; s != git.Modified {
+		t.Errorf("file.txt worktree status is %q, want Modified", s)
+	}
+
+	// switching to an existing branch with local changes is refused
+	s, err = checkout(dir, initial.Name().Short(), false, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := runStream(t, ctx, stream, s); !errors.Is(err, git.ErrUnstagedChanges) {
+		t.Errorf("checkout of an existing branch with local changes: got %v, want %v", err, git.ErrUnstagedChanges)
+	}
+	if head, _ := repo.Head(); head.Name() != plumbing.NewBranchReferenceName("feature") {
+		t.Errorf("refused checkout moved HEAD to %s", head.Name())
 	}
 }
