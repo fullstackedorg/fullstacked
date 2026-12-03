@@ -10,12 +10,14 @@ import {
     type GitBranch,
     type GitCommit,
     type GitHead,
+    type GitLFSFile,
     type GitProxy,
     type GitStatus,
     type GitTag,
     HasGit,
     Head,
     Init,
+    LFSFiles,
     Log,
     Merge,
     Pull,
@@ -204,6 +206,15 @@ export function restore(directory: string, ...files: string[]) {
     });
 }
 
+// the files committed as Git LFS pointers, like `git lfs ls-files`
+export function lfsFiles(directory: string): Promise<GitLFSFile[]> {
+    return globalThis.fullstacked.bridge({
+        mod: Git,
+        fn: LFSFiles,
+        data: [directory]
+    });
+}
+
 export function setConfig(
     directory: string,
     key: string,
@@ -234,6 +245,7 @@ const git = {
     checkout,
     merge,
     restore,
+    lfsFiles,
     setConfig,
     createGitAuthManager
 };

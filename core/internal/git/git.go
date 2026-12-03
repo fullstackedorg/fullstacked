@@ -50,6 +50,7 @@ const (
 	Restore   GitFn = 15
 	SetConfig GitFn = 16
 	Fetch     GitFn = 17
+	LFSFiles  GitFn = 18
 )
 
 // 2026-06-15
@@ -260,7 +261,7 @@ func Switch(
 			}
 		}
 
-		return reset(path.ResolveWithContext(ctx, data[0].Data.(string)), hard, files)
+		return reset(ctx, path.ResolveWithContext(ctx, data[0].Data.(string)), hard, files)
 	case Branch:
 		response.Type = types.CoreResponseStream
 
@@ -316,7 +317,7 @@ func Switch(
 		return nil
 	case Merge:
 		response.Type = types.CoreResponseData
-		return merge(path.ResolveWithContext(ctx, data[0].Data.(string)), data[1].Data.(string))
+		return merge(ctx, path.ResolveWithContext(ctx, data[0].Data.(string)), data[1].Data.(string))
 	case Restore:
 		response.Type = types.CoreResponseData
 		files := []string{}
@@ -325,7 +326,7 @@ func Switch(
 				files = append(files, f.Data.(string))
 			}
 		}
-		return restore(path.ResolveWithContext(ctx, data[0].Data.(string)), files)
+		return restore(ctx, path.ResolveWithContext(ctx, data[0].Data.(string)), files)
 	case Fetch:
 		response.Type = types.CoreResponseStream
 		tunnel := ""
@@ -333,6 +334,14 @@ func Switch(
 			tunnel = data[1].Data.(string)
 		}
 		response.Stream = fetch(path.ResolveWithContext(ctx, data[0].Data.(string)), tunnel)
+		return nil
+	case LFSFiles:
+		response.Type = types.CoreResponseData
+		files, err := lfsFiles(path.ResolveWithContext(ctx, data[0].Data.(string)))
+		if err != nil {
+			return err
+		}
+		response.Data = files
 		return nil
 	case SetConfig:
 		response.Type = types.CoreResponseData
@@ -526,6 +535,10 @@ func add(directory string, path string) error {
 		return err
 	}
 
+	if err := dir.lfsStoreAdded(path); err != nil {
+		return err
+	}
+
 	if path == "." {
 		err = worktree.AddWithOptions(&git.AddOptions{
 			All: true,
@@ -535,7 +548,11 @@ func add(directory string, path string) error {
 		_, err = worktree.Add(path)
 	}
 
-	return err
+	if err != nil {
+		return err
+	}
+
+	return dir.lfsRefreshIndex()
 }
 
 type GitAuthor struct {
@@ -751,6 +768,13 @@ func clone(
 				}
 			}
 
+			// the clone stays even when LFS files could not download:
+			// a later checkout or pull downloads them
+			if err := lfsPullDirectory(ctx, directory, tunnel, proxy, options.Progress); err != nil {
+				store.StreamError(ctx, streamId, err)
+				return
+			}
+
 			store.StreamChunk(ctx, streamId, nil, true)
 		},
 	}, nil
@@ -931,6 +955,11 @@ func pull(directory string, tunnel string) (*types.ResponseStream, error) {
 				err = nil
 			}
 
+			// also when up to date: retries files that could not download before
+			if err == nil {
+				err = dir.lfsPull(ctx, options.Progress)
+			}
+
 			if err != nil {
 				store.StreamError(ctx, streamId, err)
 				return
@@ -1016,6 +1045,12 @@ func push(directory string, tunnel string) (*types.ResponseStream, error) {
 				},
 			}
 
+			// the LFS objects go first: pushed pointers must lead somewhere
+			if err := dir.lfsPush(ctx, options.Progress); err != nil {
+				store.StreamError(ctx, streamId, err)
+				return
+			}
+
 			clientOpts, err := dir.getClientOptions(ctx, urlStr, false)
 			if err == nil {
 				options.ClientOptions = clientOpts
@@ -1049,7 +1084,7 @@ func push(directory string, tunnel string) (*types.ResponseStream, error) {
 	}, nil
 }
 
-func reset(directory string, hard bool, files []string) error {
+func reset(ctx *types.Context, directory string, hard bool, files []string) error {
 	dir, err := OpenGitDirectory(directory)
 
 	if err != nil {
@@ -1074,10 +1109,17 @@ func reset(directory string, hard bool, files []string) error {
 		mode = git.HardReset
 	}
 
-	return worktree.Reset(&git.ResetOptions{
+	err = worktree.Reset(&git.ResetOptions{
 		Files: files,
 		Mode:  mode,
 	})
+
+	// a mixed reset leaves the worktree as it is
+	if err != nil || !hard {
+		return err
+	}
+
+	return dir.lfsPull(ctx, nil)
 }
 
 type GitBranch struct {
@@ -1334,12 +1376,17 @@ func checkout(directory string, ref string, create bool, tunnel string) (*types.
 				return
 			}
 
+			if err := dir.lfsPull(ctx, progress); err != nil {
+				store.StreamError(ctx, streamId, err)
+				return
+			}
+
 			store.StreamChunk(ctx, streamId, nil, true)
 		},
 	}, nil
 }
 
-func merge(directory string, branchName string) error {
+func merge(ctx *types.Context, directory string, branchName string) error {
 	dir, err := OpenGitDirectory(directory)
 
 	if err != nil {
@@ -1371,9 +1418,15 @@ func merge(directory string, branchName string) error {
 		return err
 	}
 
-	return worktree.Reset(&git.ResetOptions{
+	err = worktree.Reset(&git.ResetOptions{
 		Mode: git.HardReset,
 	})
+
+	if err != nil {
+		return err
+	}
+
+	return dir.lfsPull(ctx, nil)
 }
 
 // errNeedsFreshAuth reports whether the cached credentials of a host were refused: 401 (none or
@@ -1575,7 +1628,7 @@ func setConfig(directory string, key string, value string) error {
 	return repo.SetConfig(cfg)
 }
 
-func restore(directory string, paths []string) error {
+func restore(ctx *types.Context, directory string, paths []string) error {
 	dir, err := OpenGitDirectory(directory)
 
 	if err != nil {
@@ -1589,9 +1642,15 @@ func restore(directory string, paths []string) error {
 		return err
 	}
 
-	return worktree.Restore(&git.RestoreOptions{
+	err = worktree.Restore(&git.RestoreOptions{
 		Staged:   true,
 		Worktree: true,
 		Files:    paths,
 	})
+
+	if err != nil {
+		return err
+	}
+
+	return dir.lfsPull(ctx, nil)
 }

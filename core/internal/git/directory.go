@@ -42,13 +42,7 @@ type GitDirectory struct {
 }
 
 func OpenGitDirectory(directory string) (*GitDirectory, error) {
-	var repository *git.Repository
-	var err error
-	if USE_CUSTOM_FS {
-		repository, err = CustomOpen(directory)
-	} else {
-		repository, err = git.PlainOpen(directory)
-	}
+	repository, err := openRepository(directory)
 
 	if err != nil {
 		return nil, err
@@ -77,13 +71,7 @@ func (r *GitDirectory) Repository() (*git.Repository, error) {
 		return r.repository, nil
 	}
 
-	var repository *git.Repository
-	var err error
-	if USE_CUSTOM_FS {
-		repository, err = CustomOpen(r.Directory)
-	} else {
-		repository, err = git.PlainOpen(r.Directory)
-	}
+	repository, err := openRepository(r.Directory)
 
 	if err != nil {
 		return nil, err
@@ -113,6 +101,37 @@ func (r *GitDirectory) Worktree() (*git.Worktree, error) {
 func (r *GitDirectory) getClientOptions(ctx *types.Context, urlStr string, forcePrompt bool) ([]client.Option, error) {
 	clientOptions := []client.Option{}
 
+	baseTransport, hasCustomClient, err := r.roundTripper(true)
+	if err != nil {
+		return nil, err
+	}
+	if hasCustomClient {
+		customClient := &nethttp.Client{
+			Transport: baseTransport,
+		}
+		clientOptions = append(clientOptions, client.WithHTTPClient(customClient))
+	}
+
+	auth, err := RequestAuth(ctx, urlStr, forcePrompt)
+	if err != nil {
+		if forcePrompt {
+			return nil, err
+		}
+	} else {
+		clientOptions = append(clientOptions, client.WithHTTPAuth(&HTTPBasicAuth{
+			GitAuth: auth,
+		}))
+	}
+
+	return clientOptions, nil
+}
+
+// roundTripper builds the transport of the repository's HTTP requests:
+// through its tunnel or reverse proxy, with its extra headers. Requests to
+// another host than the remote (Git LFS storage) skip the tunnel, which
+// only reaches the remote, and the extra headers, which are meant for it.
+// The bool reports whether it differs from the default transport.
+func (r *GitDirectory) roundTripper(remoteHost bool) (nethttp.RoundTripper, bool, error) {
 	var baseTransport nethttp.RoundTripper = nethttp.DefaultTransport
 	var transport *nethttp.Transport
 	hasCustomClient := false
@@ -121,10 +140,10 @@ func (r *GitDirectory) getClientOptions(ctx *types.Context, urlStr string, force
 	var proxyHeaders map[string]string
 
 	// 1. Resolve basic transport
-	if r.Tunnel != "" {
+	if r.Tunnel != "" && remoteHost {
 		t := tunnel.FindTunnel(r.Tunnel)
 		if t == nil {
-			return nil, errors.New("tunnel not found")
+			return nil, false, errors.New("tunnel not found")
 		}
 		transport = &nethttp.Transport{
 			DialContext: func(netCtx context.Context, network, addr string) (net.Conn, error) {
@@ -187,6 +206,11 @@ func (r *GitDirectory) getClientOptions(ctx *types.Context, urlStr string, force
 		hasCustomClient = true
 	}
 
+	// a proxy still gets its headers from the reverse proxy
+	if !remoteHost {
+		return baseTransport, hasCustomClient, nil
+	}
+
 	// 4. Add extra headers wrapping
 	if r.Proxy != nil && r.Proxy.Url != "" {
 		if len(r.Proxy.Headers) > 0 {
@@ -216,25 +240,7 @@ func (r *GitDirectory) getClientOptions(ctx *types.Context, urlStr string, force
 		}
 	}
 
-	if hasCustomClient {
-		customClient := &nethttp.Client{
-			Transport: baseTransport,
-		}
-		clientOptions = append(clientOptions, client.WithHTTPClient(customClient))
-	}
-
-	auth, err := RequestAuth(ctx, urlStr, forcePrompt)
-	if err != nil {
-		if forcePrompt {
-			return nil, err
-		}
-	} else {
-		clientOptions = append(clientOptions, client.WithHTTPAuth(&HTTPBasicAuth{
-			GitAuth: auth,
-		}))
-	}
-
-	return clientOptions, nil
+	return baseTransport, hasCustomClient, nil
 }
 
 func (r *GitDirectory) LsRemote(ctx *types.Context, remoteName string) ([]*plumbing.Reference, error) {
