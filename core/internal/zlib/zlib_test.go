@@ -529,7 +529,7 @@ func TestStreamErrors(t *testing.T) {
 // context (Close) stop them, whatever the decoder was waiting for
 func TestStreamGoroutines(t *testing.T) {
 	ctx := newTestContext()
-	before := runtime.NumGoroutine()
+	before := settledGoroutines()
 	deflated := vector(t, "deflate")
 	var handles []float64
 	for i := range 60 {
@@ -563,6 +563,21 @@ func TestStreamGoroutines(t *testing.T) {
 	if n := runtime.NumGoroutine(); n > before {
 		t.Errorf("%d goroutines left", n-before)
 	}
+}
+
+// settledGoroutines counts the goroutines once those of earlier tests are
+// done exiting: the count stays the same over several samples
+func settledGoroutines() int {
+	n, same := runtime.NumGoroutine(), 0
+	for deadline := time.Now().Add(2 * time.Second); same < 5 && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+		if m := runtime.NumGoroutine(); m == n {
+			same++
+		} else {
+			n, same = m, 0
+		}
+	}
+	return n
 }
 
 func TestHandleLimit(t *testing.T) {
