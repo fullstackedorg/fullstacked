@@ -2,6 +2,7 @@ package path
 
 import (
 	"fullstackedorg/fullstacked/types"
+	"path/filepath"
 	"testing"
 )
 
@@ -13,8 +14,9 @@ func TestRelativeToCwd(t *testing.T) {
 		Cwd: "/",
 	}
 
+	// native separators, like filepath.Rel
 	res := RelativeToCwd(ctx, "/home/user/directory/file.ts")
-	expected := "directory/file.ts"
+	expected := filepath.FromSlash("directory/file.ts")
 	if res != expected {
 		t.Errorf("Expected %q, got %q", expected, res)
 	}
@@ -41,6 +43,7 @@ func TestJoinUnderRoot(t *testing.T) {
 	}
 	for p, expected := range under {
 		res, ok := JoinUnderRoot(root, p)
+		expected = filepath.FromSlash(expected)
 		if !ok || res != expected {
 			t.Errorf("JoinUnderRoot(%q) = %q, %v; expected %q, true", p, res, ok, expected)
 		}

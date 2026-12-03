@@ -39,8 +39,12 @@ func dialHub(
 }
 
 func transientDialError(err error) bool {
-	return errors.Is(err, syscall.ECONNRESET) ||
-		errors.Is(err, syscall.EPIPE) ||
+	for _, reset := range resetErrnos {
+		if errors.Is(err, reset) {
+			return true
+		}
+	}
+	return errors.Is(err, syscall.EPIPE) ||
 		errors.Is(err, io.EOF) ||
 		errors.Is(err, io.ErrUnexpectedEOF)
 }
