@@ -4,6 +4,7 @@ import assert from "node:assert";
 import test, { suite } from "node:test";
 import run from "../../core/internal/bundle/lib/run/index.ts";
 import contexts from "../../core/internal/bundle/lib/contexts/index.ts";
+import nodeFs from "node:fs";
 import {
     mergeUint8Arrays,
     serialize
@@ -120,5 +121,20 @@ suite("contexts - registry", () => {
             await contexts.close(child);
         }
         await assert.rejects(contexts.get(255), /no running context/);
+    });
+
+    test("reload builds nothing: it only asks the page to load again", async () => {
+        const dir = "test/contexts/reload-check";
+        nodeFs.mkdirSync(dir, { recursive: true });
+        nodeFs.writeFileSync(`${dir}/index.ts`, "export {};\n");
+        const child = await run(dir);
+        try {
+            // a build now fails: a reload that built would answer its errors
+            nodeFs.writeFileSync(`${dir}/index.ts`, "export const = ;\n");
+            await assert.rejects(contexts.reload(child), /no page to reload/);
+        } finally {
+            await contexts.close(child);
+            nodeFs.rmSync(dir, { recursive: true, force: true });
+        }
     });
 });

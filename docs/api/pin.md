@@ -83,7 +83,7 @@ Opens a link the way the shell does, for a context that stands in for it (FullSt
 
 ## runLink
 
-What `run -l <link> <directory>` does: runs the project as built, without a build, opens its window and hands it the link once its deeplink plugin registers. A pinned project that runs already is brought to the front and gets the link instead (`resumed: true`).
+What `run -l <link> <directory>` does: runs the project as built, without a build, opens its window and hands it the link once its deeplink plugin registers. A pinned project that runs already is brought to the front and gets the link instead (`resumed: true`): the core picks one of its running contexts by the claims of their deeplink plugins, like a link from the OS, each declining in turn. When every one declines, the project runs again for the link, in a new window (`resumed: false`).
 
 The link only reaches the target project. An open link from the OS opens a new shell window and reaches it alone (see [plugin](plugin.md#deeplink)).
 

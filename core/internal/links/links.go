@@ -225,6 +225,13 @@ func Choose(link Link) []candidate {
 			candidates = append(candidates, c)
 		}
 	}
+	order(candidates)
+	return candidates
+}
+
+// order sorts candidates best first: rank, specificity, the window focused
+// last, then the oldest context
+func order(candidates []candidate) {
 	sort.SliceStable(candidates, func(i, j int) bool {
 		a, b := candidates[i], candidates[j]
 		if a.rank != b.rank {
@@ -238,7 +245,45 @@ func Choose(link Link) []candidate {
 		}
 		return a.ctx.Id < b.ctx.Id
 	})
-	return candidates
+}
+
+// Resume hands an open link to one of a project's running contexts (its pin
+// tapped while it runs), picked by their claims as Open picks a main
+// context, each declining in turn. It answers the context that took the
+// link, or that keeps it for its first deeplink plugin when none is
+// registered yet, else -1: every one declined (FullStacked Cloud's window of
+// another sign-in authority), and the caller starts the project again for
+// the link, in a window of its own.
+func Resume(raw string, ctxs []*types.Context) int {
+	link, ok := Parse(raw)
+	if !ok || len(ctxs) == 0 {
+		return -1
+	}
+	var candidates []candidate
+	var waiting *types.Context
+	for _, ctx := range ctxs {
+		if c, ok := rankOf(ctx, link); ok {
+			candidates = append(candidates, c)
+		} else if c.queue && waiting == nil {
+			waiting = ctx
+		}
+	}
+	order(candidates)
+	for _, c := range candidates {
+		if c.queue {
+			queueDeepLink(c.ctx, raw)
+			return int(c.ctx.Id)
+		}
+		if deliverDeepLink(c.ctx, raw, answerTimeout) {
+			return int(c.ctx.Id)
+		}
+	}
+	if len(candidates) == 0 && waiting != nil {
+		// a project without a deeplink plugin yet: the first it registers
+		queueDeepLink(waiting, raw)
+		return int(waiting.Id)
+	}
+	return -1
 }
 
 // how long a handler has to answer before the next context gets the link

@@ -2,6 +2,9 @@ import fs from "../fs/index.ts";
 
 let isAutoResizeDisabled = false;
 
+// dispatched by the host on the page's window when the window moved
+export const WINDOW_MOVE_EVENT = "fullstacked-window-move";
+
 export function disableAutoWindowSize() {
     isAutoResizeDisabled = true;
 }
@@ -65,6 +68,9 @@ export async function setup() {
     let defaultSize = process.env.WINDOW_SIZE;
 
     globalThis.addEventListener("resize", onResize);
+    // a window move fires no resize: the desktop hosts dispatch this one
+    // (docs/contributing/porting-a-host.md), so a reload keeps the position
+    globalThis.addEventListener(WINDOW_MOVE_EVENT, onResize);
 
     if (isAutoResizeDisabled) {
         return;

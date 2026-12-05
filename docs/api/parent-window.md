@@ -10,7 +10,7 @@ At startup, before the project's code runs, the bridge calls `parentWindow.setup
 
 1. If the host can't resize windows (it doesn't answer `GET /resize`), it does nothing.
 2. It applies `process.env.WINDOW_SIZE` if set, otherwise the size saved in `/.git/window-size.txt`. `kiosk` is restored as `fullscreen`.
-3. It saves the window's size to `/.git/window-size.txt` on every resize, debounced by 200 ms.
+3. It saves the window's size and position to `/.git/window-size.txt` on every resize and every move, debounced by 200 ms. Moves are reported by the host (`fullstacked-window-move`): macOS, Windows and Qt on X11. GTK 4 and Wayland have no window position.
 
 Sizes are strings: `"<width>:<height>:<x>:<y>"`, `"fullscreen"` (maximized) or `"kiosk"`.
 

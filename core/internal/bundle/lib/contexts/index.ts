@@ -5,7 +5,6 @@ import { Core } from "../@types/index.ts";
 import type { ContextInfo } from "../@types/store.ts";
 import type { Duplex } from "../bridge/duplex.ts";
 import type { EventEmitter } from "../bridge/eventEmitter.ts";
-import { bundle, prepare } from "../bundle/index.ts";
 import path from "../path/index.ts";
 
 export type { ContextInfo };
@@ -70,34 +69,17 @@ export async function close(
     });
 }
 
-export type ReloadResult = {
-    // build errors and warnings (esbuild messages): with errors, the page
-    // was not reloaded
-    Errors: any[];
-    Warnings: any[];
-};
-
 /**
- * Builds the project of a context again (a bundle, or `prepare` in transform
- * mode) and reloads its page in place: same context id and window. Its
- * plugins and streams reset as on any page reload, the contexts it ran keep
- * running without a parent. With build errors, nothing is reloaded.
+ * Reloads the page of a context in place, like a browser reload: same
+ * context id and window. Nothing is built. Its plugins and streams reset as
+ * on any page reload, the contexts it ran keep running without a parent.
  */
-export async function reload(context: ContextRef): Promise<ReloadResult> {
-    const info = await get(context);
-    // relative to this context's root: absolute for path.resolve
-    const result = info.transform
-        ? await prepare(info.directory)
-        : await bundle(info.directory);
-    if (result.Errors?.length) {
-        return { Errors: result.Errors, Warnings: result.Warnings ?? [] };
-    }
+export async function reload(context: ContextRef): Promise<void> {
     await globalThis.fullstacked.bridge({
         mod: Contexts,
         fn: Reload,
-        data: refData(info)
+        data: refData(context)
     });
-    return { Errors: [], Warnings: result.Warnings ?? [] };
 }
 
 /**

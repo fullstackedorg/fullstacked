@@ -82,4 +82,4 @@ The FullStacked app's shell also handles `fullstacked:///command/<url-encoded co
 
 ## Which window gets a link
 
-A link from the OS goes to one main window, never to every project: the one whose deeplink plugin claims it, else the window focused last that allows it, else a new window ([deeplink plugins](api/plugin.md#deeplink)). A project gets a link only from the window that runs it. With several FullStacked Cloud windows open, one per sign-in authority, a pin goes to the window of its authority.
+A link from the OS goes to one main window, never to every project: the one whose deeplink plugin claims it, else the window focused last that allows it, else a new window ([deeplink plugins](api/plugin.md#deeplink)). A project gets a link only from the window that runs it. With several FullStacked Cloud windows open, one per sign-in authority, a pin goes to the window of its authority. The same goes for the windows of a project the shell runs: a pin of a running project goes to the window whose claims pick it, the others declining in turn, and to a new window of the project when every one declines.

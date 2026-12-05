@@ -35,7 +35,7 @@ The CLI (`npx fullstacked`) can't focus a browser tab: `focus` answers that it i
 reload <id>
 ```
 
-Builds the project again and reloads its page in place: same id, same window. Build errors are printed and nothing is reloaded. As with any page reload, the project's plugins and streams start over. The projects it ran keep running, without a parent.
+Reloads the project's page in place, like a browser reload: same id, same window. Nothing is built: a bundled project loads its last build again (run `bundle <dir>` first to pick up edits), while a project run in transform mode picks up its edited files on reload, as always. As with any page reload, the project's plugins and streams start over. The projects it ran keep running, without a parent.
 
 ## kill
 

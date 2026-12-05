@@ -13,6 +13,7 @@ import (
 	"fullstackedorg/fullstacked/internal/frames"
 	"fullstackedorg/fullstacked/internal/fs"
 	"fullstackedorg/fullstacked/internal/git"
+	"fullstackedorg/fullstacked/internal/links"
 	"fullstackedorg/fullstacked/internal/net"
 	"fullstackedorg/fullstacked/internal/os"
 	"fullstackedorg/fullstacked/internal/packages"
@@ -332,6 +333,23 @@ func Switch(
 		// store.TakeOpenLink), the others answer -1: with no taker, the host
 		// starts a main context, as at launch, and sends it the link.
 		direct := len(data) > 1 && data[1].Type == types.BOOLEAN && data[1].Data.(bool)
+		if direct && len(data) > 2 && data[2].Type == types.STRING {
+			// a project's running contexts (its directory, in the caller's
+			// root), the one its claims pick first: its id, -1 when every one
+			// declined (pin.resume in the lib)
+			found, err := store.FindContexts(ctx, data[2].Data.(string))
+			if err != nil {
+				return err
+			}
+			running := []*types.Context{}
+			for _, info := range found {
+				if c, err := store.ContextFor(ctx, info.Id, info.Serial); err == nil {
+					running = append(running, c)
+				}
+			}
+			response.Data = float64(links.Resume(url, running))
+			return nil
+		}
 		if direct {
 			// to the caller itself, or a context in its root or under it,
 			// the rule of contexts close, reload and focus

@@ -515,8 +515,31 @@ class SafeKeyFilter : public QObject {
         }
 };
 
+// A move fires no resize in the page: tell it, so it saves the window's frame
+// (parentWindow) and a reload keeps the position. Wayland gives windows no
+// position, so this only ever fires on X11.
+class MoveFilter : public QObject {
+    public:
+        MoveFilter(QtWindow *window, QObject *parent)
+            : QObject(parent), window(window) {
+        }
+
+    protected:
+        bool eventFilter(QObject *obj, QEvent *event) override {
+            if (event->type() == QEvent::Move) {
+                window->evaluateJavaScript(
+                    "dispatchEvent(new Event(\"fullstacked-window-move\"))");
+            }
+            return QObject::eventFilter(obj, event);
+        }
+
+    private:
+        QtWindow *window;
+};
+
 void QtWindow::init() {
     windowQt = new QMainWindow();
+    windowQt->installEventFilter(new MoveFilter(this, windowQt));
     windowQt->setWindowTitle("FullStacked");
     windowQt->resize(800, 600);
     // links claimed alike go to the window focused last

@@ -68,6 +68,10 @@ namespace FullStacked
                 if (args.DidPositionChange)
                 {
                     this.controller?.NotifyParentWindowPositionChanged();
+                    // a move fires no resize in the page: tell it, so it saves the
+                    // window's frame (parentWindow) and a reload keeps the position
+                    _ = this.coreWebView2?.ExecuteScriptAsync(
+                        "dispatchEvent(new Event(\"fullstacked-window-move\"))");
                 }
                 if (args.DidSizeChange)
                 {

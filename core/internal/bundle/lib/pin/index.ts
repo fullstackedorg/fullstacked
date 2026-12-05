@@ -1,4 +1,6 @@
-import { Pins } from "../@types/index.ts";
+import { Core, Pins } from "../@types/index.ts";
+import { DeepLink } from "../@types/router.ts";
+import path from "../path/index.ts";
 import { Add, List, Remove, Resolve } from "../@types/pins.ts";
 import type { Pin, Resolved } from "../@types/pins.ts";
 import fs from "../fs/index.ts";
@@ -325,28 +327,31 @@ export async function runLink(
 }
 
 /**
- * Resumes a running project for its open link: its running context (a
- * lookup by directory, orphans included, one with a window first) comes to
- * the front (when the host can) and gets the link, with
- * `plugin.deeplink(link, ctx)`. Null when the project isn't running.
+ * Resumes a running project for its open link: the core hands the link to
+ * one of the project's running contexts (a lookup by directory, orphans
+ * included), picked by the claims of their deeplink plugins like a link from
+ * the OS, each declining in turn, and the one that took it comes to the
+ * front (when the host can). Null when the project isn't running, or when
+ * every running context declined the link (FullStacked Cloud's window of
+ * another sign-in authority): the caller starts the project again for it.
  */
 export async function resume(
     link: string,
     directory: string
 ): Promise<{ ctx: number; focused: boolean } | null> {
-    const running = (await contexts.find(directory)).sort(
-        (a, b) => Number(b.window) - Number(a.window)
-    );
-    if (!running.length) return null;
-    const target = running[0];
+    const ctx = (await globalThis.fullstacked.bridge({
+        mod: Core,
+        fn: DeepLink,
+        data: [link, true, path.resolve(directory)]
+    })) as number;
+    if (ctx < 0) return null;
     let focused = true;
     try {
-        await contexts.focus(target);
+        await contexts.focus(ctx);
     } catch {
         focused = false;
     }
-    await plugin.deeplink(link, target.id);
-    return { ctx: target.id, focused };
+    return { ctx, focused };
 }
 
 // a link for a command line: its quotes, backslashes and spaces are

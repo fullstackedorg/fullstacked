@@ -269,3 +269,50 @@ func TestTheSameLinkTwiceIsOpenedOnce(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 	}
 }
+
+// a pin tapped while its project runs (pin.resume): the project's windows,
+// by their claims, each declining in turn; -1 asks for a new one
+func TestAPinGoesToTheRunningWindowOfItsAuthorityElseANewOne(t *testing.T) {
+	root := setup(t)
+	cloud := filepath.Join(root, "cloud")
+	fsc := window(t, cloud, map[string]any{"claims": Claims{
+		Prefers: []Claim{{Project: "cloud", Params: map[string]string{"authority": "", "ath": ""}}},
+		Allows:  []Claim{{Project: "cloud"}},
+	}})
+	acme := window(t, cloud, map[string]any{"claims": Claims{
+		Prefers: []Claim{{Project: "cloud", Params: map[string]string{"ath": "acme"}}},
+		Allows:  []Claim{{Project: "cloud"}},
+	}})
+	var asked []uint8
+	declines := map[uint8]bool{}
+	deliverDeepLink = func(ctx *types.Context, link string, timeout time.Duration) bool {
+		asked = append(asked, ctx.Id)
+		return !declines[ctx.Id]
+	}
+	running := []*types.Context{fsc, acme}
+
+	if got := Resume("fullstacked:///run/cloud?ath=acme", running); got != int(acme.Id) {
+		t.Fatalf("the acme window first: %d, asked %v", got, asked)
+	}
+	asked = nil
+	if got := Resume("fullstacked:///run/cloud", running); got != int(fsc.Id) || len(asked) != 1 {
+		t.Fatalf("no authority: FullStacked Cloud's window: %d, asked %v", got, asked)
+	}
+
+	// only FullStacked Cloud's window runs, and declines another authority's pin
+	asked, declines = nil, map[uint8]bool{fsc.Id: true}
+	if got := Resume("fullstacked:///run/cloud?ath=chicoine", []*types.Context{fsc}); got != -1 {
+		t.Fatalf("declined: a new window, got %d", got)
+	}
+
+	// a project without a deeplink plugin yet keeps the link for its first
+	var queued []string
+	queueDeepLink = func(ctx *types.Context, link string) { queued = append(queued, link) }
+	bare := window(t, filepath.Join(root, "demo"))
+	if got := Resume("fullstacked:///run/demo?x=1", []*types.Context{bare}); got != int(bare.Id) || len(queued) != 1 {
+		t.Fatalf("queued for the project: %d %v", got, queued)
+	}
+	if Resume("fullstacked:///run/demo", nil) != -1 {
+		t.Fatal("not running")
+	}
+}

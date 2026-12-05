@@ -36,6 +36,12 @@ class ResizeHelper: NSObject {
             name: NSWindow.didResizeNotification,
             object: window
         )
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleWindowMove(_:)),
+            name: NSWindow.didMoveNotification,
+            object: window
+        )
     }
 
     func stopObservingWindow() {
@@ -43,6 +49,7 @@ class ResizeHelper: NSObject {
             NotificationCenter.default.removeObserver(self, name: NSWindow.didChangeScreenNotification, object: window)
             NotificationCenter.default.removeObserver(self, name: NSApplication.didChangeScreenParametersNotification, object: nil)
             NotificationCenter.default.removeObserver(self, name: NSWindow.didResizeNotification, object: window)
+            NotificationCenter.default.removeObserver(self, name: NSWindow.didMoveNotification, object: window)
             observedWindow = nil
         }
     }
@@ -58,6 +65,16 @@ class ResizeHelper: NSObject {
             lastRequestedWidth = activeWindow.frame.width
             lastRequestedHeight = activeWindow.frame.height
         }
+    }
+
+    // A move fires no resize in the page: tell it, so it saves the window's
+    // frame (parentWindow) and a reload puts the window back where it was
+    @objc func handleWindowMove(_ notification: Notification) {
+        if isChangingScreen { return }
+        guard let activeWindow = observedWindow ?? self.webView?.window,
+              !activeWindow.styleMask.contains(.fullScreen) else { return }
+        self.webView?.evaluateJavaScript(
+            "dispatchEvent(new Event(\"fullstacked-window-move\"))")
     }
 
     @objc func handleScreenChange(_ notification: Notification) {
