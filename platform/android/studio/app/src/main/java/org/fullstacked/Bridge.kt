@@ -123,7 +123,7 @@ class Bridge(private val ctxId: Int, private val webView: () -> WebView) {
 
     // [id u8][length u32 BE][response], length 0 when the core framed it
     private fun appendReply(replies: ByteArrayOutputStream, payload: ByteArray) {
-        val response = try { Core.callMessage(payload) } catch (_: Exception) { null }
+        val response = try { Core.callMessage(ctxId, payload) } catch (_: Exception) { null }
         val length = response?.size ?: 0
         replies.write(payload[1].toInt())
         replies.write(length ushr 24)
@@ -157,8 +157,9 @@ class Bridge(private val ctxId: Int, private val webView: () -> WebView) {
     private val syncAwaiters = HashMap<Int, (String) -> Unit>()
     private val syncResponses = HashMap<Int, String>()
 
+    // in this page's context only, whatever the payload names
     private fun call(payload: ByteArray): String =
-        Base64.getEncoder().encodeToString(Core.coreCall(payload))
+        Base64.getEncoder().encodeToString(Core.coreCall(ctxId, payload))
 
     private fun resolveSync(key: Int, response: String) {
         val awaiter = synchronized(syncLock) {

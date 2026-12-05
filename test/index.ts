@@ -38,8 +38,18 @@ let tests = [
     "./node/index.ts",
     "./transform/index.ts",
     "./run/index.ts",
-    ...pluginTests()
+    "./contexts/index.ts",
+    "./pin/index.ts",
+    ...pluginTests(),
+    ...shellTests()
 ];
+
+// The shell's tests live in its repository (shell/test/index.ts), run when
+// the submodule is checked out
+function shellTests() {
+    const test = "../shell/test/index.ts";
+    return fs.existsSync(new URL(test, import.meta.url)) ? [test] : [];
+}
 
 // A plugin's tests live in its own repository (plugins/<name>/test/index.ts):
 // they run when the submodule is checked out, and are skipped when it is not.
@@ -58,7 +68,7 @@ const definedTests = process.argv
 if (definedTests.length > 0) {
     tests = definedTests.map((test) => {
         // plugins/<name>/test is a plugin's own suite, outside test/
-        let t = test.startsWith("plugins/")
+        let t = test.startsWith("plugins/") || test.startsWith("shell/")
             ? "../" + test
             : "." + test.replace(/^test/, "");
         if (!t.endsWith(".ts")) {

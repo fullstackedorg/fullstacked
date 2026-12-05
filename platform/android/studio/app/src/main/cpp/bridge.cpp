@@ -56,11 +56,11 @@ JNIEXPORT void JNICALL Java_org_fullstacked_Core_stop
 }
 
 JNIEXPORT jint JNICALL Java_org_fullstacked_Core_call
-        (JNIEnv *env, jobject thiz, jbyteArray payload) {
+        (JNIEnv *env, jobject thiz, jint ctxId, jbyteArray payload) {
     int length = env->GetArrayLength(payload);
     jbyte* buffer = env->GetByteArrayElements(payload, nullptr);
 
-    int responseSize = call(static_cast<void*>(buffer), length);
+    int responseSize = call(static_cast<uint8_t>(ctxId), static_cast<void*>(buffer), length);
 
     env->ReleaseByteArrayElements(payload, buffer, JNI_ABORT);
 
@@ -70,12 +70,12 @@ JNIEXPORT jint JNICALL Java_org_fullstacked_Core_call
 // Thread safe: the core synchronizes per context, responses are returned
 // directly instead of being stored by request id.
 JNIEXPORT jbyteArray JNICALL Java_org_fullstacked_Core_callWithResponse
-        (JNIEnv *env, jobject thiz, jbyteArray payload) {
+        (JNIEnv *env, jobject thiz, jint ctxId, jbyteArray payload) {
     int length = env->GetArrayLength(payload);
     jbyte* buffer = env->GetByteArrayElements(payload, nullptr);
 
     int size = 0;
-    void* response = callWithResponse(static_cast<void*>(buffer), length, &size);
+    void* response = callWithResponse(static_cast<uint8_t>(ctxId), static_cast<void*>(buffer), length, &size);
 
     env->ReleaseByteArrayElements(payload, buffer, JNI_ABORT);
 
@@ -155,12 +155,12 @@ JNIEXPORT jbyteArray JNICALL Java_org_fullstacked_Core_handleRequest
 // A call received on a message channel: null when the core put a large
 // response on the frame stream
 JNIEXPORT jbyteArray JNICALL Java_org_fullstacked_Core_callMessage
-        (JNIEnv *env, jobject thiz, jbyteArray payload) {
+        (JNIEnv *env, jobject thiz, jint ctxId, jbyteArray payload) {
     int length = env->GetArrayLength(payload);
     jbyte* buffer = env->GetByteArrayElements(payload, nullptr);
 
     int size = 0;
-    void* response = callMessage(static_cast<void*>(buffer), length, &size);
+    void* response = callMessage(static_cast<uint8_t>(ctxId), static_cast<void*>(buffer), length, &size);
 
     env->ReleaseByteArrayElements(payload, buffer, JNI_ABORT);
 
@@ -238,6 +238,37 @@ JNIEXPORT void JNICALL Java_org_fullstacked_Core_setOnStreamData
         (JNIEnv *env, jobject thiz) {
     __android_log_print(ANDROID_LOG_VERBOSE, "org.fullstacked.core", "setOnStreamData");
     setOnStreamData(reinterpret_cast<void*>(streamDataCallback));
+}
+
+JNIEXPORT jint JNICALL Java_org_fullstacked_Core_openURL
+        (JNIEnv *env, jobject thiz, jstring link) {
+    const char *chars = env->GetStringUTFChars(link, nullptr);
+    std::string copy(chars);
+    env->ReleaseStringUTFChars(link, chars);
+    return openURL(const_cast<char*>(copy.c_str()));
+}
+
+// Core.onOpenWindow, looked up on a Java thread: a core thread finds only
+// the system classes
+jclass coreClass = nullptr;
+jmethodID onOpenWindowMethod = nullptr;
+
+// every context declined a link: Core.onOpenWindow opens a main window
+void openWindowCallback(char *link) {
+    JNIEnv *env = nullptr;
+    if (coreClass == nullptr || javaVm->AttachCurrentThread(&env, nullptr) != JNI_OK) return;
+    jstring url = env->NewStringUTF(link);
+    env->CallStaticVoidMethod(coreClass, onOpenWindowMethod, url);
+    env->DeleteLocalRef(url);
+}
+
+JNIEXPORT void JNICALL Java_org_fullstacked_Core_setOnOpenWindow
+        (JNIEnv *env, jobject thiz) {
+    if (coreClass == nullptr) {
+        coreClass = (jclass)(env->NewGlobalRef(env->FindClass("org/fullstacked/Core")));
+        onOpenWindowMethod = env->GetStaticMethodID(coreClass, "onOpenWindow", "(Ljava/lang/String;)V");
+    }
+    setOnOpenWindow(reinterpret_cast<void*>(openWindowCallback));
 }
 
 JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved) {

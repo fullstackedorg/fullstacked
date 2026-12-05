@@ -3,6 +3,7 @@ package store
 import (
 	"fullstackedorg/fullstacked/internal/serialization"
 	"fullstackedorg/fullstacked/types"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -142,5 +143,49 @@ func TestSafeModeEnv(t *testing.T) {
 	ctx, _ = GetContext(normal)
 	if _, ok := ctx.Env[SafeEnv]; ok {
 		t.Fatalf("normal context after SetEnvironmentData has SAFE: %v", ctx.Env)
+	}
+}
+
+// the shell, which gets the OS's open links, is the oldest context a host
+// started for a window of its own: a shell window opened while the previous
+// one closes, or a second one that outlives the first, takes over once the
+// older one ends or exits; contexts started by run never do
+func TestHostContextTakesOneOpenLink(t *testing.T) {
+	root := t.TempDir()
+	mkdirs(t, root, "demo")
+
+	host := NewHostContext(root, root, false)
+	t.Cleanup(func() { EndContext(host) })
+	if !TakeOpenLink(ctxOf(t, host)) {
+		t.Fatal("a host context just started didn't take the open link")
+	}
+	if TakeOpenLink(ctxOf(t, host)) {
+		t.Fatal("a host context took a second open link")
+	}
+
+	child := NewChildContext(ctxOf(t, host), filepath.Join(root, "demo"), false)
+	t.Cleanup(func() { EndContext(child) })
+	plain := NewContext(root, root, false)
+	t.Cleanup(func() { EndContext(plain) })
+	if TakeOpenLink(ctxOf(t, child)) || TakeOpenLink(ctxOf(t, plain)) {
+		t.Fatal("a context started by run took an open link")
+	}
+
+	// a window open for a while (its page loaded) opens a new one instead
+	loaded := NewHostContext(root, root, true)
+	t.Cleanup(func() { EndContext(loaded) })
+	OpenControlStream(ctxOf(t, loaded), 7)
+	if TakeOpenLink(ctxOf(t, loaded)) {
+		t.Fatal("a host context with its page loaded took an open link")
+	}
+
+	exited := NewHostContext(root, root, false)
+	t.Cleanup(func() { EndContext(exited) })
+	ctx := ctxOf(t, exited)
+	ctxMutex.Lock()
+	ctx.Exited = true
+	ctxMutex.Unlock()
+	if TakeOpenLink(ctx) {
+		t.Fatal("an exited host context took an open link")
 	}
 }

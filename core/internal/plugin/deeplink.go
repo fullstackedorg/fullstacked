@@ -106,3 +106,64 @@ func unexpiredDeepLinks(pending []types.PendingDeepLink) []types.PendingDeepLink
 	}
 	return kept
 }
+
+// DeepLinkPlugin is what routing reads of a deeplink plugin of a context:
+// the data it registered with (its claims, see package links)
+type DeepLinkPlugin struct {
+	Id   uint8
+	Data []byte
+}
+
+// DeepLinkPlugins are the deeplink plugins of ctx, their data copied
+func DeepLinkPlugins(ctx *types.Context) []DeepLinkPlugin {
+	ensurePlugins(ctx)
+	ctx.PluginsMutex.Lock()
+	defer ctx.PluginsMutex.Unlock()
+	var plugins []DeepLinkPlugin
+	for _, p := range ctx.Plugins {
+		if p.Type == types.PluginTypeDeepLink {
+			plugins = append(plugins, DeepLinkPlugin{Id: p.Id, Data: append([]byte(nil), p.Data.Data...)})
+		}
+	}
+	return plugins
+}
+
+// the plugin calls of DeliverDeepLink (Call, replaced in tests)
+var callPlugin = Call
+
+// DeliverDeepLink calls every deeplink plugin of ctx with url and tells
+// whether one handled it: a handler that returns false declines, anything
+// else handles it (handlers written before routing return nothing). A plugin
+// that fails or doesn't answer within timeout declines; its late answer is
+// ignored. With no deeplink plugin, it declines at once.
+func DeliverDeepLink(ctx *types.Context, url string, timeout time.Duration) bool {
+	plugins := DeepLinkPlugins(ctx)
+	if len(plugins) == 0 {
+		return false
+	}
+	answers := make(chan bool, len(plugins))
+	for _, p := range plugins {
+		go func(id uint8) {
+			response, err := callPlugin(ctx, id, []types.SerializableData{url})
+			if err != nil {
+				fmt.Println("deeplink plugin error:", err.Error())
+				answers <- false
+				return
+			}
+			declined := len(response) > 0 && response[0].Type == types.BOOLEAN && !response[0].Data.(bool)
+			answers <- !declined
+		}(p.Id)
+	}
+	deadline := time.After(timeout)
+	for range plugins {
+		select {
+		case handled := <-answers:
+			if handled {
+				return true
+			}
+		case <-deadline:
+			return false
+		}
+	}
+	return false
+}

@@ -595,8 +595,20 @@ function hybridCall(channel: Channel, postMinSize: number) {
 // GET /resize
 async function installUI() {
     const fullstacked = globalThis.fullstacked;
-    fullstacked.open = (ctx: number) => {
-        nativeFetch(`/open?ctx=${ctx}`);
+    fullstacked.open = (ctx: number, pin?: string) => {
+        nativeFetch(
+            `/open?ctx=${ctx}` + (pin ? `&pin=${encodeURIComponent(pin)}` : "")
+        );
+    };
+    // false where the host can't focus windows (404, the Node CLI)
+    fullstacked.focus = async (ctx: number) => {
+        const response = await nativeFetch(`/focus?ctx=${ctx}`);
+        if (response.status === 404) return false;
+        if (!response.ok) {
+            const message = (await response.text()).trim();
+            throw new Error(message || "could not focus the window");
+        }
+        return true;
     };
     fullstacked.exit = () => {
         nativeFetch("/exit").finally(() => {

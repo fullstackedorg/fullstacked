@@ -9,6 +9,7 @@
 #include <QCoreApplication>
 #include <QDesktopServices>
 #include <QGuiApplication>
+#include <QTimer>
 #include <QIcon>
 #include <QKeyEvent>
 #include <QKeySequence>
@@ -18,6 +19,7 @@
 #include <QScreen>
 #include <QShortcut>
 #include <QStyleHints>
+#include <QThread>
 #include <QUrl>
 #include <QUrlQuery>
 #include <QWebEngineFullScreenRequest>
@@ -260,6 +262,10 @@ bool AuthWebEnginePage::acceptNavigationRequest(const QUrl &url,
     }
 
     return QWebEnginePage::acceptNavigationRequest(url, type, isMainFrame);
+}
+
+void QtGUI::runOnMain(std::function<void()> task) {
+    QMetaObject::invokeMethod(qApp, std::move(task), Qt::QueuedConnection);
 }
 
 int QtGUI::run(int &argc, char **argv, std::function<void()> onReady,
@@ -513,6 +519,14 @@ void QtWindow::init() {
     windowQt = new QMainWindow();
     windowQt->setWindowTitle("FullStacked");
     windowQt->resize(800, 600);
+    // links claimed alike go to the window focused last
+    QObject::connect(qApp, &QGuiApplication::focusWindowChanged, windowQt,
+                     [this](QWindow *focused) {
+                         if (focused && windowQt &&
+                             focused == windowQt->windowHandle()) {
+                             Core::focused(ctx);
+                         }
+                     });
 
     auto *shortcutCtrl =
         new QShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_T), windowQt);
@@ -602,7 +616,26 @@ void QtWindow::init() {
     webEngineView->load(url);
 
     windowQt->setCentralWidget(webEngineView);
+    // shown once the event loop runs: the pin's app id, given right after
+    // (setPin), is read when the window first shows
+    QTimer::singleShot(0, windowQt, [this]() { showWindow(); });
+}
+
+// Qt gives a window the app id (Wayland) of the application's desktop file
+// name, read when the window first shows: the pin's for the window of a
+// pinned project, its own entry in the dock with the pin's icon (as GTK
+// does per window), then FullStacked's again for the others. X11 has one
+// WM_CLASS per application in Qt: the window stays under FullStacked.
+void QtWindow::showWindow() {
+    if (!windowQt || windowQt->isVisible()) return;
+    if (pinAppId.empty()) {
+        windowQt->show();
+        return;
+    }
+    const QString appDesktopFileName = QGuiApplication::desktopFileName();
+    QGuiApplication::setDesktopFileName(QString::fromStdString(pinAppId));
     windowQt->show();
+    QGuiApplication::setDesktopFileName(appDesktopFileName);
 }
 
 void QtWindow::handleSchemeRequest(QWebEngineUrlRequestJob *job) {
@@ -648,10 +681,62 @@ void QtWindow::handleSchemeRequest(QWebEngineUrlRequestJob *job) {
         if (query.hasQueryItem("ctx")) {
             uint8_t targetCtx =
                 static_cast<uint8_t>(query.queryItemValue("ctx").toUInt());
-            QTimer::singleShot(
-                0, [targetCtx]() { App::instance->open(targetCtx); });
+            std::string pinKey =
+                query.queryItemValue("pin", QUrl::FullyDecoded).toStdString();
+            QTimer::singleShot(0, [targetCtx, pinKey]() {
+                App::instance->open(targetCtx, pinKey);
+            });
         }
         auto *buffer = new QBuffer();
+        buffer->open(QIODevice::ReadOnly);
+        job->reply("text/plain", buffer);
+        return;
+    }
+
+    if (path == "/focus" || path == "/pin" || path == "/unpin") {
+        QUrlQuery query(url);
+        int status = 400;
+        std::string message;
+        if (path == "/focus") {
+            bool ok = false;
+            uint target = query.queryItemValue("ctx").toUInt(&ok);
+            if (!ok || target > 255) {
+                message = "focus needs ?ctx=<id>";
+            } else {
+                // windows are the UI thread's
+                auto focus = [&status, target]() {
+                    status = App::instance->focus(static_cast<uint8_t>(target));
+                };
+                if (QThread::currentThread() == qApp->thread()) {
+                    focus();
+                } else {
+                    QMetaObject::invokeMethod(qApp, focus,
+                                              Qt::BlockingQueuedConnection);
+                }
+                if (status == 409) {
+                    message =
+                        "context " + std::to_string(target) + " is not running";
+                }
+            }
+        } else {
+            std::string key = Pins::keyOf(
+                query.queryItemValue("data", QUrl::FullyDecoded).toStdString());
+            auto result = path == "/pin"
+                              ? Pins::pin(App::instance->rootDir, key)
+                              : Pins::unpin(key);
+            status = result.first;
+            message = result.second;
+        }
+        if (status != 200) {
+            // a scheme handler can't answer another status: the request
+            // fails, the page reads it as refused (as the bridge does)
+            std::cerr << path.toStdString() << ": " << message << std::endl;
+            job->fail(QWebEngineUrlRequestJob::RequestDenied);
+            return;
+        }
+        auto *buffer = new QBuffer(job);
+        buffer->setData(
+            QByteArray(message.data(), static_cast<int>(message.size())));
         buffer->open(QIODevice::ReadOnly);
         job->reply("text/plain", buffer);
         return;
@@ -685,8 +770,8 @@ void QtWindow::evaluateJavaScript(const std::string &script) {
 
 void QtWindow::bringToFront(bool reload) {
     if (windowQt) {
+        showWindow();
         windowQt->raise();
-        windowQt->show();
         windowQt->activateWindow();
         if (reload && webEngineView) {
             webEngineView->reload();
@@ -697,8 +782,16 @@ void QtWindow::bringToFront(bool reload) {
 void QtWindow::setFullscreen() {
     if (windowQt) {
         windowQt->setWindowState(Qt::WindowFullScreen);
-        windowQt->show();
+        showWindow();
     }
+}
+
+// The pin's name, icon and app id (see showWindow)
+void QtWindow::setPin(const PinInfo &pin) {
+    if (!windowQt) return;
+    windowQt->setWindowTitle(QString::fromStdString(pin.name));
+    windowQt->setWindowIcon(QIcon(QString::fromStdString(pin.png(256))));
+    pinAppId = pin.appId();
 }
 
 void QtWindow::setTitle(const std::string &title) {

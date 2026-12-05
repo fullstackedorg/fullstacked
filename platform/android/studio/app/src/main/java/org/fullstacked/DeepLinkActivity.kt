@@ -5,8 +5,11 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 
-// Receives fullstacked:// deeplinks: triggers them in every running context,
-// or launches the app with the link (MainActivity triggers it once started).
+// Receives fullstacked:// deeplinks: the core routes each to one main context
+// (Core.routeLink), or the app's main window starts with the link
+// (MainActivity routes it once started): when nothing runs, or no main
+// context may take it. The main window is the shell, or the project of
+// initialDirectory, as at launch.
 class DeepLinkActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -32,7 +35,13 @@ class DeepLinkActivity : Activity() {
             })
             return
         }
-        Core.deepLinkAll(url)
+        if (!Core.routeLink(url)) {
+            // the app's own activity (not a project's) gets the main context
+            val main = running.firstOrNull { !it.intent.hasExtra(EXTRA_CTX_ID) } ?: running.first()
+            main.openMainContext(url)
+            AuthCallbackActivity.bringToFront(this, main)
+            return
+        }
         AuthCallbackActivity.bringToFront(this, running.last())
     }
 }

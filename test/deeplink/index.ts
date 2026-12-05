@@ -73,3 +73,60 @@ suite("deeplink - e2e", () => {
         assert.deepStrictEqual(await received(1), [link]);
     });
 });
+
+// links from the OS go to one main context, chosen by the claims of its
+// deeplink plugins (core/internal/links); this runtime's context is one
+suite("deeplink - routing", () => {
+    test("a link from the OS reaches the context that claims it", async (t) => {
+        const { callback, received } = collect();
+        const registered = await plugin.register("deeplink", {
+            data: { claims: { allows: [{ project: "test" }] } },
+            callback
+        });
+        t.after(registered.unregister);
+        const url = "fullstacked:///open/test?routed=1";
+        assert.strictEqual(globalThis.bridge.openURL(url), 0);
+        assert.deepStrictEqual(await received(1), [url]);
+    });
+
+    test("a context that claims other links doesn't get it", async (t) => {
+        const { callback, urls } = collect();
+        const registered = await plugin.register("deeplink", {
+            data: { claims: { allows: [{ project: "elsewhere" }] } },
+            callback
+        });
+        t.after(registered.unregister);
+        assert.strictEqual(
+            globalThis.bridge.openURL("fullstacked:///open/test?routed=2"),
+            -1,
+            "no context takes it: the host opens a window"
+        );
+
+        // claims follow what the window shows
+        await registered.update({
+            claims: { prefers: [{ project: "test", params: { routed: "3" } }] }
+        });
+        const url = "fullstacked:///open/test?routed=3";
+        assert.strictEqual(globalThis.bridge.openURL(url), 0);
+        await new Promise((r) => setTimeout(r, 100));
+        assert.deepStrictEqual(urls, [url]);
+    });
+
+    // a project outside a context's root never reaches it: core
+    // TestOnlyContextsThatMayTakeTheLink
+    test("an open link whose project is refused reaches a window, which says why", async (t) => {
+        const { callback, urls } = collect();
+        const registered = await plugin.register("deeplink", {
+            data: { claims: { allows: [{}] } },
+            callback
+        });
+        t.after(registered.unregister);
+        assert.strictEqual(
+            globalThis.bridge.openURL("fullstacked:///open/../outside"),
+            0,
+            "it names no project: a claim of any link takes it"
+        );
+        await new Promise((r) => setTimeout(r, 100));
+        assert.strictEqual(urls.length, 1);
+    });
+});

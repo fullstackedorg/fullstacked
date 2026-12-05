@@ -28,6 +28,8 @@ const (
 	Config    CoreModule = 16
 	Crypto    CoreModule = 17
 	Zlib      CoreModule = 18
+	Contexts  CoreModule = 19
+	Pins      CoreModule = 20
 )
 
 type ModuleSwitch = func(*Context, CoreCallHeader, []DeserializedData, *CoreCallResponse) error
@@ -198,7 +200,44 @@ type Context struct {
 	// (see bundle/transform.go). Chosen at run(), bundle mode otherwise.
 	Transform bool
 
+	// opened with startSafe or run({ safe: true }): a lookup by directory
+	// never finds it (see store.FindContexts)
+	Safe bool
+
+	// started by the host for a window of its own, a main context (start,
+	// startSafe), not by run
+	Host bool
+	// a host context whose page hasn't loaded yet and that took no open link
+	// yet: the window the host just opened for an open link from the OS
+	// takes it (see store.TakeOpenLink)
+	Unclaimed bool
+	// the open link a host context took while its page was loading: until
+	// its page registers deeplink claims, links like it come here rather
+	// than to a new window (see package links)
+	ProvisionalLink   string
+	ProvisionalLinkAt time.Time
+	// when the context's window last got the focus, from its host (0:
+	// never); breaks ties between windows that claim a link
+	FocusedAt int64
+
+	// The context registry (see store/registry.go), under the store's lock.
+	// Ids are one byte and reused, so a reference to another context carries
+	// its Serial too: a stale one never reaches the context that took the id.
+	Serial uint64
+	// the context that ran this one, nil once released (an orphan)
+	Parent *ContextRef
+	// the contexts this one ran, still running and not released
+	Children map[uint8]uint64
+	// the control stream of the context's page (Contexts.Watch), 0 without
+	// a page: the core asks the page to close or reload itself there
+	ControlStreamId uint32
+
 	Exited bool
+}
+
+type ContextRef struct {
+	Id     uint8
+	Serial uint64
 }
 
 // The first paint of a context's page: Open is made when the page's HTML is

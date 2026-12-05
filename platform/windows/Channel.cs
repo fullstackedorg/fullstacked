@@ -65,8 +65,12 @@ namespace FullStacked
         // a call still queued does not touch released memory
         private volatile bool closed;
 
-        public Channel(CoreWebView2Environment environment)
+        // the context of the page this channel belongs to: its calls run there only
+        private readonly byte ctx;
+
+        public Channel(CoreWebView2Environment environment, byte ctx)
         {
+            this.ctx = ctx;
             this.buffer = environment.CreateSharedBuffer(SIZE);
             this.reference = this.buffer.Buffer;
             this.bytes = rawPointer(this.reference, SIZE);
@@ -130,7 +134,7 @@ namespace FullStacked
             if (load(request) != STATE_REQUEST) return;
             int length = *(int*)(request + 4);
             if (length < 0 || length > SYNC_REQUEST_CAPACITY) return;
-            byte* result = App.core.callChannel(request + 8, length, out int size);
+            byte* result = App.core.callChannel(this.ctx, request + 8, length, out int size);
             store(request, STATE_FREE);
             try
             {
@@ -173,7 +177,7 @@ namespace FullStacked
             reply = null;
             if (this.closed || !this.requests.Peek(out byte* payload, out int length)) return false;
             byte id = length > 1 ? payload[1] : (byte)0;
-            byte* result = App.core.callChannel(payload, length, out int size);
+            byte* result = App.core.callChannel(this.ctx, payload, length, out int size);
             // the core copied the payload, the record can go
             this.requests.Pop(length);
             try

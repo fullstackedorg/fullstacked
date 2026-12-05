@@ -17,14 +17,14 @@ The existing bridges are the reference:
 
 **Lifecycle**
 
-| Export                                      | Use                                                                                                                          |
-| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `uint8 start(char* root, char* build)`      | Creates a context and returns its id, the `ctx` of every other call. `build` defaults to `<root>/out` when it equals `root`. |
-| `uint8 startSafe(root, build)`              | The same, ignoring the `initialDirectory` config                                                                             |
-| `void startWithCtx(root, build, uint8 ctx)` | Creates or replaces a context under a given id                                                                               |
-| `int check(uint8 ctx)`                      | 1 if the context exists and hasn't exited                                                                                    |
-| `void stop(uint8 ctx)`                      | Ends the context now                                                                                                         |
-| `void freePtr(void*)`                       | Frees every buffer the core returns                                                                                          |
+| Export                                      | Use                                                                                                                                                                   |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `uint8 start(char* root, char* build)`      | Creates a context for a window of the host's own (a shell) and returns its id, the `ctx` of every other call. `build` defaults to `<root>/out` when it equals `root`. |
+| `uint8 startSafe(root, build)`              | The same, ignoring the `initialDirectory` config                                                                                                                      |
+| `void startWithCtx(root, build, uint8 ctx)` | Creates or replaces a context under a given id                                                                                                                        |
+| `int check(uint8 ctx)`                      | 1 if the context exists and hasn't exited                                                                                                                             |
+| `void stop(uint8 ctx)`                      | Ends the context now                                                                                                                                                  |
+| `void freePtr(void*)`                       | Frees every buffer the core returns                                                                                                                                   |
 
 **Once at start**
 
@@ -36,10 +36,12 @@ The existing bridges are the reference:
 | Export                                                                                    | Use                                                                                                                                                                                                                                 |
 | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `void* handleRequest(uint8 ctx, char* path, void* body, int len, int* status, int* size)` | Answers a request of the page with `"<mime type>\n<body>"`. It serves `/platform`, `/ctx`, `/version`, `/bridge`, `POST /call`, `POST /sync`, `/stream/detach`, `/first-paint` and the project's static files (404 when not found). |
-| `void* callMessage(void* buf, int len, int* size)`                                        | A call received on the message channel. The reply is the response. Or `*size` is -1 and the reply is empty when the core put a large response (16 KiB and up) on the frame stream.                                                  |
-| `void* callChannel(void* buf, int len, int* size)`                                        | Like `callMessage`, but the response is never framed (for shared-memory channels)                                                                                                                                                   |
-| `void* callWithResponse(void* buf, int len, int* size)`                                   | A plain call and its response, for calls the host makes itself                                                                                                                                                                      |
-| `int call(void* buf, int len)` + `getCorePayload(ctx, 1, id, ptr, size)`                  | A call whose response the core keeps under its call id until read (the Node addon)                                                                                                                                                  |
+| `void* callMessage(uint8 ctx, void* buf, int len, int* size)`                             | A call received on the message channel. The reply is the response. Or `*size` is -1 and the reply is empty when the core put a large response (16 KiB and up) on the frame stream.                                                  |
+| `void* callChannel(uint8 ctx, void* buf, int len, int* size)`                             | Like `callMessage`, but the response is never framed (for shared-memory channels)                                                                                                                                                   |
+| `void* callWithResponse(uint8 ctx, void* buf, int len, int* size)`                        | A plain call and its response, for calls the host makes itself (such as a deeplink to the context `ctx`)                                                                                                                            |
+| `int call(uint8 ctx, void* buf, int len)` + `getCorePayload(ctx, 1, id, ptr, size)`       | A call whose response the core keeps under its call id until read (the Node addon)                                                                                                                                                  |
+
+Every call export takes the caller's context first: the context of the web view (or worker) the call came from, which the host knows from the web view it set up, never from the payload. The core runs the call in that context only and refuses a payload whose first byte names another one, so a page cannot act as another context, such as the shell, whose root is every project.
 
 **Streams**
 
@@ -53,13 +55,13 @@ The existing bridges are the reference:
 
 Intercept every request of the page's origin (a custom scheme, a `WebResourceRequested` hook, an HTTP server) and route it by path:
 
-| Path                             | Who answers                                                                  | Thread                               |
-| -------------------------------- | ---------------------------------------------------------------------------- | ------------------------------------ |
-| `GET /stream`                    | The host (see 4)                                                             | Its own reader thread                |
-| `/open?ctx=`, `/exit`, `/resize` | The host (window UI)                                                         | Main thread                          |
-| `GET /sync/{id}`                 | The host, when `binaryCalls` is 0: the base64 response it kept for that call |                                      |
-| `POST /call`, `POST /sync`       | `handleRequest`                                                              | The serial core queue of the webview |
-| Everything else                  | `handleRequest`                                                              | Any thread (a concurrent pool)       |
+| Path                                                         | Who answers                                                                  | Thread                               |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------- | ------------------------------------ |
+| `GET /stream`                                                | The host (see 4)                                                             | Its own reader thread                |
+| `/open?ctx=`, `/exit`, `/resize`, `/focus`, `/pin`, `/unpin` | The host (window UI)                                                         | Main thread                          |
+| `GET /sync/{id}`                                             | The host, when `binaryCalls` is 0: the base64 response it kept for that call |                                      |
+| `POST /call`, `POST /sync`                                   | `handleRequest`                                                              | The serial core queue of the webview |
+| Everything else                                              | `handleRequest`                                                              | Any thread (a concurrent pool)       |
 
 - The calls of one page run in order. Keep one serial queue per webview for `/call`, `/sync` and the message channel, off the UI thread. Static files can run concurrently.
 - Never answer static files on the UI thread: for the hosts named `apple`, `android`, `windows` and `linux`, the core holds the page's scripts until the page's first paint ([First paint](../project-structure.md#first-paint)), and `/first-paint` must get through meanwhile. A new host that answers static files concurrently joins that list in `core/internal/router/first-paint.go`.
@@ -69,6 +71,10 @@ Intercept every request of the page's origin (a custom scheme, a `WebResourceReq
 - The page sends `X-Body-Size` with the body length, for hosts whose body stream reports no size (Qt).
 - Without the hello frame of `/stream` (see 4), the page calls `GET /stream/detach`. Forward it to `handleRequest`, and the core goes back to the per-chunk callback.
 - `/open?ctx=N` opens a window on context `N`. `/exit` closes the page's window. `/resize` sets (`?size=w:h:x:y`, `fullscreen`, `kiosk`) or returns the window size. Answer 404 for `/resize` if the host can't size windows.
+- `/open?ctx=N&pin=<key>`: the project was started from its [pin](../pin-a-project.md). The host may give its window the pin's name, icon and own task or taskbar identity, reading the pin from `<projects>/.git/fullstacked/pins/<key>/pin.json` (never from the page).
+- `/focus?ctx=N` brings the window of context `N` to the front (restored if minimized), and opens one for a running context without a window, unless its window is still opening (`/open` a moment ago, a pin opened twice in a row): then it lets that one come, never a second. Answer 409 for a context that isn't running (never focus another window), 404 if the host can't focus windows.
+- `/pin?data=<Pin JSON>` creates or updates the OS launcher of a pin (a home screen shortcut, a desktop shortcut, a pin file, a desktop entry) and answers a message for the user; `/unpin?data=…` removes it where the OS lets it. Read the pin by its `key` from the pins folder. Answer 404 if the host has no launchers: the runtime then removes the pin.
+- Deep links from the OS: pass every `fullstacked:` link to `openURL(char* link)` once, from any thread; the core picks the main context that gets it ([deeplink claims](../api/plugin.md#deeplink)). It answers `0` when a context takes it: do nothing more, the page focuses what it shows. It answers `-1` when no main context may: start a main context as at launch (`start`, so [`initialDirectory`](../api/config.md#initialdirectory) applies), open its window and send it the link with `DeepLink` (core function 6, called as that context): a window whose page hasn't loaded yet takes it. `setOnOpenWindow(void (*cb)(char* link))` asks for the same later, on a core thread, when every context declined the link: do what you do for `-1`. Tell the core which window has the focus with `Focused` (core function 8, called as the focused context) when a window becomes key or active: between windows that claim a link alike, the one focused last gets it. Hosts that still send a link to every context with `DeepLink` keep working until they move to `openURL`.
 - A host with a system back action (Android's back button and gesture) leaves a fullscreen element first, otherwise evaluates `globalThis.back?.()` in the window on top, and doesn't go back or close anything itself ([Back navigation](../architecture.md#back-navigation)).
 
 ## 3. The message channel (small async calls)

@@ -1,6 +1,7 @@
 package org.fullstacked
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.app.UiModeManager
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -10,6 +11,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -38,6 +40,8 @@ import androidx.core.content.edit
 
 const val EXTRA_CTX_ID = "ctxId"
 const val EXTRA_DEEPLINK = "deeplink"
+// the key of the pin a context's window was started from (Pins.kt)
+const val EXTRA_PIN = "pin"
 
 private const val PAGE_BACKGROUND_SCRIPT = "(() => {" +
     "const bg = (el) => { if (!el) return ''; const c = getComputedStyle(el).backgroundColor;" +
@@ -47,6 +51,35 @@ private const val PAGE_BACKGROUND_SCRIPT = "(() => {" +
 class MainActivity : ComponentActivity() {
     companion object {
         val activeActivities = CopyOnWriteArrayList<MainActivity>()
+
+        // contexts whose window, an activity of its own, is launching: a
+        // focus right after the open (a pin opened twice in a row) lets it
+        // come rather than launch a second one
+        private val launching = java.util.concurrent.ConcurrentHashMap<Int, Long>()
+
+        fun isLaunching(ctxId: Int): Boolean =
+            launching[ctxId]?.let { SystemClock.uptimeMillis() - it < 3000 } ?: false
+
+        // GET /focus: the window of context ctxId to the front, its page on
+        // top of its stack and its task in front of the others. False when
+        // no window shows the context.
+        fun focusContext(ctxId: Int): Boolean {
+            val owner = activeActivities.firstOrNull { activity ->
+                !activity.isFinishing && !activity.isDestroyed &&
+                    activity.stackedWebViews.any { (it.ctxId.toInt() and 0xFF) == ctxId }
+            } ?: return false
+            owner.runOnUiThread {
+                owner.stackedWebViews.firstOrNull { (it.ctxId.toInt() and 0xFF) == ctxId }
+                    ?.let { owner.bringStackedProjectToFront(it) }
+                try {
+                    val am = owner.getSystemService(ActivityManager::class.java)
+                    val task = am.appTasks.firstOrNull { it.taskInfo?.taskId == owner.taskId }
+                    if (task != null) task.moveToFront()
+                    else am.moveTaskToFront(owner.taskId, 0)
+                } catch (_: Exception) { }
+            }
+            return true
+        }
 
         init {
             try {
@@ -118,6 +151,21 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // Recents restored the task of a project started from its pin, after
+        // the app stopped: its context is gone, the pin's link runs it again
+        val pinKey = intent.getStringExtra(EXTRA_PIN)
+        if (providedCtxId != null && pinKey != null && Core.check(providedCtxId) == 0) {
+            Pins.read(this, pinKey)?.let { pin ->
+                startActivity(
+                    Intent(Intent.ACTION_VIEW, pin.link.toUri())
+                        .setClass(this, DeepLinkActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+            finishAndRemoveTask()
+            return
+        }
+
         this.fileChooserResultLauncher = this.createFileChooserResultLauncher()
         this.webPermissions = WebPermissions(this)
 
@@ -125,7 +173,14 @@ class MainActivity : ComponentActivity() {
             // Bind to provided ctxId (multi-window intent response)
             val webView = FullStackedWebView(this, ctxId = providedCtxId.toByte())
             this.stackedWebViews.add(webView)
+            // started from a pin: its own card in Recents, the pin's name and icon
+            Pins.read(this, intent.getStringExtra(EXTRA_PIN))?.let {
+                setTaskDescription(Pins.taskDescription(it))
+            }
         } else {
+            // the app icon's shortcuts follow the pins (added or removed
+            // while the app was closed, from the shell or the cloud client)
+            Thread { Pins.updateDynamicShortcuts(applicationContext) }.start()
             // Create default app context using out directory from mainBuildDir
             val defaultCtxId = Core.startMain(root, mainBuildDir, null)
             val webView = FullStackedWebView(this, ctxId = defaultCtxId.toByte())
@@ -205,7 +260,7 @@ class MainActivity : ComponentActivity() {
         // Removed once triggered so recreating the activity does not trigger it again.
         intent?.getStringExtra(EXTRA_DEEPLINK)?.let { url ->
             intent.removeExtra(EXTRA_DEEPLINK)
-            Core.deepLinkAll(url)
+            if (!Core.routeLink(url)) openMainContext(url)
         }
 
         val data: Uri = intent?.data ?: return
@@ -532,17 +587,24 @@ class MainActivity : ComponentActivity() {
         setContentView(rootLayout)
     }
 
-    fun openContextWindow(targetCtxId: Int) {
+    // A window for context targetCtxId: its own task on desktops (DeX,
+    // ChromeOS), stacked over the page in this one on phones and tablets. A
+    // project started from its pin (pinKey) always gets its own task, with
+    // the pin's name and icon in Recents.
+    fun openContextWindow(targetCtxId: Int, pinKey: String? = null) {
         runOnUiThread {
-            if (useMultiWindow()) {
+            val pin = Pins.read(this, pinKey)
+            val multiWindow = useMultiWindow()
+            if (multiWindow || pin != null) {
                 val intent = Intent(this, MainActivity::class.java).apply {
                     action = Intent.ACTION_VIEW
                     data = "fullstacked-ctx://$targetCtxId".toUri()
                     putExtra(EXTRA_CTX_ID, targetCtxId)
+                    pin?.let { putExtra(EXTRA_PIN, it.key) }
                     addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT)
                     addFlags(Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
+                    if (multiWindow) addFlags(Intent.FLAG_ACTIVITY_LAUNCH_ADJACENT)
                 }
 
 
@@ -556,12 +618,29 @@ class MainActivity : ComponentActivity() {
                     launchDisplayId = currentDisplayId
                 }.toBundle()
 
+                launching[targetCtxId] = SystemClock.uptimeMillis()
                 startActivity(intent, options)
             } else {
                 val stacked = FullStackedWebView(this, ctxId = targetCtxId.toByte())
                 addStackedProject(stacked)
             }
         }
+    }
+
+    // The window on top of this activity got the focus: links claimed alike
+    // go to the window focused last
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) stackedWebViews.lastOrNull()?.let { Core.focused(it.ctxId.toInt() and 0xFF) }
+    }
+
+    // An open link no running context took (a pin opened): a main context
+    // of its own, as at launch (the shell, or the project of
+    // initialDirectory), in a window of its own, gets it
+    fun openMainContext(url: String) {
+        val ctx = Core.startMain(root, getMainLocation(), null)
+        openContextWindow(ctx)
+        Core.deepLink(ctx, url)
     }
 
     fun addStackedProject(stackedWebView: FullStackedWebView) {

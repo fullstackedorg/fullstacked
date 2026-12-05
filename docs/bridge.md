@@ -42,7 +42,7 @@ const contents = await fullstacked.bridge({
 });
 ```
 
-`mod` and `fn` are numbers. `data` is a list of serializable values. `ctx` can be given to call into another [context](architecture.md#contexts); by default it is the page's own context. `fullstacked.bridge` is an internal API. Projects should use the Node modules and the [runtime modules](api/index.md), whose signatures are stable.
+`mod` and `fn` are numbers. `data` is a list of serializable values. A call always runs in the page's own [context](architecture.md#contexts): the core refuses a payload that names another one. `fullstacked.bridge` is an internal API. Projects should use the Node modules and the [runtime modules](api/index.md), whose signatures are stable.
 
 ### Payload
 
@@ -50,7 +50,7 @@ A call is one binary payload:
 
 | Byte | Field  | Notes                                                                   |
 | ---- | ------ | ----------------------------------------------------------------------- |
-| 0    | `ctx`  | Context id (u8), read once from `GET /ctx`                              |
+| 0    | `ctx`  | Context id (u8), read once from `GET /ctx`. Must be the caller's own.   |
 | 1    | `id`   | Call id (u8, 1–255), unique among the runtime's calls in flight         |
 | 2    | `mod`  | Core module                                                             |
 | 3    | `fn`   | Function of that module                                                 |
@@ -67,7 +67,7 @@ The ids are declared in Go (`core/types/types.go` and each module's `const` bloc
 
 | Id  | Module    | Functions                                                                                                                                |
 | --- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| 0   | Core      | StaticFile, Run, Cwd, Chdir, GetEnv, Exit, DeepLink, Version                                                                             |
+| 0   | Core      | StaticFile, Run, Cwd, Chdir, GetEnv, Exit, DeepLink, Version, Focused                                                                    |
 | 1   | Stream    | Open, Write, WriteEvent, Close                                                                                                           |
 | 2   | Test      | Hello, Serialization, SerializationIndex, Stream, StreamWrite, EventEmitter, Panic, BenchEcho, BenchStream                               |
 | 3   | Fs        | Exists, Stats, ReadFile, ReadDir, Mkdir, Rm, WriteFile, Rename, Copy, CreateWriteStream*, AppendFile, CreateReadStream*                  |
@@ -81,11 +81,13 @@ The ids are declared in Go (`core/types/types.go` and each module's `const` bloc
 | 11  | Git       | HasGit, Init, Head, Status, Add, Log, Commit, Clone*, Pull*, Push*, Reset, Branch*, Tags*, Checkout*, Merge, Restore, SetConfig, Fetch\* |
 | 12  | Packages  | Install*, Uninstall*, Audit, ResolvePackages, AddResolveNodePath                                                                         |
 | 13  | Dgram     | CreateSocket\*                                                                                                                           |
-| 14  | Plugin    | StartPluginStream\*, Register, Unregister, Ready                                                                                         |
+| 14  | Plugin    | StartPluginStream\*, Register, Unregister, Ready, Update                                                                                 |
 | 15  | WebSocket | Connect\*                                                                                                                                |
 | 16  | Config    | Get, Set, List, Delete                                                                                                                   |
 | 17  | Crypto    | Hash…, Cipher…, Aead, Key…, Sign, Verify, DiffieHellman, Dh…, Ecdh…, Pbkdf2, Scrypt, Hkdf, RsaCrypt, Free                                |
 | 18  | Zlib      | Compress, Decompress, StreamCreate, StreamWrite, StreamEnd, StreamParams, StreamReset, Free                                              |
+| 19  | Contexts  | List, Find, Close, Reload, Watch\*, Get                                                                                                  |
+| 20  | Pins      | Add, Remove, List, Resolve                                                                                                               |
 
 \* returns a [stream](#streams).
 
@@ -262,7 +264,7 @@ Workers have their own global scope, so their own bridge.
 
 ## The Node host
 
-The CLI (`platform/node`) loads the core as a Node addon (`gyp/bridge.cc`) and serves pages over plain HTTP (`src/bridge.ts`). It also runs a project's code directly in Node with `--file`, in which case `fullstacked.bridge` calls the addon in-process: `core.call` stores the response under the call id, and `getCorePayload(ctx, 1, id, …)` reads it back. Stream chunks reach JavaScript through a thread-safe function. See [CLI](cli.md).
+The CLI (`platform/node`) loads the core as a Node addon (`gyp/bridge.cc`) and serves pages over plain HTTP (`src/bridge.ts`). It also runs a project's code directly in Node with `--file`, in which case `fullstacked.bridge` calls the addon in-process: `core.call(ctx, payload)` stores the response under the call id, and `getCorePayload(ctx, 1, id, …)` reads it back. Stream chunks reach JavaScript through a thread-safe function. See [CLI](cli.md).
 
 ## Performance
 

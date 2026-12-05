@@ -1,0 +1,124 @@
+// fullstacked/contexts: the contexts a context ran, found by directory,
+// closed and reloaded, only in its root (core/internal/store/registry.go)
+import assert from "node:assert";
+import test, { suite } from "node:test";
+import run from "../../core/internal/bundle/lib/run/index.ts";
+import contexts from "../../core/internal/bundle/lib/contexts/index.ts";
+import {
+    mergeUint8Arrays,
+    serialize
+} from "../../core/internal/bundle/lib/bridge/serialization.ts";
+
+async function waitGone(id: number) {
+    for (let i = 0; i < 100; i++) {
+        if (!(await contexts.list()).some((c) => c.id === id)) return;
+        await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.fail(`context ${id} still running`);
+}
+
+suite("contexts - registry", () => {
+    test("list has this context and the ones it ran, with their parent", async () => {
+        const self = (await contexts.list()).find((c) => c.self);
+        assert.ok(self, "this context is listed");
+        assert.strictEqual(self.directory, "/");
+
+        const child = await run("test/contexts");
+        const info = (await contexts.list()).find((c) => c.id === child);
+        assert.strictEqual(info.directory, "/test/contexts");
+        assert.strictEqual(info.parent, self.id);
+        assert.strictEqual(info.window, false);
+        assert.ok(
+            (await contexts.get(self.id)).children.includes(child),
+            "the parent lists its child"
+        );
+
+        await contexts.close(child);
+        await waitGone(child);
+        assert.ok(!(await contexts.get(self.id)).children.includes(child));
+    });
+
+    test("find by directory, never outside the root nor in safe mode", async () => {
+        const a = await run("test/contexts");
+        const safe = await run({ directory: "test/contexts", safe: true });
+        const transform = await run({
+            directory: "test/contexts",
+            mode: "transform"
+        });
+        try {
+            for (const directory of [
+                "test/contexts",
+                "/test/contexts",
+                "./test/contexts/"
+            ]) {
+                const ids = (await contexts.find(directory))
+                    .map((c) => c.id)
+                    .sort();
+                assert.deepStrictEqual(ids, [a, transform].sort(), directory);
+            }
+            assert.deepStrictEqual(await contexts.find("test/run"), []);
+            // fullstacked/contexts resolves .. at the root, like run
+            assert.deepStrictEqual(await contexts.find("../.."), []);
+            await assert.rejects(
+                globalThis.fullstacked.bridge({
+                    mod: 19,
+                    fn: 1,
+                    data: ["/../other"]
+                }),
+                /outside the context's root/
+            );
+        } finally {
+            for (const id of [a, safe, transform]) await contexts.close(id);
+        }
+    });
+
+    // closing with recursive is covered in core (TestRegistryClose): a test
+    // cannot run a context from another one, which is the point of this one
+    test("a call runs only in its caller's context, never in one it ran", async () => {
+        const child = await run("test");
+        try {
+            // the call of run, but naming the child's context instead of this one
+            const data = mergeUint8Arrays(
+                ...["/contexts", {}, false].map(serialize)
+            );
+            const forged = new Uint8Array(5 + data.byteLength);
+            forged.set([child, 0, 0, 1, 1]);
+            forged.set(data, 5);
+            const response = globalThis.bridge.Sync(forged.buffer);
+            assert.strictEqual(response?.byteLength ?? 0, 0, "refused");
+            assert.deepStrictEqual(
+                (await contexts.get(child)).children,
+                [],
+                "nothing ran in the child's context"
+            );
+        } finally {
+            await contexts.close(child);
+        }
+    });
+
+    test("a stale reference never reaches a context that took the id", async () => {
+        const child = await run("test/contexts");
+        const stale = await contexts.get(child);
+        await contexts.close(child);
+        await waitGone(child);
+        await assert.rejects(contexts.get(stale), /no running context/);
+        await assert.rejects(contexts.close(stale), /no running context/);
+    });
+
+    test("reload and focus need a window", async () => {
+        const child = await run("test/contexts");
+        try {
+            await assert.rejects(
+                globalThis.fullstacked.bridge({
+                    mod: 19,
+                    fn: 3,
+                    data: [child]
+                }),
+                /no page to reload/
+            );
+        } finally {
+            await contexts.close(child);
+        }
+        await assert.rejects(contexts.get(255), /no running context/);
+    });
+});

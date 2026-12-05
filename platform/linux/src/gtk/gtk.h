@@ -68,6 +68,7 @@ class WebkitGTKWindow : public Window {
         void bringToFront(bool reload) override;
         void setFullscreen() override;
         void setTitle(const std::string &title) override;
+        void setPin(const PinInfo &pin) override;
         void evaluateJavaScript(const std::string &script) override;
         std::string getSize() override;
         void resize(const std::string &size) override;
@@ -79,6 +80,7 @@ class WebkitGTKGUI : public GUI {
         int run(int &argc, char **argv, std::function<void()> onReady,
                 std::function<void(const std::string &)> onDeepLink) override;
         Window *createWindow(uint8_t ctx) override;
+        void runOnMain(std::function<void()> task) override;
 
     private:
         Glib::RefPtr<Gtk::Application> app;

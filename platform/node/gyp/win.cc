@@ -17,6 +17,7 @@ CoreLib loadLibrary(std::string libPath) {
         (FreePtr)GetProcAddress(coreLib, "freePtr"),
         (SetPlatform)GetProcAddress(coreLib, "setPlatform"),
         (HandleRequest)GetProcAddress(coreLib, "handleRequest"),
+        (OpenURL)GetProcAddress(coreLib, "openURL"),
     };
 
     return lib;

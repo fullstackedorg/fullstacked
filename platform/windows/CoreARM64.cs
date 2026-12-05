@@ -14,7 +14,9 @@ namespace FullStacked
         public static extern byte startSafe(char* root, char* build);
 
         //extern void startWithCtx(char* root, char* build, uint8_t ctxId);
-        //extern int check(uint8_t ctxId);
+
+        [DllImport(dllName)]
+        public static extern int check(byte ctxId);
 
         [DllImport(dllName)]
         public static extern void stop(byte ctxId);
@@ -23,19 +25,25 @@ namespace FullStacked
         public static extern void setOnStreamData(CoreOnStreamData cb);
 
         [DllImport(dllName)]
+        public static extern int openURL(byte* link);
+
+        [DllImport(dllName)]
+        public static extern void setOnOpenWindow(CoreOnOpenWindow cb);
+
+        [DllImport(dllName)]
         public static extern void getCorePayload(byte ctx, byte coreType, uint id, void* ptr, int size);
 
         [DllImport(dllName)]
-        public static extern int call(void* buffer, int length);
+        public static extern int call(byte ctx, void* buffer, int length);
 
         [DllImport(dllName)]
-        public static extern void* callWithResponse(void* buffer, int length, int* size);
+        public static extern void* callWithResponse(byte ctx, void* buffer, int length, int* size);
 
         [DllImport(dllName)]
-        public static extern void* callMessage(void* buffer, int length, int* size);
+        public static extern void* callMessage(byte ctx, void* buffer, int length, int* size);
 
         [DllImport(dllName)]
-        public static extern void* callChannel(void* buffer, int length, int* size);
+        public static extern void* callChannel(byte ctx, void* buffer, int length, int* size);
 
         [DllImport(dllName)]
         public static extern void setPlatform(byte* name, int binaryCalls);
@@ -63,6 +71,10 @@ namespace FullStacked
             return startSafe(root, build);
         }
 
+        public override int checkCore(byte ctxId) {
+            return check(ctxId);
+        }
+
         public override void stopCore(byte ctxId) {
             stop(ctxId);
         }
@@ -73,18 +85,18 @@ namespace FullStacked
         public override void getCorePayloadCore(byte ctx, byte coreType, uint id, void* ptr, int size) {
             getCorePayload(ctx, coreType, id, ptr, size);
         }
-        public override int callCore(void* buffer, int length) {
-            return call(buffer, length);
+        public override int callCore(byte ctx, void* buffer, int length) {
+            return call(ctx, buffer, length);
         }
-        public override void* callWithResponseCore(void* buffer, int length, int* size) {
-            return callWithResponse(buffer, length, size);
+        public override void* callWithResponseCore(byte ctx, void* buffer, int length, int* size) {
+            return callWithResponse(ctx, buffer, length, size);
         }
-        public override void* callMessageCore(void* buffer, int length, int* size) {
-            return callMessage(buffer, length, size);
+        public override void* callMessageCore(byte ctx, void* buffer, int length, int* size) {
+            return callMessage(ctx, buffer, length, size);
         }
-        public override void* callChannelCore(void* buffer, int length, int* size)
+        public override void* callChannelCore(byte ctx, void* buffer, int length, int* size)
         {
-            return callChannel(buffer, length, size);
+            return callChannel(ctx, buffer, length, size);
         }
         public override void setPlatformCore(byte* name, int binaryCalls) {
             setPlatform(name, binaryCalls);
@@ -103,6 +115,14 @@ namespace FullStacked
         }
         public override void streamDetachCore(byte ctxId, int gen) {
             streamDetach(ctxId, gen);
+        }
+        public override int openURLCore(byte* link)
+        {
+            return openURL(link);
+        }
+        public override void setOnOpenWindowCore(CoreOnOpenWindow cb)
+        {
+            setOnOpenWindow(cb);
         }
     }
 }

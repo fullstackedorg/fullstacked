@@ -11,7 +11,7 @@ App::~App() {
     delete gui;
 }
 
-void App::open(uint8_t ctx) {
+void App::open(uint8_t ctx, const std::string &pinKey) {
     auto it = activeWindows.find(ctx);
     if (it != activeWindows.end()) {
         it->second->bringToFront(false);
@@ -27,9 +27,28 @@ void App::open(uint8_t ctx) {
         std::lock_guard<std::mutex> lock(activeWindowsMutex);
         activeWindows[ctx] = window;
     }
+    PinInfo pin;
+    if (!pinKey.empty() && Pins::read(rootDir, pinKey, pin)) {
+        window->setPin(pin);
+    }
     if (kiosk) {
         window->setFullscreen();
     }
+}
+
+// The window of ctx to the front; a running context without a window gets
+// one, as on /open. Never another window for a context that isn't running.
+int App::focus(uint8_t ctx) {
+    auto it = activeWindows.find(ctx);
+    if (it != activeWindows.end()) {
+        it->second->bringToFront(false);
+        return 200;
+    }
+    if (Core::check(ctx) == 0) {
+        return 409;
+    }
+    open(ctx);
+    return 200;
 }
 
 void App::close(uint8_t ctx) {
@@ -78,17 +97,22 @@ void App::safeTrigger() {
     isSafeRunning = false;
 }
 
-// A deeplink comes from the outside: trigger it in every context we manage.
+// A deeplink comes from the outside: the core gives it to one main context,
+// the one whose deeplink plugin claims it (its page focuses what it shows).
+// When no main context may take it (-1), or every one declined it (the open
+// window callback), a main window starts, as at launch (the shell, or the
+// project of initialDirectory), and gets the link. A window still opening
+// (a cold start) takes it itself.
 void App::deepLink(const std::string &url) {
-    std::vector<uint8_t> ctxs;
-    for (const auto &pair : activeWindows) {
-        ctxs.push_back(pair.first);
+    if (Core::openURL(url) == -1) {
+        openMainWindow(url);
     }
-    for (uint8_t ctx : ctxs) {
-        if (Core::check(ctx) == 1) {
-            Core::deepLink(ctx, url);
-        }
-    }
+}
+
+void App::openMainWindow(const std::string &url) {
+    uint8_t mainCtx = Core::start(rootDir, buildDir);
+    open(mainCtx);
+    Core::deepLink(mainCtx, url);
 }
 
 void App::onStreamData(uint8_t ctx, uint32_t streamId,
@@ -106,6 +130,9 @@ int App::run(int argc, char *argv[]) {
     Core::setStreamCallback([this](uint8_t ctx, uint32_t streamId,
                                    const std::vector<uint8_t> &data) {
         onStreamData(ctx, streamId, data);
+    });
+    Core::setOpenWindowCallback([this](const std::string &url) {
+        gui->runOnMain([this, url]() { openMainWindow(url); });
     });
 
     const char *homeEnv = getenv("HOME");

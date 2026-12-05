@@ -51,13 +51,17 @@ namespace FullStacked
         // calls, stream frames and requests of the page (Bridge.cs)
         public readonly Bridge bridge;
 
-        public WebView(byte ctx)
+        public WebView(byte ctx, PinData pin = null)
         {
             this.ctx = ctx;
             this.bridge = new Bridge(ctx, this.DispatcherQueue);
 
-            this.Title = "FullStacked";
-            this.AppWindow.SetIcon("Assets/Window-Icon.ico");
+            this.Title = pin?.Name ?? "FullStacked";
+            this.AppWindow.SetIcon(pin != null && File.Exists(pin.Ico) ? pin.Ico : "Assets/Window-Icon.ico");
+            if (pin != null)
+            {
+                Pins.SetWindowIdentity(WinRT.Interop.WindowNative.GetWindowHandle(this), pin);
+            }
 
             this.AppWindow.Changed += delegate (Microsoft.UI.Windowing.AppWindow sender, Microsoft.UI.Windowing.AppWindowChangedEventArgs args)
             {
@@ -81,6 +85,8 @@ namespace FullStacked
                 if (args.WindowActivationState != WindowActivationState.Deactivated)
                 {
                     App.singleton.lastActiveCtx = this.ctx;
+                    // links claimed alike go to the window focused last
+                    App.core.focused(this.ctx);
                     this.controller?.MoveFocus(CoreWebView2MoveFocusReason.Programmatic);
                 }
             };
@@ -107,6 +113,21 @@ namespace FullStacked
         // page's scripts until its first frame (core/internal/router/first-paint.go)
         private static Windows.UI.Color SystemBackground() =>
             new Windows.UI.ViewManagement.UISettings().GetColorValue(Windows.UI.ViewManagement.UIColorType.Background);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool SetForegroundWindow(IntPtr hWnd);
+
+        // GET /focus: restored if minimized, in front of the other windows
+        public void BringToFront()
+        {
+            if (this.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter presenter &&
+                presenter.State == Microsoft.UI.Windowing.OverlappedPresenterState.Minimized)
+            {
+                presenter.Restore();
+            }
+            this.Activate();
+            SetForegroundWindow(WinRT.Interop.WindowNative.GetWindowHandle(this));
+        }
 
         private const uint SWP_NOSIZE = 0x0001;
         private const uint SWP_NOMOVE = 0x0002;
@@ -391,11 +412,46 @@ namespace FullStacked
                     if (queryParams.TryGetValue("ctx", out string ctxVal) && !string.IsNullOrEmpty(ctxVal))
                     {
                         byte ctxId = byte.Parse(ctxVal);
-                        App.singleton.open(ctxId);
+                        queryParams.TryGetValue("pin", out string pinKey);
+                        App.singleton.open(ctxId, pinKey);
                     }
 
                     (stream, headers) = this.bufferToResponseStream(new byte[] {});
                     args.Response = this.environment.CreateWebResourceResponse(stream, 200, "OK", headers);
+                    return;
+                } else if (pathname.StartsWith("/focus")) {
+                    var queryParams = this.parseQueryParams(uri);
+                    using (args.GetDeferral())
+                    {
+                        int status = 400;
+                        string message = "focus needs ?ctx=<id>";
+                        if (queryParams.TryGetValue("ctx", out string ctxVal) && byte.TryParse(ctxVal, out byte ctxId))
+                        {
+                            TaskCompletionSource<int> focused = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                            App.dispatcherQueue.TryEnqueue(() =>
+                            {
+                                try { focused.SetResult(App.singleton.focus(ctxId)); }
+                                catch { focused.SetResult(500); }
+                            });
+                            status = await focused.Task;
+                            message = status == 409 ? $"context {ctxId} is not running" : status == 500 ? "could not focus the window" : "";
+                        }
+                        (stream, headers) = this.bufferToResponseStream(Encoding.UTF8.GetBytes(message));
+                        args.Response = this.environment.CreateWebResourceResponse(stream, status, status == 200 ? "OK" : "Error", headers);
+                    }
+                    return;
+                } else if (pathname.StartsWith("/pin") || pathname.StartsWith("/unpin")) {
+                    var queryParams = this.parseQueryParams(uri);
+                    using (args.GetDeferral())
+                    {
+                        queryParams.TryGetValue("data", out string data);
+                        string key = Pins.KeyOf(data);
+                        (int status, string message) = pathname.StartsWith("/pin")
+                            ? await Pins.Pin(key)
+                            : await Pins.Unpin(key);
+                        (stream, headers) = this.bufferToResponseStream(Encoding.UTF8.GetBytes(message));
+                        args.Response = this.environment.CreateWebResourceResponse(stream, status, status == 200 ? "OK" : "Error", headers);
+                    }
                     return;
                 } else if (pathname.StartsWith("/exit")) {
                     this.DispatcherQueue.TryEnqueue(() => this.Close());

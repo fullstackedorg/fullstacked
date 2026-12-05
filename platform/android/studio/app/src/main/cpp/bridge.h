@@ -9,9 +9,10 @@ extern "C" {
     void startWithCtx(char* root, char* build, uint8_t ctxId);
     int check(uint8_t ctxId);
     void stop(uint8_t ctxId);
-    int call(void* buffer, int length);
-    void* callWithResponse(void* buffer, int length, int* size);
-    void* callMessage(void* buffer, int length, int* size);
+    // ctxId: the caller, the core runs a call in its caller's context only
+    int call(uint8_t ctxId, void* buffer, int length);
+    void* callWithResponse(uint8_t ctxId, void* buffer, int length, int* size);
+    void* callMessage(uint8_t ctxId, void* buffer, int length, int* size);
     void setPlatform(char* name, int binaryCalls);
     void* handleRequest(uint8_t ctxId, char* path, void* body, int length, int* status, int* size);
     void freePtr(void* ptr);
@@ -20,6 +21,9 @@ extern "C" {
     void streamDetach(uint8_t ctxId, int gen);
     void getCorePayload(uint8_t ctx, uint8_t coreType, uint32_t id, void* ptr, int size);
     void setOnStreamData(void* cb);
+    // a link from the OS, routed to one main context: -1 when none may take it
+    int openURL(char* link);
+    void setOnOpenWindow(void* cb);
 
     JNIEXPORT jint JNICALL Java_org_fullstacked_Core_start
             (JNIEnv *, jobject, jstring, jstring);
@@ -32,13 +36,13 @@ extern "C" {
     JNIEXPORT void JNICALL Java_org_fullstacked_Core_stop
             (JNIEnv *, jobject, jint);
     JNIEXPORT jint JNICALL Java_org_fullstacked_Core_call
-            (JNIEnv *, jobject, jbyteArray);
+            (JNIEnv *, jobject, jint, jbyteArray);
     JNIEXPORT jbyteArray JNICALL Java_org_fullstacked_Core_getCorePayload
             (JNIEnv *, jobject, jint, jint, jint, jint);
     JNIEXPORT jbyteArray JNICALL Java_org_fullstacked_Core_callWithResponse
-            (JNIEnv *, jobject, jbyteArray);
+            (JNIEnv *, jobject, jint, jbyteArray);
     JNIEXPORT jbyteArray JNICALL Java_org_fullstacked_Core_callMessage
-            (JNIEnv *, jobject, jbyteArray);
+            (JNIEnv *, jobject, jint, jbyteArray);
     JNIEXPORT void JNICALL Java_org_fullstacked_Core_setPlatform
             (JNIEnv *, jobject, jstring, jboolean);
     JNIEXPORT jbyteArray JNICALL Java_org_fullstacked_Core_handleRequest
@@ -50,6 +54,10 @@ extern "C" {
     JNIEXPORT void JNICALL Java_org_fullstacked_Core_streamDetach
             (JNIEnv *, jobject, jint, jint);
     JNIEXPORT void JNICALL Java_org_fullstacked_Core_setOnStreamData
+            (JNIEnv *, jobject);
+    JNIEXPORT jint JNICALL Java_org_fullstacked_Core_openURL
+            (JNIEnv *, jobject, jstring);
+    JNIEXPORT void JNICALL Java_org_fullstacked_Core_setOnOpenWindow
             (JNIEnv *, jobject);
 }
 

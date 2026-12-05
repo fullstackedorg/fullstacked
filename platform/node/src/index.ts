@@ -50,10 +50,13 @@ const forcefullyExit = () => {
     process.on(signal, forcefullyExit);
 });
 
+const ctxId = core.start(process.cwd(), process.cwd());
 globalThis.bridge = {
-    ctxId: core.start(process.cwd(), process.cwd()),
-    Sync: (payload: ArrayBuffer) => core.call(payload),
-    Async: async (payload: ArrayBuffer) => core.call(payload)
+    ctxId,
+    Sync: (payload: ArrayBuffer) => core.call(ctxId, payload),
+    Async: async (payload: ArrayBuffer) => core.call(ctxId, payload),
+    // a link as if the OS opened it (tests: the CLI gets none from the OS)
+    openURL: (link: string) => core.openURL(link)
 };
 
 export async function createWebView(ctx: number, opts?: CreateWebViewOpts) {
@@ -72,7 +75,10 @@ export function staticFileResolve(ctx: number, pathname: string) {
     return staticFileWithCore(core, ctx, pathname);
 }
 
-globalThis.fullstacked.open = createWebView;
+// a window is a browser tab: no pin identity for it (the pin key is ignored)
+globalThis.fullstacked.open = (ctx: number) => {
+    createWebView(ctx);
+};
 
 // fullstacked --file: the core bundles the script in memory and serves it
 // once at <file>.fullstacked-<id>.js, next to it (see

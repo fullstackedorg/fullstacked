@@ -79,8 +79,31 @@ class FullStackedWebView(
         // the UI endpoints of the page, the rest goes to the bridge
         when (path) {
             "/open" -> {
-                url.getQueryParameter("ctx")?.toIntOrNull()?.let { ctx.openContextWindow(it) }
+                url.getQueryParameter("ctx")?.toIntOrNull()?.let {
+                    ctx.openContextWindow(it, url.getQueryParameter("pin"))
+                }
                 return emptyResponse()
+            }
+            "/focus" -> {
+                val target = url.getQueryParameter("ctx")?.toIntOrNull()
+                    ?: return textResponse(400, "focus needs ?ctx=<id>")
+                if (target !in 0..255 || Core.check(target) == 0) {
+                    return textResponse(409, "context $target is not running")
+                }
+                // a running context without a window gets one, as on /open,
+                // unless its window is launching
+                if (!MainActivity.focusContext(target) && !MainActivity.isLaunching(target)) {
+                    ctx.openContextWindow(target)
+                }
+                return textResponse(200, "")
+            }
+            "/pin" -> {
+                val result = Pins.pin(ctx, Pins.keyOf(url.getQueryParameter("data")))
+                return textResponse(result.status, result.message)
+            }
+            "/unpin" -> {
+                val result = Pins.unpin(ctx, Pins.keyOf(url.getQueryParameter("data")))
+                return textResponse(result.status, result.message)
             }
             "/exit" -> {
                 Handler(Looper.getMainLooper()).post { ctx.removeStackedProject(this) }
@@ -91,6 +114,15 @@ class FullStackedWebView(
         }
         return bridge.request(path)
     }
+
+    private fun textResponse(status: Int, text: String) = WebResourceResponse(
+        "text/plain",
+        "UTF-8",
+        status,
+        if (status in 200..299) "OK" else "Error",
+        mapOf("Cache-Control" to "no-store"),
+        ByteArrayInputStream(text.toByteArray())
+    )
 
     private fun emptyResponse() =
         WebResourceResponse("text/plain", "UTF-8", ByteArrayInputStream(ByteArray(0)))

@@ -39,10 +39,14 @@ class App {
         App();
         ~App();
 
-        void open(uint8_t ctx);
+        // pinKey: the project was started from its pin (fullstacked.open)
+        void open(uint8_t ctx, const std::string &pinKey = "");
+        // GET /focus: 200, or 409 for a context that isn't running
+        int focus(uint8_t ctx);
         void close(uint8_t ctx);
         void safeTrigger();
         void deepLink(const std::string &url);
+        void openMainWindow(const std::string &url);
         void onStreamData(uint8_t ctx, uint32_t streamId,
                           const std::vector<uint8_t> &data);
 

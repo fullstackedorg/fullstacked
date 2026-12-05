@@ -1,6 +1,7 @@
 #ifndef GUI_H_
 #define GUI_H_
 
+#include "./pins.h"
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -16,6 +17,11 @@ class Window {
         virtual void bringToFront(bool reload) = 0;
         virtual void setFullscreen() = 0;
         virtual void setTitle(const std::string &title) = 0;
+        // the window of a project started from its pin: the pin's name,
+        // icon and app id (its own dock entry, see pins.h)
+        virtual void setPin(const PinInfo &pin) {
+            setTitle(pin.name);
+        }
         virtual void evaluateJavaScript(const std::string &script) = 0;
         virtual std::string getSize() = 0;
         virtual void resize(const std::string &size) = 0;
@@ -32,6 +38,8 @@ class GUI {
         run(int &argc, char **argv, std::function<void()> onReady,
             std::function<void(const std::string &)> onDeepLink) = 0;
         virtual Window *createWindow(uint8_t ctx) = 0;
+        // task on the UI thread, from any thread
+        virtual void runOnMain(std::function<void()> task) = 0;
 };
 
 #endif

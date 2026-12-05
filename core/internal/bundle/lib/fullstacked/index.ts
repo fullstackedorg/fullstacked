@@ -1,4 +1,8 @@
 import "../bridge/index.ts";
+import { Pins } from "../@types/index.ts";
+import { Resolve as PinsResolve, type Resolved } from "../@types/pins.ts";
+import { parseOpenLink } from "../pin/link.ts";
+import { resume } from "../pin/index.ts";
 import { bundle, bundleFile, prepare } from "../bundle/index.ts";
 import run from "../run/index.ts";
 import plugin, { PluginBundleError } from "../plugin/index.ts";
@@ -443,6 +447,27 @@ async function runDirectory(
 ): Promise<number> {
     const targetDirectory = path.resolve(positionals.at(-1) || ".");
 
+    // a pin opened while its project runs (-l with the pin's open link, the
+    // pinned directory): brought to the front and handed the link, not
+    // started a second time
+    const pinned = await pinOf(deeplink);
+    if (
+        pinned?.pin &&
+        !buildOnly &&
+        pinned.directory &&
+        path.resolve(pinned.directory) === targetDirectory
+    ) {
+        const resumed = await resume(deeplink, targetDirectory);
+        if (resumed) {
+            writeOut(
+                resumed.focused
+                    ? "Running already: brought to the front, link handed to it."
+                    : "Running already: link handed to it."
+            );
+            return 0;
+        }
+    }
+
     // build plugins run in a worker unless they ask for the page (see
     // plugin.load): their work doesn't stall the page that builds
     const buildPlugins: { unregister: () => Promise<void> }[] = [];
@@ -517,7 +542,7 @@ async function runDirectory(
         await cleanupPlugins();
     }
     if (!noOpen && typeof newCtx === "number") {
-        globalThis.fullstacked.open?.(newCtx);
+        globalThis.fullstacked.open?.(newCtx, pinned?.pin?.key);
     }
     // Like a platform receiving a deeplink: the project has not registered its
     // deeplink plugin yet, so the core keeps the link until it does.
@@ -525,6 +550,21 @@ async function runDirectory(
         await plugin.deeplink(deeplink, newCtx);
     }
     return 0;
+}
+
+// the pin an open link (-l) runs: resumed when it runs already, and its key
+// for the host to give the project's window the pin's name and icon
+async function pinOf(deeplink: string | undefined): Promise<Resolved> {
+    if (!deeplink || !parseOpenLink(deeplink)) return undefined;
+    try {
+        return (await globalThis.fullstacked.bridge({
+            mod: Pins,
+            fn: PinsResolve,
+            data: [deeplink]
+        })) as Resolved;
+    } catch {
+        return undefined;
+    }
 }
 
 export function validateCommand(command: string | string[]): string[] | null {

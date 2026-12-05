@@ -1,0 +1,110 @@
+// Package contexts is the Contexts module: the running contexts a context
+// sees (its root and the directories under it), and what it can do to them.
+// See store/registry.go and docs/api/contexts.md.
+package contexts
+
+import (
+	"errors"
+	"fullstackedorg/fullstacked/internal/store"
+	"fullstackedorg/fullstacked/types"
+)
+
+type ContextsFn = uint8
+
+const (
+	// the running contexts in the caller's root or under it
+	List ContextsFn = 0
+	// the running contexts of a directory (not in safe mode)
+	Find ContextsFn = 1
+	// close a context (id, serial?, recursive?)
+	Close ContextsFn = 2
+	// reload a context's page in place (id, serial?)
+	Reload ContextsFn = 3
+	// the page's control stream: "exit" and "reload" events
+	Watch ContextsFn = 4
+	// one context (id, serial?), to check it before focusing its window
+	Get ContextsFn = 5
+)
+
+func number(data []types.DeserializedData, i int) (float64, bool) {
+	if len(data) > i && data[i].Type == types.NUMBER {
+		return data[i].Data.(float64), true
+	}
+	return 0, false
+}
+
+func target(ctx *types.Context, data []types.DeserializedData) (*types.Context, error) {
+	id, ok := number(data, 0)
+	if !ok || id < 0 || id > 255 || id != float64(uint8(id)) {
+		return nil, errors.New("a context id (0 to 255) is required")
+	}
+	serial, _ := number(data, 1)
+	return store.ContextFor(ctx, uint8(id), uint64(serial))
+}
+
+func Switch(
+	ctx *types.Context,
+	header types.CoreCallHeader,
+	data []types.DeserializedData,
+	response *types.CoreCallResponse,
+) error {
+	switch header.Fn {
+	case List:
+		response.Type = types.CoreResponseData
+		response.Data = store.ListContexts(ctx)
+		return nil
+	case Find:
+		if len(data) == 0 || data[0].Type != types.STRING {
+			return errors.New("find requires a directory")
+		}
+		found, err := store.FindContexts(ctx, data[0].Data.(string))
+		if err != nil {
+			return err
+		}
+		response.Type = types.CoreResponseData
+		response.Data = found
+		return nil
+	case Get:
+		t, err := target(ctx, data)
+		if err != nil {
+			return err
+		}
+		for _, info := range store.ListContexts(ctx) {
+			if info.Id == t.Id {
+				response.Type = types.CoreResponseData
+				response.Data = info
+				return nil
+			}
+		}
+		return errors.New("no running context")
+	case Close:
+		t, err := target(ctx, data)
+		if err != nil {
+			return err
+		}
+		recursive := len(data) > 2 && data[2].Type == types.BOOLEAN && data[2].Data.(bool)
+		store.CloseContext(types.ContextRef{Id: t.Id, Serial: t.Serial}, recursive)
+		response.Type = types.CoreResponseData
+		return nil
+	case Reload:
+		t, err := target(ctx, data)
+		if err != nil {
+			return err
+		}
+		response.Type = types.CoreResponseData
+		return store.ReloadContext(t)
+	case Watch:
+		response.Type = types.CoreResponseStream
+		response.Stream = &types.ResponseStream{
+			Open: func(ctx *types.Context, streamId uint32) {
+				store.OpenControlStream(ctx, streamId)
+			},
+			Close: func(ctx *types.Context, streamId uint32) {
+				store.CloseControlStream(ctx, streamId)
+			},
+		}
+		return nil
+	}
+
+	return errors.New("unknown contexts function")
+}

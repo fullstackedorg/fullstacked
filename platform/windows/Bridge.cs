@@ -67,7 +67,7 @@ namespace FullStacked
                     try
                     {
                         this.channel?.Close();
-                        this.channel = new Channel(this.environment);
+                        this.channel = new Channel(this.environment, this.ctx);
                         this.channel.Post(this.webview);
                     }
                     catch (Exception ex)
@@ -139,7 +139,8 @@ namespace FullStacked
                 try
                 {
                     byte[] payload = Convert.FromBase64String(base64);
-                    byte[] response = App.core.callMessage(payload);
+                    // this page's calls, in its context only
+                    byte[] response = App.core.callMessage(this.ctx, payload);
                     this.queueReply(payload[1] + ":" + (response == null ? "" : Convert.ToBase64String(response)));
                 }
                 catch (Exception ex)

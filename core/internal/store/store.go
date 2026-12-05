@@ -26,6 +26,13 @@ var nextCtxId uint8 = 0
 var Contexts = map[uint8]*types.Context{}
 var ctxMutex = sync.Mutex{}
 
+// HostRoot is the root the host started its first context with: the app's
+// projects directory (see package pins)
+var HostRoot = ""
+
+// every context gets the next serial (see types.Context.Serial)
+var nextSerial uint64 = 0
+
 // SafeEnv is set to "1" in the environment of a context opened in safe mode
 // (startSafe, or run with safe): process.env.SAFE in its pages
 const SafeEnv = "SAFE"
@@ -47,6 +54,89 @@ func NewContext(root string, build string, safe bool) uint8 {
 
 	NewContextWithCtxId(id, root, build, safe)
 	return id
+}
+
+// NewHostContext starts a context for a window of the host's own, a main
+// context (start, startSafe): the shell, or the project of initialDirectory.
+func NewHostContext(root string, build string, safe bool) uint8 {
+	id := NewContext(root, build, safe)
+	ctxMutex.Lock()
+	if ctx, ok := Contexts[id]; ok {
+		ctx.Host = true
+		ctx.Unclaimed = true
+	}
+	ctxMutex.Unlock()
+	return id
+}
+
+// TakeOpenLink tells whether ctx takes an open link from the OS: each one
+// opens a main context of its own, and only the one the host just started
+// for it takes it, a host context whose page hasn't loaded yet (the app's
+// first window at a cold start, or the one the host opened since). Once
+// true for a context, never again.
+func TakeOpenLink(ctx *types.Context) bool {
+	return TakeLink(ctx, "")
+}
+
+// TakeLink is TakeOpenLink recording link as the context's provisional
+// link (see package links): a second tap on the same pin while the window
+// loads comes here too, not to another new window
+func TakeLink(ctx *types.Context, link string) bool {
+	ctxMutex.Lock()
+	defer ctxMutex.Unlock()
+	if !ctx.Host || !ctx.Unclaimed || ctx.Exited {
+		return false
+	}
+	ctx.Unclaimed = false
+	if link != "" {
+		ctx.ProvisionalLink = link
+		ctx.ProvisionalLinkAt = time.Now()
+	}
+	return true
+}
+
+// HostContexts are the running main contexts, the ones that receive links
+// from the OS (see package links)
+func HostContexts() []*types.Context {
+	ctxMutex.Lock()
+	defer ctxMutex.Unlock()
+	var hosts []*types.Context
+	for _, ctx := range Contexts {
+		if ctx.Host && !ctx.Exited {
+			hosts = append(hosts, ctx)
+		}
+	}
+	return hosts
+}
+
+// the order windows got the focus in, see Focused
+var focusCount int64 = 0
+
+// Focused records that the window of ctx got the focus (its host says so)
+func Focused(ctx *types.Context) {
+	ctxMutex.Lock()
+	defer ctxMutex.Unlock()
+	focusCount++
+	ctx.FocusedAt = focusCount
+}
+
+// HostState is what links read of a host context, under the store's lock
+type HostState struct {
+	// its page hasn't loaded yet and it took no link
+	Loading bool
+	// the link it took while loading, until ProvisionalLinkAt + ttl
+	ProvisionalLink string
+	FocusedAt       int64
+}
+
+func HostStateOf(ctx *types.Context, provisionalTTL time.Duration) HostState {
+	ctxMutex.Lock()
+	defer ctxMutex.Unlock()
+	state := HostState{Loading: ctx.Unclaimed, FocusedAt: ctx.FocusedAt}
+	if ctx.ProvisionalLink != "" && time.Since(ctx.ProvisionalLinkAt) < provisionalTTL {
+		state.ProvisionalLink = ctx.ProvisionalLink
+	}
+	return state
 }
 
 func NewContextWithCtxId(
@@ -92,6 +182,9 @@ func NewContextWithCtxId(
 		PluginsMutex:          &sync.Mutex{},
 
 		FirstPaint: &types.FirstPaint{},
+
+		Safe:     safe,
+		Children: map[uint8]uint64{},
 	}
 
 	// a page knows it runs in safe mode from process.env.SAFE: the shell
@@ -101,6 +194,14 @@ func NewContextWithCtxId(
 	}
 
 	ctxMutex.Lock()
+	nextSerial++
+	ctx.Serial = nextSerial
+	// a context started again under the same id (initialDirectory, a host
+	// restarting its main context) keeps the contexts it ran: they still
+	// point at this id, with the serial of the previous one
+	if previous, ok := Contexts[ctxId]; ok {
+		adoptChildren(ctx, previous)
+	}
 	Contexts[ctxId] = ctx
 	ctxMutex.Unlock()
 
@@ -113,20 +214,36 @@ func NewContextWithCtxId(
 	}
 }
 
-func ExitContext(ctxId uint8) {
+// the time a host has to close the window of a context that exits
+var exitDelay = 1 * time.Second
+
+// ExitContext ends a context that exits (process.exit(), Core.Exit) a second
+// later, the time for its host to close its window. Its children are closed
+// with it when closeChildren (exit --all), else released.
+func ExitContext(ctxId uint8, closeChildren bool) {
 	ctxMutex.Lock()
 	ctx, ok := Contexts[ctxId]
-
+	var children []types.ContextRef
 	if ok {
 		ctx.Exited = true
+		if closeChildren {
+			children = childRefs(ctx)
+		}
 	}
-
 	ctxMutex.Unlock()
 
-	go func() {
-		time.Sleep(1 * time.Second)
-		EndContext(ctxId)
-	}()
+	if !ok {
+		return
+	}
+
+	for _, child := range children {
+		CloseContext(child, true)
+	}
+
+	serial := ctx.Serial
+	time.AfterFunc(exitDelay, func() {
+		endContextRef(types.ContextRef{Id: ctxId, Serial: serial})
+	})
 }
 
 // GetContext reads Contexts under ctxMutex, calls run concurrently with
@@ -138,12 +255,33 @@ func GetContext(ctxId uint8) (*types.Context, bool) {
 	return ctx, ok
 }
 
+// EndContext ends a context at once: its window closed (the host's stop), or
+// it exited. The contexts it ran are released, they keep running.
 func EndContext(ctxId uint8) {
 	ctxMutex.Lock()
-
 	ctx, ok := Contexts[ctxId]
+	ctxMutex.Unlock()
+	if ok {
+		endContext(ctx)
+	}
+}
+
+// endContextRef ends the context of ref, unless its id went to another one
+func endContextRef(ref types.ContextRef) {
+	if ctx, ok := getContextRef(ref); ok {
+		endContext(ctx)
+	}
+}
+
+func endContext(ctx *types.Context) {
+	ctxMutex.Lock()
+
+	ctxId := ctx.Id
+	ok := Contexts[ctxId] == ctx
 
 	if ok {
+		unlinkContext(ctx)
+
 		ctx.ResponsesMutex.Lock()
 		ctx.Responses = nil
 		ctx.ResponsesMutex.Unlock()
@@ -153,7 +291,9 @@ func EndContext(ctxId uint8) {
 		ctx.GitAuths = nil
 	}
 
-	delete(Contexts, ctxId)
+	if ok {
+		delete(Contexts, ctxId)
+	}
 
 	ctxMutex.Unlock()
 

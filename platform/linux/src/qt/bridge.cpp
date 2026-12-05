@@ -128,11 +128,12 @@ QString QtBridge::postMessage(const QString &message) {
     std::vector<uint8_t> payload(decoded.begin(), decoded.end());
     if (payload.size() < 5) return "";
     if (payload[4] == 1) {
-        resolveSync(payload[1], Core::callCore(payload));
+        // this page's calls, in its context only
+        resolveSync(payload[1], Core::callCore(ctx, payload));
         return "";
     }
     bool framed = false;
-    auto response = Core::callMessage(payload, framed);
+    auto response = Core::callMessage(ctx, payload, framed);
     if (framed) return "";
     return QString::fromStdString(
         base64_encode(response.data(), response.size()));

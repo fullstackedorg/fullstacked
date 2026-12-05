@@ -11,8 +11,10 @@ import {
     StartPluginStream,
     Register,
     Unregister,
-    Ready
+    Ready,
+    Update
 } from "../@types/plugin.ts";
+import type { Claims } from "../@types/links.ts";
 import type { Duplex } from "../bridge/duplex.ts";
 import type { EventEmitter } from "../bridge/eventEmitter.ts";
 import type { PluginBuildData, PluginParams } from "../@types/bundle.ts";
@@ -42,11 +44,14 @@ export type PluginRegistry = {
             params: PluginParams
         ) => Promise<{ outputName: string; contents: string | Uint8Array }[]>;
     };
-    // Called with the full URL (fullstacked://...) when the platform receives
-    // a deeplink, or when deeplink(url) is called in this context.
+    // Called with the full URL (fullstacked://...) of a link from the OS
+    // this context took (its claims), or one deeplink(url, ctx) sent it.
+    // Return false to decline a link from the OS: the core gives it to the
+    // next context that claims it, else to a new main window. Answer
+    // quickly (within 5 s) and do the work after: a late answer declines.
     [PluginTypeDeepLink]: {
-        data?: CommonPluginData;
-        callback: (url: string) => Promise<void> | void;
+        data?: CommonPluginData & { claims?: Claims };
+        callback: (url: string) => Promise<boolean | void> | boolean | void;
     };
 };
 
@@ -209,23 +214,42 @@ export async function register<T extends keyof PluginRegistry>(
                 fn: Unregister,
                 data: [id]
             });
+        },
+        /**
+         * Replaces the data the plugin registered with: a deeplink plugin's
+         * claims, when what its window shows changes (`{ claims }`).
+         */
+        update: async (
+            data: Omit<
+                NonNullable<PluginRegistry[T]["data"]>,
+                "name" | "worker"
+            >
+        ) => {
+            await globalThis.fullstacked.bridge({
+                mod: PluginModule,
+                fn: Update,
+                data: [id, data]
+            });
         }
     };
 }
 
 /**
  * Triggers the deeplink plugins registered in context `ctx` (this context by
- * default) with `url`, as platforms do for every context when a deeplink comes
- * from the outside. Resolves with the number of deeplink plugins called; with
- * none registered yet, the core keeps `url` for the next one (at most 8, for
- * 60 seconds).
+ * default) with `url`: how a context hands a link it took from the OS to a
+ * project it runs. `ctx` must be this context or one in its root or under
+ * it; any other is refused. Resolves with the number of deeplink plugins
+ * called; with none registered yet, the core keeps `url` for the next one
+ * (at most 8, for 60 seconds).
  */
 export async function deeplink(url: string, ctx?: number): Promise<number> {
     return (await globalThis.fullstacked.bridge({
         mod: Core,
         fn: DeepLink,
-        data: [url],
-        ctx
+        // direct: to ctx itself, which the core allows in this context's
+        // root or under it only (links from the OS go to one main context,
+        // chosen by claims, see core/internal/links)
+        data: ctx === undefined ? [url, true] : [url, true, ctx]
     })) as number;
 }
 

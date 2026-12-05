@@ -86,6 +86,9 @@ class QtWindow : public Window {
         std::optional<Qt::WindowStates> stateBeforeElementFullscreen;
 
         void init();
+        // the app id (Wayland) of the pin this window opens, see setPin
+        std::string pinAppId;
+        void showWindow();
 
     public:
         QtWindow(uint8_t ctx);
@@ -96,6 +99,7 @@ class QtWindow : public Window {
         void bringToFront(bool reload) override;
         void setFullscreen() override;
         void setTitle(const std::string &title) override;
+        void setPin(const PinInfo &pin) override;
         void evaluateJavaScript(const std::string &script) override;
         std::string getSize() override;
         void resize(const std::string &size) override;
@@ -112,6 +116,7 @@ class QtGUI : public GUI {
         int run(int &argc, char **argv, std::function<void()> onReady,
                 std::function<void(const std::string &)> onDeepLink) override;
         Window *createWindow(uint8_t ctx) override;
+        void runOnMain(std::function<void()> task) override;
 
     private:
         QApplication *app = nullptr;

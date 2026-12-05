@@ -124,10 +124,11 @@ gboolean GtkBridge::onCallMessage(WebKitUserContentManager *, JSCValue *value,
 
     webkit_script_message_reply_ref(reply);
     auto *context = JSC_CONTEXT(g_object_ref(jsc_value_get_context(value)));
-    runOnPool(bridge->corePool, [reply, context,
+    // this page's calls, in its context only
+    runOnPool(bridge->corePool, [reply, context, ctx = bridge->ctx,
                                  payload = std::move(payload)]() {
         bool framed = false;
-        auto response = Core::callMessage(payload, framed);
+        auto response = Core::callMessage(ctx, payload, framed);
         auto encoded = std::make_shared<std::string>(
             framed ? "" : base64_encode(response.data(), response.size()));
         runOnMain([reply, context, encoded]() {

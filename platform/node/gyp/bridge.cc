@@ -125,13 +125,23 @@ void N_End(const Napi::CallbackInfo &info) {
     tsfn.Release();
 }
 
+// a link from the OS: -1 when no main context may take it, else 0
+Napi::Value N_OpenURL(const Napi::CallbackInfo &info) {
+    Napi::Env env = info.Env();
+    if (throwIfEnded(env)) return env.Undefined();
+    std::string link = info[0].As<Napi::String>().Utf8Value();
+    return Napi::Number::New(env,
+                             lib.openURL(const_cast<char *>(link.c_str())));
+}
+
 Napi::Value N_Call(const Napi::CallbackInfo &info) {
     Napi::Env env = info.Env();
     if (throwIfEnded(env)) return env.Undefined();
-    Napi::ArrayBuffer buffer = info[0].As<Napi::ArrayBuffer>();
-    int size = lib.call(buffer.Data(), buffer.ByteLength());
+    // the caller's context: a payload naming another one is refused
+    uint8_t ctx = info[0].As<Napi::Number>().Uint32Value();
+    Napi::ArrayBuffer buffer = info[1].As<Napi::ArrayBuffer>();
+    int size = lib.call(ctx, buffer.Data(), buffer.ByteLength());
     uint8_t *payload = (uint8_t *)(buffer.Data());
-    uint8_t ctx = payload[0];
     uint8_t id = payload[1];
     Napi::ArrayBuffer response = Napi::ArrayBuffer::New(env, size);
     // 1 for CoreType Data
@@ -312,6 +322,8 @@ Napi::Object Init(Napi::Env env, Napi::Object exports) {
     exports.Set(Napi::String::New(env, "request"),
                 Napi::Function::New(env, N_Request));
 
+    exports.Set(Napi::String::New(env, "openURL"),
+                Napi::Function::New(env, N_OpenURL));
     exports.Set(Napi::String::New(env, "end"), Napi::Function::New(env, N_End));
     return exports;
 }

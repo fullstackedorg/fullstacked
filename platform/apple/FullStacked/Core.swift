@@ -2,10 +2,11 @@ import SwiftUI
 import WebKit
 
 // Thread safe: the core synchronizes per context, responses are returned
-// directly instead of being stored by request id.
-func coreCall(payload: Data) -> Data {
+// directly instead of being stored by request id. ctx is the caller: the core
+// runs a call in its caller's context only (the payload must name it).
+func coreCall(ctx: UInt8, payload: Data) -> Data {
     var size: Int32 = 0
-    let responsePtr = callWithResponse(payload.ptr(), Int32(payload.count), &size)
+    let responsePtr = callWithResponse(ctx, payload.ptr(), Int32(payload.count), &size)
     guard let responsePtr, size > 0 else {
         return Data()
     }
@@ -15,11 +16,11 @@ func coreCall(payload: Data) -> Data {
     }))
 }
 
-// A call received on a message channel: the response, or nil when the core
-// queued it on the frame stream (large responses).
-func coreCallMessage(payload: Data) -> Data? {
+// A call received on a message channel of the page of ctx: the response, or
+// nil when the core queued it on the frame stream (large responses).
+func coreCallMessage(ctx: UInt8, payload: Data) -> Data? {
     var size: Int32 = 0
-    let responsePtr = callMessage(payload.ptr(), Int32(payload.count), &size)
+    let responsePtr = callMessage(ctx, payload.ptr(), Int32(payload.count), &size)
     if size < 0 {
         return nil
     }
@@ -47,7 +48,7 @@ func coreDeepLink(ctx: UInt8, url: String) -> Int {
     payload.append(NumberToUint4Bytes(num: urlData.count))
     payload.append(urlData)
     
-    let responseData = coreCall(payload: payload)
+    let responseData = coreCall(ctx: ctx, payload: payload)
     guard responseData.count > 1 else { return 0 }
     let (count, _) = Deserialize(buffer: responseData, index: 1)
     if let count = count as? Double { return Int(count) }
@@ -99,9 +100,11 @@ func coreRequest(ctx: UInt8, path: String, body: Data) -> (status: Int, mimeType
 class RequestHandler: NSObject, WKURLSchemeHandler {
     var ctx: UInt8
     let coreQueue = DispatchQueue(label: "org.fullstacked.core", qos: .userInitiated)
-    // the UI endpoints of the page (/open, /exit, /resize), answered by the
-    // window on the main thread with a text, nil leaves them to the core (404)
-    var ui: ((_ path: String, _ query: [String: String]) -> String?)?
+    // the UI endpoints of the page (/open, /exit, /resize, /focus, /pin,
+    // /unpin), answered by the window on the main thread: it calls respond
+    // (now or later) and returns true, false leaves them to the core (404)
+    var ui: ((_ path: String, _ query: [String: String], _ respond: @escaping (Int, String) -> Void) -> Bool)?
+    static let uiPaths: Set<String> = ["/open", "/exit", "/resize", "/focus", "/pin", "/unpin"]
     // the page painted its first frame (its first-paint request, then
     // answered by the core, see core/internal/router/first-paint.go)
     var onFirstPaint: (() -> Void)?
@@ -148,11 +151,15 @@ class RequestHandler: NSObject, WKURLSchemeHandler {
             startFrameStream(task, url)
             return
         }
-        if path == "/open" || path == "/exit" || path == "/resize" {
+        if RequestHandler.uiPaths.contains(path) {
             let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
             let query = items.reduce(into: [String: String]()) { $0[$1.name] = $1.value ?? "" }
-            if let text = ui?(path, query) {
-                respond(task, url, status: 200, mimeType: "text/plain", data: Data(text.utf8))
+            let handled = ui?(path, query) { [weak self] status, text in
+                DispatchQueue.main.async {
+                    self?.respond(task, url, status: status, mimeType: "text/plain", data: Data(text.utf8))
+                }
+            } ?? false
+            if handled {
                 return
             }
         }
@@ -230,12 +237,42 @@ class CallHandler: NSObject, WKScriptMessageHandlerWithReply {
             replyHandler(nil, "invalid call")
             return
         }
+        // the page of this handler's context calls, in that context only
+        let ctx = requestHandler.ctx
         requestHandler.coreQueue.async {
-            let response = coreCallMessage(payload: payload)?.base64EncodedString() ?? ""
+            let response = coreCallMessage(ctx: ctx, payload: payload)?.base64EncodedString() ?? ""
             DispatchQueue.main.async {
                 replyHandler(response, nil)
             }
         }
+    }
+}
+
+// A link from the OS, routed by the core to one main context (the claims of
+// its deeplink plugins). -1: no main context may take it, open a main window.
+func coreOpenURL(_ url: String) -> Int32 {
+    return url.withCString { openURL(UnsafeMutablePointer(mutating: $0)) }
+}
+
+// The window of ctx got the focus: between windows that claim a link alike,
+// the one focused last gets it
+func coreFocused(ctx: UInt8) {
+    let payload = Data([
+        ctx,
+        0, // req id, unused by callWithResponse
+        0, // Core Module
+        8, // Fn Focused
+        0, // Async
+    ])
+    _ = coreCall(ctx: ctx, payload: payload)
+}
+
+// Every context declined a link: a main window for it, as for -1
+func onOpenWindowCallback(link: UnsafeMutablePointer<CChar>?) {
+    guard let link = link else { return }
+    let url = String(cString: link)
+    DispatchQueue.main.async {
+        WebViewStore.getInstance().openMainWindow(for: url)
     }
 }
 
@@ -246,4 +283,6 @@ func coreInit(){
                             Int32) -> Void = onStreamDataCallback
     let cbPtr = unsafeBitCast(cb, to: UnsafeMutableRawPointer.self)
     setOnStreamData(cbPtr)
+    let openWindow: @convention(c) (UnsafeMutablePointer<CChar>?) -> Void = onOpenWindowCallback
+    setOnOpenWindow(unsafeBitCast(openWindow, to: UnsafeMutableRawPointer.self))
 }

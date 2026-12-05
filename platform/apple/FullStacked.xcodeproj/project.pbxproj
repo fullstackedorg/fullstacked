@@ -24,6 +24,8 @@
 		9CDBCDB32CF7F9BF0035BF46 /* WebViewUIKit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CDBCDB12CF7F9B00035BF46 /* WebViewUIKit.swift */; };
 		9CDBCDB82CF7F9F50035BF46 /* WebViewAppKit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CDBCDB52CF7F9F50035BF46 /* WebViewAppKit.swift */; };
 		9CDBCDC82CF819F60035BF46 /* (null) in Frameworks */ = {isa = PBXBuildFile; };
+		9CA1B2C42F70000100A1B2C3 /* Pins.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CA1B2C32F70000100A1B2C3 /* Pins.swift */; };
+		9CA1B2C52F70000100A1B2C3 /* Pins.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CA1B2C32F70000100A1B2C3 /* Pins.swift */; };
 		9CF5A12B2F228EC30027A18F /* Serialization.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CF5A12A2F228EBD0027A18F /* Serialization.swift */; };
 		9CF5A12C2F228EC30027A18F /* Serialization.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CF5A12A2F228EBD0027A18F /* Serialization.swift */; };
 		9CF5A12E2F2294C90027A18F /* Core.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CF5A12D2F2294C70027A18F /* Core.swift */; };
@@ -51,6 +53,7 @@
 		9CDBCDB12CF7F9B00035BF46 /* WebViewUIKit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebViewUIKit.swift; sourceTree = "<group>"; };
 		9CDBCDB52CF7F9F50035BF46 /* WebViewAppKit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebViewAppKit.swift; sourceTree = "<group>"; };
 		9CE2142E2B5E17AA00B3F646 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		9CA1B2C32F70000100A1B2C3 /* Pins.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Pins.swift; sourceTree = "<group>"; };
 		9CF5A12A2F228EBD0027A18F /* Serialization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Serialization.swift; sourceTree = "<group>"; };
 		9CF5A12D2F2294C70027A18F /* Core.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Core.swift; sourceTree = "<group>"; };
 		9CF5A1302F22A7320027A18F /* libresolv.tbd */ = {isa = PBXFileReference; lastKnownFileType = "sourcecode.text-based-dylib-definition"; name = libresolv.tbd; path = usr/lib/libresolv.tbd; sourceTree = SDKROOT; };
@@ -132,6 +135,7 @@
 				9C8C8A2D2D2CEA1400C4B8AD /* FullStacked.swift */,
 				9CF5A12A2F228EBD0027A18F /* Serialization.swift */,
 				9CF5A12D2F2294C70027A18F /* Core.swift */,
+				9CA1B2C32F70000100A1B2C3 /* Pins.swift */,
 				9C5A1EDE2CDB9AD6009B4A20 /* WebView.swift */,
 				9CDBCDB12CF7F9B00035BF46 /* WebViewUIKit.swift */,
 				9CDBCDB52CF7F9F50035BF46 /* WebViewAppKit.swift */,
@@ -301,6 +305,7 @@
 				9CF5A12E2F2294C90027A18F /* Core.swift in Sources */,
 				9CF5A12C2F228EC30027A18F /* Serialization.swift in Sources */,
 				9CDBCDB32CF7F9BF0035BF46 /* WebViewUIKit.swift in Sources */,
+				9CA1B2C42F70000100A1B2C3 /* Pins.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -313,6 +318,7 @@
 				9CF5A12F2F2294C90027A18F /* Core.swift in Sources */,
 				9CF5A12B2F228EC30027A18F /* Serialization.swift in Sources */,
 				9C8C8A302D2CEAD600C4B8AD /* FullStacked.swift in Sources */,
+				9CA1B2C52F70000100A1B2C3 /* Pins.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

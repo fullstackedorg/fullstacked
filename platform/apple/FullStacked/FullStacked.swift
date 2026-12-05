@@ -70,6 +70,21 @@ struct FullStackedApp: App {
             store.safe(from: store.webViews.first(where: { $0.window === event.window }))
             return nil
         }
+        // the window that becomes key: links claimed alike go to it
+        NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { notification in
+            let store = WebViewStore.getInstance()
+            let window = notification.object as? NSWindow
+            store.focused(store.webViews.first(where: { $0.window != nil && $0.window === window }))
+        }
+        #else
+        // the scene that becomes active: its webview (the one on top when
+        // the scene stacks them)
+        NotificationCenter.default.addObserver(forName: UIScene.didActivateNotification, object: nil, queue: .main) { notification in
+            let store = WebViewStore.getInstance()
+            let scene = notification.object as? UIWindowScene
+            let inScene = store.webViewsPublished.last(where: { scene != nil && store.getScene(for: $0.id) === scene })
+            store.focused(inScene ?? store.webViewsPublished.last)
+        }
         #endif
     }
 
@@ -87,12 +102,16 @@ struct FullStackedApp: App {
                 .ignoresSafeArea()
                 .navigationTitle(self.webViewStore.webViewsMeta[webView.id]?.0 ?? "FullStacked")
             
-                // fullstacked:// deeplinks: deliver to the existing window instead of
-                // opening a new one, then trigger them in every running context.
+                // fullstacked:// deeplinks and pin files: delivered to an existing
+                // window (not a blank one per link), then to every running
+                // context; an open link opens a main window of its own (deepLink).
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
                 .onOpenURL { url in
                     if url.scheme == "fullstacked" {
                         self.webViewStore.deepLink(url.absoluteString)
+                    } else if let link = Pins.link(inPinFile: url) {
+                        // a pinned project's file (macOS): its open link
+                        self.webViewStore.deepLink(link)
                     }
                 }
             
@@ -289,14 +308,115 @@ class WebViewStore: ObservableObject {
     }
     #endif
     
-    // A deeplink comes from the outside: trigger it in every running context.
-    func deepLink(_ url: String) {
-        var contexts = Set<UInt8>()
-        for webView in self.webViews where !self.closedIDs.contains(webView.id) {
-            let ctx = webView.requestHandler.ctx
-            if contexts.insert(ctx).inserted && check(ctx) == 1 {
-                _ = coreDeepLink(ctx: ctx, url: url)
+    // Links that came before any window (a cold start from an App Intent),
+    // delivered with the first window's context
+    private var pendingDeepLinks: [String] = []
+
+    func deepLinkWhenReady(_ url: String) {
+        if self.webViews.contains(where: { !self.closedIDs.contains($0.id) && check($0.requestHandler.ctx) == 1 }) {
+            self.deepLink(url)
+        } else {
+            self.pendingDeepLinks.append(url)
+        }
+    }
+
+    private func flushPendingDeepLinks() {
+        guard !self.pendingDeepLinks.isEmpty else { return }
+        let links = self.pendingDeepLinks
+        self.pendingDeepLinks = []
+        // the context exists once the webview does: the core keeps the link
+        // until the page registers its deeplink plugin
+        DispatchQueue.main.async {
+            links.forEach { self.deepLink($0) }
+        }
+    }
+
+    // GET /focus?ctx=N: the window of context N to the front. A context
+    // running without a window gets one; an unknown or ended one is an
+    // error, and no other window moves.
+    func focus(ctx: UInt8) -> (Int, String) {
+        if check(ctx) == 0 {
+            return (409, "no running context \(ctx)")
+        }
+        guard let webView = self.webViews.first(where: { $0.requestHandler.ctx == ctx && !self.closedIDs.contains($0.id) }) else {
+            self.addWebView(WebView(ctx))
+            return (200, "")
+        }
+        #if os(macOS)
+        if let window = webView.window {
+            Self.bringToFront(window)
+        } else {
+            // its window is on its way (opened a moment ago, a pin opened
+            // twice in a row): wait for it rather than open a second one
+            self.focusWhenShown(webView, attempts: 20)
+        }
+        #else
+        if self.openWindow != nil {
+            // iPad: activate the context's scene (its own window)
+            if let scene = self.getScene(for: webView.id) {
+                UIApplication.shared.requestSceneSessionActivation(scene.session, userActivity: nil, options: nil, errorHandler: nil)
+            } else {
+                self.openWindow?(id: "FullStacked", value: webView.id)
             }
+        } else if let index = self.webViewsPublished.firstIndex(where: { $0.id == webView.id }) {
+            // iPhone: the webviews are a stack, the last one on top
+            let top = self.webViewsPublished.remove(at: index)
+            self.webViewsPublished.append(top)
+        }
+        #endif
+        return (200, "")
+    }
+
+    #if os(macOS)
+    private static func bringToFront(_ window: NSWindow) {
+        if window.isMiniaturized {
+            window.deminiaturize(nil)
+        }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    // every 100 ms until the webview is in a window, then to the front; a
+    // window that never comes (2 s) is opened
+    private func focusWhenShown(_ webView: WebView, attempts: Int) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self, weak webView] in
+            guard let self, let webView, !self.closedIDs.contains(webView.id) else { return }
+            if let window = webView.window {
+                Self.bringToFront(window)
+            } else if attempts > 0 {
+                self.focusWhenShown(webView, attempts: attempts - 1)
+            } else {
+                self.openWindow?(id: "FullStacked", value: webView.id)
+            }
+        }
+    }
+    #endif
+
+    // A deeplink comes from the outside: the core gives it to one main
+    // context, the one whose deeplink plugin claims it (the page focuses what
+    // it shows). When no main context may take it (-1), or every one declined
+    // it (onOpenWindowCallback), a main window starts, as at launch (the
+    // shell, or the project of initialDirectory), and gets the link. A window
+    // still opening (a cold start) takes it itself.
+    func deepLink(_ url: String) {
+        if coreOpenURL(url) == -1 {
+            self.openMainWindow(for: url)
+        }
+    }
+
+    func openMainWindow(for url: String) {
+        let main = WebView(nil)
+        self.addWebView(main)
+        _ = coreDeepLink(ctx: main.requestHandler.ctx, url: url)
+    }
+
+    // The window of a webview got the focus: the core gives links claimed
+    // alike to the window focused last
+    func focused(_ webView: WebView?) {
+        guard let webView = webView, !self.closedIDs.contains(webView.id) else { return }
+        let ctx = webView.requestHandler.ctx
+        if check(ctx) == 1 {
+            coreFocused(ctx: ctx)
         }
     }
     
@@ -304,8 +424,18 @@ class WebViewStore: ObservableObject {
         if !self.webViews.contains(where: { $0.id == webView.id }) {
             self.webViews.append(webView)
         }
+        self.flushPendingDeepLinks()
         if !self.webViewsPublished.contains(where: { $0.id == webView.id }) {
+            #if os(iOS)
+            // a page opening over another (a link from the OS over the
+            // shell): the keyboard of the one behind goes
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            #endif
             self.webViewsPublished.append(webView)
+            #if os(iOS)
+            // on top of the stack (iPhone), or a new scene that activates
+            self.focused(webView)
+            #endif
         }
         if let openWindow = self.openWindow {
             openWindow(id: "FullStacked", value: webView.id)
@@ -332,6 +462,7 @@ class WebViewStore: ObservableObject {
         let webView = WebView(nil)
         webView.id = id
         self.webViews.append(webView)
+        self.flushPendingDeepLinks()
         return webView
     }
     
@@ -351,6 +482,10 @@ class WebViewStore: ObservableObject {
         #endif
         
         self.webViewsPublished.removeAll(where: { $0.id == id })
+        #if os(iOS)
+        // the webview it covered is on top again (iPhone)
+        self.focused(self.webViewsPublished.last)
+        #endif
         self.webViews.removeAll(where: { $0.id == id })
         self.webViewsMeta.removeValue(forKey: id)
         

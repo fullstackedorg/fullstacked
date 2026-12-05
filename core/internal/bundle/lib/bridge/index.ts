@@ -16,6 +16,7 @@ import fetchCore from "../fetch/index.ts";
 import WebSocketCore from "../websocket/index.ts";
 import parentWindow from "../parentWindow/index.ts";
 import { acquireId, releaseId, tryAcquireId } from "./ids.ts";
+import { isWorker } from "./isWorker.ts";
 
 import type { JSPlugin } from "../plugin/index.ts";
 
@@ -75,7 +76,16 @@ type FullStacked = {
 
     fetch: typeof fetch;
     WebSocket: typeof WebSocket;
-    open?: (ctx: number) => void;
+    // GET /open?ctx=N[&pin=<key>]: a window for context N. A project
+    // started from its pin names it: hosts give the window the pin's own
+    // task, name and icon (Android Recents, Windows taskbar, Linux dock)
+    open?: (ctx: number, pin?: string) => void;
+    // GET /focus?ctx=N: brings the window of context N to the front (opens
+    // one for a context without), false where the host can't focus windows
+    // (see contexts.focus)
+    focus?: (ctx: number) => Promise<boolean>;
+    // the page watches its control stream (see contexts/index.ts)
+    controlStream?: boolean;
 };
 
 globalThis.__dirname = "/";
@@ -84,8 +94,6 @@ type BridgeOpts = {
     mod: CoreModule;
     fn: number;
     data?: SerializableData[];
-    // context the call runs in (defaults to this runtime's context)
-    ctx?: number;
 };
 
 type BridgeAsync = (opts: BridgeOpts) => Promise<SerializableData>;
@@ -118,7 +126,8 @@ async function init() {
                 : null;
             const payload = new Uint8Array(5 + (data?.byteLength ?? 0));
 
-            payload[0] = opts.ctx ?? platformBridge.bridge.ctx;
+            // the core runs a call in its caller's own context only
+            payload[0] = platformBridge.bridge.ctx;
             payload[1] = id;
             payload[2] = opts.mod;
             payload[3] = opts.fn;
@@ -209,6 +218,13 @@ async function init() {
     }
 
     await parentWindow.setup();
+
+    // a page (not a worker, not Node) hears when another context closes or
+    // reloads it
+    if (typeof window !== "undefined" && !isWorker) {
+        const { watchControl } = await import("../contexts/index.ts");
+        watchControl();
+    }
 }
 
 // The first bundle of the page installs the bridge, the bundles it imports

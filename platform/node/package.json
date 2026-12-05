@@ -40,6 +40,9 @@
         "./config": {
             "types": "./types/config/index.d.ts"
         },
+        "./contexts": {
+            "types": "./types/contexts/index.d.ts"
+        },
         "./git": {
             "types": "./types/git/index.d.ts"
         },
@@ -48,6 +51,9 @@
         },
         "./parentWindow": {
             "types": "./types/parentWindow/index.d.ts"
+        },
+        "./pin": {
+            "types": "./types/pin/index.d.ts"
         },
         "./plugin": {
             "types": "./types/plugin/index.d.ts"

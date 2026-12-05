@@ -54,6 +54,7 @@ qt_add_executable(${PROJECT_NAME}
     src/app.cpp 
     src/core.cpp 
     src/utils.cpp 
+    src/pins.cpp 
     src/base64.cpp 
     src/qt/qt.cpp
     src/qt/bridge.cpp)

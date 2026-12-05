@@ -8,11 +8,26 @@
 #include <gtk/gtkwidget.h>
 #include <gtkmm/eventcontrollerkey.h>
 #include <gdk/gdkkeysyms.h>
+#ifdef GDK_WINDOWING_WAYLAND
+#include <gdk/wayland/gdkwayland.h>
+#endif
 #include <iostream>
 #include <sstream>
 
 Window *WebkitGTKGUI::createWindow(uint8_t ctx) {
     return new WebkitGTKWindow(ctx, app);
+}
+
+void WebkitGTKGUI::runOnMain(std::function<void()> task) {
+    g_idle_add_full(
+        G_PRIORITY_DEFAULT,
+        [](gpointer data) -> gboolean {
+            auto *task = static_cast<std::function<void()> *>(data);
+            (*task)();
+            delete task;
+            return G_SOURCE_REMOVE;
+        },
+        new std::function<void()>(std::move(task)), nullptr);
 }
 
 int WebkitGTKGUI::run(int &argc, char **argv, std::function<void()> onReady,
@@ -393,6 +408,12 @@ void WebkitGTKWindow::initWindow() {
     // added before it is shown: the window takes the org.fullstacked app id
     // when realized, the shell matches it to org.fullstacked.desktop
     app->add_window(*windowGTK);
+    // links claimed alike go to the window focused last
+    windowGTK->property_is_active().signal_changed().connect([this]() {
+        if (windowGTK && windowGTK->is_active()) {
+            Core::focused(ctx);
+        }
+    });
     windowGTK->show();
 
     GtkWidget *webviewWidget = webkit_web_view_new();
@@ -493,9 +514,42 @@ void WebkitGTKWindow::handleSchemeRequest(WebKitURISchemeRequest *request) {
         if (queryPos != std::string::npos) {
             uint8_t targetCtx =
                 static_cast<uint8_t>(std::stoi(uriStr.substr(queryPos + 4)));
-            App::instance->open(targetCtx);
+            App::instance->open(targetCtx, Pins::queryParam(uriStr, "pin"));
         }
         GtkBridge::respond(request, 200, "text/plain", "", 0);
+        return;
+    }
+
+    if (path == "/focus" || path == "/pin" || path == "/unpin") {
+        const char *uriC = webkit_uri_scheme_request_get_uri(request);
+        std::string uriStr = uriC ? uriC : "";
+        int status = 400;
+        std::string message;
+        if (path == "/focus") {
+            std::string ctxParam = Pins::queryParam(uriStr, "ctx");
+            int target = -1;
+            try {
+                target = std::stoi(ctxParam);
+            } catch (...) {
+            }
+            if (target < 0 || target > 255) {
+                message = "focus needs ?ctx=<id>";
+            } else {
+                status = App::instance->focus(static_cast<uint8_t>(target));
+                if (status == 409) {
+                    message = "context " + ctxParam + " is not running";
+                }
+            }
+        } else {
+            std::string key = Pins::keyOf(Pins::queryParam(uriStr, "data"));
+            auto result = path == "/pin"
+                              ? Pins::pin(App::instance->rootDir, key)
+                              : Pins::unpin(key);
+            status = result.first;
+            message = result.second;
+        }
+        GtkBridge::respond(request, status, "text/plain", message.data(),
+                           message.size());
         return;
     }
 
@@ -559,6 +613,31 @@ void WebkitGTKWindow::setTitle(const std::string &title) {
     if (windowGTK) {
         windowGTK->set_title(title);
     }
+}
+
+// The pin's name and icon, and on Wayland the pin's app id: the dock matches
+// the window to the pin's desktop entry. X11 keeps the app's WM_CLASS (GTK 4
+// sets it per application).
+void WebkitGTKWindow::setPin(const PinInfo &pin) {
+    if (!windowGTK) return;
+    windowGTK->set_title(pin.name);
+    windowGTK->set_icon_name(pin.appId());
+#ifdef GDK_WINDOWING_WAYLAND
+    std::string appId = pin.appId();
+    auto apply = [this, appId]() {
+        GdkSurface *surface =
+            gtk_native_get_surface(GTK_NATIVE(windowGTK->gobj()));
+        if (surface && GDK_IS_WAYLAND_TOPLEVEL(surface)) {
+            gdk_wayland_toplevel_set_application_id(
+                GDK_WAYLAND_TOPLEVEL(surface), appId.c_str());
+        }
+    };
+    if (windowGTK->get_realized()) {
+        apply();
+    } else {
+        windowGTK->signal_realize().connect(apply);
+    }
+#endif
 }
 
 std::string WebkitGTKWindow::getSize() {

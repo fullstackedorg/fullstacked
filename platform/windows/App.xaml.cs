@@ -16,6 +16,8 @@ namespace FullStacked
         public static App singleton;
         public static App Singleton => singleton;
         public static DispatcherQueue dispatcherQueue;
+        // the projects root the core starts with (pins live in it, Pins.cs)
+        public static string projectsRoot;
 
         private readonly Dictionary<byte, WebView> webviews = new();
         // webviews is changed on the UI thread, onStreamData reads it from core threads
@@ -59,12 +61,17 @@ namespace FullStacked
                 Directory.CreateDirectory(appDataFolder);
             }
 
+            projectsRoot = appDataFolder;
             buildFolder = Path.Combine(Windows.ApplicationModel.Package.Current.InstalledPath, "out");
 
             byte mainCtx = core.start(appDataFolder, buildFolder);
             this.open(mainCtx);
 
             this.openProtocolUri(activation);
+
+            // the jump list follows the pins (added or removed while the app
+            // was closed, from the shell or the cloud client)
+            _ = Pins.UpdateJumpList();
         }
 
         // Activation redirected from another launch of the app
@@ -74,8 +81,18 @@ namespace FullStacked
         }
 
         // fullstacked-auth:// carries auth results, every other fullstacked:// link is a deeplink.
+        // A jump list entry of a pinned project launches the app with its link as argument.
         private void openProtocolUri(AppActivationArguments activation)
         {
+            if (activation.Kind == ExtendedActivationKind.Launch &&
+                activation.Data is ILaunchActivatedEventArgs launchArgs &&
+                launchArgs.Arguments != null &&
+                launchArgs.Arguments.Trim().Trim('"').StartsWith("fullstacked:"))
+            {
+                this.deepLink(launchArgs.Arguments.Trim().Trim('"'));
+                return;
+            }
+
             if (activation.Kind != ExtendedActivationKind.Protocol ||
                 activation.Data is not IProtocolActivatedEventArgs protocolArgs)
             {
@@ -107,7 +124,12 @@ namespace FullStacked
             }
         }
 
-        // A deeplink comes from the outside: trigger it in every context we manage.
+        // A deeplink comes from the outside: the core gives it to one main
+        // context, the one whose deeplink plugin claims it (its page focuses
+        // what it shows). When no main context may take it (-1), or every one
+        // declined it (Core.onOpenWindowCore), a main window starts, as at
+        // launch (the shell, or the project of initialDirectory), and gets the
+        // link. A window still opening (a cold start) takes it itself.
         public void deepLink(string url)
         {
             if (dispatcherQueue != null && !dispatcherQueue.HasThreadAccess)
@@ -116,10 +138,23 @@ namespace FullStacked
                 return;
             }
 
-            foreach (byte ctx in new List<byte>(this.webviews.Keys))
+            if (core.openURL(url) == -1)
             {
-                core.deepLink(ctx, url);
+                this.openMainWindow(url);
             }
+        }
+
+        public void openMainWindow(string url)
+        {
+            if (dispatcherQueue != null && !dispatcherQueue.HasThreadAccess)
+            {
+                dispatcherQueue.TryEnqueue(() => openMainWindow(url));
+                return;
+            }
+
+            byte mainCtx = core.start(appDataFolder, buildFolder);
+            this.open(mainCtx);
+            core.deepLink(mainCtx, url);
         }
 
         public void Safe()
@@ -167,11 +202,14 @@ namespace FullStacked
             }
         }
 
-        public void open(byte ctx)
+        // A window for ctx. A project started from its pin (pinKey, see
+        // fullstacked.open in the lib) gets the pin's name, icon and taskbar
+        // identity.
+        public void open(byte ctx, string pinKey = null)
         {
             if (dispatcherQueue != null && !dispatcherQueue.HasThreadAccess)
             {
-                dispatcherQueue.TryEnqueue(() => open(ctx));
+                dispatcherQueue.TryEnqueue(() => open(ctx, pinKey));
                 return;
             }
 
@@ -180,7 +218,7 @@ namespace FullStacked
                 return;
             }
 
-            WebView webview = new(ctx);
+            WebView webview = new(ctx, Pins.Read(pinKey));
             lock (this.webviewsLock)
             {
                 this.webviews.Add(ctx, webview);
@@ -196,6 +234,24 @@ namespace FullStacked
                 }
                 Task.Run(() => core.stop(ctx));
             };
+        }
+
+        // GET /focus: the window of ctx to the front, restored if minimized. A
+        // running context without a window gets one, as on /open. 409 for a
+        // context that isn't running: never another window. On the UI thread.
+        public int focus(byte ctx)
+        {
+            if (this.webviews.TryGetValue(ctx, out WebView webview))
+            {
+                webview.BringToFront();
+                return 200;
+            }
+            if (!core.check(ctx))
+            {
+                return 409;
+            }
+            this.open(ctx);
+            return 200;
         }
 
         // called from core threads, the webview batches chunks for the UI thread.

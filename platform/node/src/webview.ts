@@ -80,6 +80,12 @@ function createHandler(
             res.end();
             return close();
         }
+        // a browser tab can't be focused reliably, and the CLI has no OS
+        // launcher for pins: 404 tells the page this host doesn't
+        if (["/focus", "/pin", "/unpin"].includes(url.pathname)) {
+            res.writeHead(404, { "content-type": "text/plain" });
+            return res.end("not supported by the CLI");
+        }
         return bridge.request(req, res, url.pathname);
     };
 }

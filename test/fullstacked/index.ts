@@ -282,22 +282,12 @@ assert.strictEqual(process.env.TEST_CLI_ONLY, "from_cli");`
         );
 
         let capturedEnv: Record<string, string> | null = null;
-        let createdCtx: number | null = null;
         const origBridge = globalThis.fullstacked.bridge;
         globalThis.fullstacked.bridge = function (opts: any, sync?: boolean) {
             if (opts.mod === 0 && opts.fn === 1) {
                 capturedEnv = opts.data[1];
             }
-            const res = origBridge.apply(this, arguments as any);
-            if (opts.mod === 0 && opts.fn === 1) {
-                if (res instanceof Promise) {
-                    return res.then((id: any) => {
-                        createdCtx = id;
-                        return id;
-                    });
-                }
-            }
-            return res;
+            return origBridge.apply(this, arguments as any);
         };
 
         try {
@@ -318,26 +308,9 @@ assert.strictEqual(process.env.TEST_CLI_ONLY, "from_cli");`
                 CLI_ONLY: "from_cli_only"
             });
 
-            if (createdCtx !== null) {
-                const oldCtx = globalThis.fullstacked.platformBridge.bridge.ctx;
-                globalThis.fullstacked.platformBridge.bridge.ctx = createdCtx;
-                let envInCtx: Record<string, string>;
-                try {
-                    envInCtx = globalThis.fullstacked.bridge(
-                        { mod: 0, fn: 4 },
-                        true
-                    );
-                } finally {
-                    globalThis.fullstacked.platformBridge.bridge.ctx = oldCtx;
-                }
-                // -s: safe mode reaches the page as process.env.SAFE
-                assert.deepStrictEqual(envInCtx, {
-                    CLI_ONLY: "from_cli_only",
-                    DIR_VAR: "dir_val",
-                    OVERRIDE_VAR: "from_cli",
-                    SAFE: "1"
-                });
-            }
+            // the new context reads this env as process.env, SAFE added by -s:
+            // core TestRunPassesItsEnvToTheNewContext (a page cannot call as
+            // another context)
         } finally {
             globalThis.fullstacked.bridge = origBridge;
             nodeFs.rmSync(testDir, { recursive: true, force: true });

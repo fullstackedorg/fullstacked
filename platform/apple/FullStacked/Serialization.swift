@@ -67,9 +67,12 @@ func Deserialize(buffer: Data, index: Int) -> (Any?, Int) {
         data = buffer[buffer.startIndex + index + 1] != 0
         size = 2
     case .NUMBER:
-        guard index + 4 < buffer.count else { return (nil, 0) }
-        data = Uint4BytesToNumber(bytes: buffer[(buffer.startIndex + index + 1)...(buffer.startIndex + index + 4)])
-        size = 5
+        // a float64, 8 bytes big-endian (as the core writes it)
+        guard index + 8 < buffer.count else { return (nil, 0) }
+        let bits = buffer[(buffer.startIndex + index + 1)...(buffer.startIndex + index + 8)]
+            .reduce(UInt64(0)) { $0 << 8 | UInt64($1) }
+        data = Double(bitPattern: bits)
+        size = 9
     case .STRING:
         (data, size) = deserializeString(buffer: buffer, index: index)
     case .BUFFER:

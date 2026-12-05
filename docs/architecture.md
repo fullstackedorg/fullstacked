@@ -35,13 +35,24 @@ A **context** is one running project in the core. Every bridge call carries its 
 | Plugins              | Registered [plugins](api/plugin.md), queued deep links                       |
 | Git credentials      | Cached per host                                                              |
 
-A host creates the first context at startup (`start(root, build)`). For the apps, that context runs the shell. For the CLI, it's the CLI's own process. New contexts come from [`run`](api/run.md). A page and its workers share one context. Ids are one byte, which caps the number of contexts open at once at 256.
+A host creates the first context at startup (`start(root, build)`). For the apps, that context runs the shell. The contexts a host starts with `start` for windows of its own are shells; each open link from the OS (a pin opened) starts one of its own (see [Links and params](links.md)). For the CLI, it's the CLI's own process. New contexts come from [`run`](api/run.md). A page and its workers share one context. Ids are one byte, which caps the number of contexts open at once at 256.
 
 A context ends when its window closes, or a second after it calls `process.exit()`. Then the core closes every stream it opened (sockets, reads, fetches, WebSockets) and frees its handles.
+
+The core also keeps a registry of the contexts (`core/internal/store/registry.go`, the [`contexts`](api/contexts.md) module):
+
+- **Parent and children.** A context started with `run` records the context that ran it as its parent. When a parent ends, its children are released: they keep running without one. Only a recursive close (`kill -r`, `exit --all`) takes them along.
+- **Serials.** Ids are reused, so every context also gets a serial that is never reused. A link between contexts, and a close or reload by `{ id, serial }`, never reaches a context that took the id of one that ended.
+- **Lookup by directory.** `find(directory)` returns the running contexts of a project, released ones included and safe mode excluded: how the shell resumes a [pinned project](pin-a-project.md) instead of starting it twice.
+- **Control stream.** Each page opens one stream on which the core sends `exit` (close the window) and `reload` (load the page again in place).
+
+A context sees and acts on the contexts of its root and below only, the same rule as `run`.
 
 ### The sandbox
 
 Every path a project passes to the core is resolved inside its context's root: `/` is the project directory, and a path that climbs above it is clamped to it. A project can read and write its own files and nothing else on the device through `fs`, `git`, `packages` or `bundle`. [`run`](api/run.md) follows the same rule without clamping: a context only starts contexts in its root or a directory under it, and the core refuses any other directory. The app's shell is the context whose root is the app's projects directory, which is how it manages every project.
+
+A call runs in the context of the page or worker that made it. The host passes its web view's context with each call, and the core refuses a call that names another context, so a project cannot borrow the shell's root.
 
 The sandbox applies to files. Network access (`net`, `fetch`, `dgram`) is unrestricted.
 

@@ -21,7 +21,7 @@ func call(t *testing.T, ctx uint8, module types.CoreModule, fn uint8, data ...ty
 		}
 		payload = append(payload, serialized...)
 	}
-	response, err := CallWithResponse(payload)
+	response, err := CallWithResponse(ctx, payload)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,20 +135,20 @@ func TestCallForMessage(t *testing.T) {
 	defer store.EndContext(ctxId)
 	ctx, _ := store.GetContext(ctxId)
 
-	small, framed := CallForMessage(echoPayload(t, ctxId, 7, []byte("hi")))
+	small, framed := CallForMessage(ctxId, echoPayload(t, ctxId, 7, []byte("hi")))
 	if framed || small[0] != types.CoreResponseData {
 		t.Fatalf("small response %v framed %v", small, framed)
 	}
 
 	big := make([]byte, ResponseFrameMinSize)
-	inline, framed := CallForMessage(echoPayload(t, ctxId, 8, big))
+	inline, framed := CallForMessage(ctxId, echoPayload(t, ctxId, 8, big))
 	if framed || len(inline) < len(big) {
 		t.Fatalf("without a reader the response is inline, framed %v", framed)
 	}
 
 	gen := ctx.Frames.Attach()
 	ctx.Frames.Read(gen)
-	reply, framed := CallForMessage(echoPayload(t, ctxId, 9, big))
+	reply, framed := CallForMessage(ctxId, echoPayload(t, ctxId, 9, big))
 	if !framed || reply != nil {
 		t.Fatalf("large response not framed: %d bytes", len(reply))
 	}
@@ -157,7 +157,7 @@ func TestCallForMessage(t *testing.T) {
 		t.Fatalf("response frame %v", buf[:frames.HeaderSize])
 	}
 
-	failed, framed := CallForMessage([]byte{ctxId, 10})
+	failed, framed := CallForMessage(ctxId, []byte{ctxId, 10})
 	if framed || failed[0] != types.CoreResponseError {
 		t.Fatalf("error response %v", failed)
 	}

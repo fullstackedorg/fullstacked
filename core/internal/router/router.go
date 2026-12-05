@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fullstackedorg/fullstacked/internal/bundle"
 	"fullstackedorg/fullstacked/internal/config"
+	"fullstackedorg/fullstacked/internal/contexts"
 	"fullstackedorg/fullstacked/internal/crypto"
 	"fullstackedorg/fullstacked/internal/dgram"
 	"fullstackedorg/fullstacked/internal/dns"
@@ -16,6 +17,7 @@ import (
 	"fullstackedorg/fullstacked/internal/os"
 	"fullstackedorg/fullstacked/internal/packages"
 	"fullstackedorg/fullstacked/internal/path"
+	"fullstackedorg/fullstacked/internal/pins"
 	"fullstackedorg/fullstacked/internal/plugin"
 	"fullstackedorg/fullstacked/internal/serialization"
 	"fullstackedorg/fullstacked/internal/store"
@@ -41,6 +43,9 @@ const (
 	Exit       CoreFn = 5
 	DeepLink   CoreFn = 6
 	Version    CoreFn = 7
+	// Focused: the host says the caller's window got the focus (links
+	// between windows that claim a link go to the one focused last)
+	Focused CoreFn = 8
 )
 
 /*
@@ -52,8 +57,14 @@ const (
 5: n bytes data
 */
 
-func Call(payload []byte) (int, error) {
-	ctx, header, data, err := parseCall(payload)
+// Every call names its caller: the context of the page (or worker) it came
+// from, which the host knows, never what the page writes. A payload whose
+// context byte names another context is refused, a page would act with that
+// context's root otherwise (the shell's is every project). The host's own
+// calls (a deeplink to each window) name the context they go to.
+
+func Call(caller uint8, payload []byte) (int, error) {
+	ctx, header, data, err := parseCall(caller, payload)
 	if err != nil {
 		return 0, err
 	}
@@ -71,8 +82,8 @@ func Call(payload []byte) (int, error) {
 
 // CallWithResponse processes the call and returns its response payload
 // directly, the request id is not used so concurrent calls never collide
-func CallWithResponse(payload []byte) ([]byte, error) {
-	ctx, header, data, err := parseCall(payload)
+func CallWithResponse(caller uint8, payload []byte) ([]byte, error) {
+	ctx, header, data, err := parseCall(caller, payload)
 	if err != nil {
 		return nil, err
 	}
@@ -89,8 +100,8 @@ const ResponseFrameMinSize = 16 << 10
 // response is queued as a response frame when a frame reader is attached,
 // then framed is true and the message reply carries nothing. Errors come
 // back as error responses so a reply is only empty when framed.
-func CallForMessage(payload []byte) (response []byte, framed bool) {
-	ctx, header, data, err := parseCall(payload)
+func CallForMessage(caller uint8, payload []byte) (response []byte, framed bool) {
+	ctx, header, data, err := parseCall(caller, payload)
 	if err == nil {
 		response, err = store.BuildResponse(ctx, processCall(ctx, header, data))
 	}
@@ -109,7 +120,7 @@ func CallForMessage(payload []byte) (response []byte, framed bool) {
 	return response, false
 }
 
-func parseCall(payload []byte) (*types.Context, types.CoreCallHeader, []types.DeserializedData, error) {
+func parseCall(caller uint8, payload []byte) (*types.Context, types.CoreCallHeader, []types.DeserializedData, error) {
 	header := types.CoreCallHeader{}
 
 	if len(payload) < 5 {
@@ -117,6 +128,9 @@ func parseCall(payload []byte) (*types.Context, types.CoreCallHeader, []types.De
 	}
 
 	ctxId := payload[0]
+	if ctxId != caller {
+		return nil, header, nil, errors.New("a call runs in its caller's context " + strconv.Itoa(int(caller)) + ", not " + strconv.Itoa(int(ctxId)))
+	}
 	ctx, ok := store.GetContext(ctxId)
 
 	if !ok {
@@ -178,6 +192,8 @@ var modules = map[types.CoreModule]types.ModuleSwitch{
 	types.Config:    config.Switch,
 	types.Crypto:    crypto.Switch,
 	types.Zlib:      zlib.Switch,
+	types.Contexts:  contexts.Switch,
+	types.Pins:      pins.Switch,
 }
 
 func callProcess(
@@ -222,7 +238,8 @@ func Switch(
 			safe = data[2].Data.(bool)
 		}
 
-		id := store.NewContext(root, root, safe)
+		// recorded as a child of the caller (store/registry.go)
+		id := store.NewChildContext(ctx, root, safe)
 		response.Data = id
 
 		// transform mode: the page is served from the sources (bundle/transform.go).
@@ -289,16 +306,56 @@ func Switch(
 		response.Type = types.CoreResponseData
 		response.Data = bundle.FullStackedVersion()
 		return nil
+	case Focused:
+		store.Focused(ctx)
+		response.Type = types.CoreResponseData
+		response.Data = nil
+		return nil
 	case Exit:
 		response.Type = types.CoreResponseData
-		store.ExitContext(ctx.Id)
+		// exit --all: the contexts it ran close with it, else they keep running
+		closeChildren := len(data) > 0 && data[0].Type == types.BOOLEAN && data[0].Data.(bool)
+		store.ExitContext(ctx.Id, closeChildren)
 		return nil
 	case DeepLink:
 		if len(data) == 0 || data[0].Type != types.STRING {
 			return errors.New("deeplink requires a url string")
 		}
 		response.Type = types.CoreResponseData
-		response.Data = plugin.TriggerDeepLink(ctx, data[0].Data.(string))
+		url := data[0].Data.(string)
+		// An open link from the OS (a pin opened; a host sends it to every
+		// context) opens a main context of its own: a new shell window, or
+		// the project of initialDirectory (the cloud client), which starts or
+		// resumes the project and hands it the link with a direct call
+		// (plugin.deeplink in the lib, which passes true and the project's
+		// context). Only the window the host just opened for it takes it (see
+		// store.TakeOpenLink), the others answer -1: with no taker, the host
+		// starts a main context, as at launch, and sends it the link.
+		direct := len(data) > 1 && data[1].Type == types.BOOLEAN && data[1].Data.(bool)
+		if direct {
+			// to the caller itself, or a context in its root or under it,
+			// the rule of contexts close, reload and focus
+			target := ctx
+			if len(data) > 2 && data[2].Type == types.NUMBER {
+				id := data[2].Data.(float64)
+				if id < 0 || id > 255 || id != float64(uint8(id)) {
+					return errors.New("a context id (0 to 255) is required")
+				}
+				t, err := store.ContextFor(ctx, uint8(id), 0)
+				if err != nil {
+					return err
+				}
+				target = t
+			}
+			response.Data = float64(plugin.TriggerDeepLink(target, url))
+			return nil
+		}
+		if pins.IsOpenLink(url) && !store.TakeLink(ctx, url) {
+			// numbers, not ints (an object): hosts read them
+			response.Data = float64(-1)
+			return nil
+		}
+		response.Data = float64(plugin.TriggerDeepLink(ctx, url))
 		return nil
 	}
 

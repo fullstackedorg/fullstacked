@@ -17,6 +17,46 @@
 	</array>
 	<key>UIFileSharingEnabled</key>
 	<true/>
+	<!-- A pinned project on the Mac: <name>.fullstacked-pin, a file holding the
+	     pin's open link (see Pins.swift). Opening it opens the link. -->
+	<key>UTExportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>org.fullstacked.pin</string>
+			<key>UTTypeDescription</key>
+			<string>FullStacked pinned project</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+				<string>public.content</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>fullstacked-pin</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>FullStacked pinned project</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Owner</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>org.fullstacked.pin</string>
+			</array>
+		</dict>
+	</array>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<false/>
 	<!-- Permissions a project running in the webview can ask for (WebKit prompts first).
 	     See docs/contributing/store-review.md#permissions -->
 	<key>NSCameraUsageDescription</key>
@@ -24,7 +64,7 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>A project you run asked to use the microphone, to record audio or video or to stream it in the project.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>Save an image from a project you run to your photo library.</string>
+	<string>Save a pinned project's icon, or an image from a project you run, to your photo library.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>A project you run asked for your location while you use it.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

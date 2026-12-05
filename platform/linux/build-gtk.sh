@@ -36,6 +36,7 @@ fi
 $CXX -std=c++20 -DGTK=1 \
     $($PKG_CONFIG gtkmm-4.0 webkitgtk-6.0 gio-unix-2.0 --cflags) \
     src/utils.cpp \
+    src/pins.cpp \
     src/core.cpp \
     src/gtk/gtk.cpp \
     src/gtk/bridge.cpp \

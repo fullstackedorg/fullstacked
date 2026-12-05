@@ -16,6 +16,9 @@ const (
 	Unregister        PluginFn = 2
 	// Ready: the JS runtime can receive calls for the registered plugin
 	Ready PluginFn = 3
+	// Update: replace the data a plugin registered with (a deeplink plugin's
+	// claims, see package links)
+	Update PluginFn = 4
 )
 
 // sends a plugin call on its stream (store.StreamEvent, replaced in tests)
@@ -215,6 +218,26 @@ func Switch(
 	case Unregister:
 		pluginId := (uint8)(data[0].Data.(float64))
 		unregisterPlugin(ctx, pluginId)
+
+		response.Type = types.CoreResponseData
+		response.Data = nil
+
+		return nil
+	case Update:
+		if len(data) < 2 || data[0].Type != types.NUMBER || data[1].Type != types.OBJECT {
+			return errors.New("update requires a plugin id and its data")
+		}
+		pluginId := (uint8)(data[0].Data.(float64))
+		ensurePlugins(ctx)
+		ctx.PluginsMutex.Lock()
+		plugin, ok := ctx.Plugins[pluginId]
+		if ok {
+			plugin.Data = data[1].Data.(types.DeserializedRawObject)
+		}
+		ctx.PluginsMutex.Unlock()
+		if !ok {
+			return errors.New("plugin not found")
+		}
 
 		response.Type = types.CoreResponseData
 		response.Data = nil

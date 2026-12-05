@@ -13,9 +13,11 @@ extern void stop(uint8_t ctxId);
 extern void setOnStreamData(void *cb);
 extern void getCorePayload(uint8_t ctx, uint8_t coreType, uint32_t id,
                            void *ptr, int size);
-extern int call(void *buffer, int length);
-extern void *callWithResponse(void *buffer, int length, int *size);
-extern void *callMessage(void *buffer, int length, int *size);
+// ctxId: the caller, the core runs a call in its caller's context only
+extern int call(uint8_t ctxId, void *buffer, int length);
+extern void *callWithResponse(uint8_t ctxId, void *buffer, int length,
+                              int *size);
+extern void *callMessage(uint8_t ctxId, void *buffer, int length, int *size);
 extern int streamAttach(uint8_t ctxId);
 extern void *streamRead(uint8_t ctxId, int gen, int *size);
 extern void streamDetach(uint8_t ctxId, int gen);
@@ -23,10 +25,24 @@ extern void freePtr(void *ptr);
 extern void setPlatform(char *name, int binaryCalls);
 extern void *handleRequest(uint8_t ctxId, char *path, void *body, int length,
                            int *status, int *size);
+// a link from the OS, routed to one main context: -1 when none may take it
+extern int openURL(char *link);
+extern void setOnOpenWindow(void *cb);
 }
 
 static Core::StreamDataCallback s_streamCallback = nullptr;
 static std::mutex s_callbackMutex;
+
+static Core::OpenWindowCallback s_openWindowCallback = nullptr;
+
+// every context declined a link (on a core thread)
+static void c_onOpenWindow(char *link) {
+    std::string url(link);
+    std::lock_guard<std::mutex> lock(s_callbackMutex);
+    if (s_openWindowCallback) {
+        s_openWindowCallback(url);
+    }
+}
 
 static void c_onStreamData(uint8_t ctx, uint32_t streamId, int size) {
     std::vector<uint8_t> buffer(size);
@@ -42,6 +58,28 @@ static void c_onStreamData(uint8_t ctx, uint32_t streamId, int size) {
 
 void Core::init() {
     setOnStreamData(reinterpret_cast<void *>(c_onStreamData));
+    setOnOpenWindow(reinterpret_cast<void *>(c_onOpenWindow));
+}
+
+void Core::setOpenWindowCallback(OpenWindowCallback cb) {
+    std::lock_guard<std::mutex> lock(s_callbackMutex);
+    s_openWindowCallback = cb;
+}
+
+int Core::openURL(const std::string &url) {
+    return ::openURL(const_cast<char *>(url.c_str()));
+}
+
+void Core::focused(uint8_t ctxId) {
+    if (::check(ctxId) != 1) {
+        return;
+    }
+    std::vector<uint8_t> payload = {ctxId,
+                                    0,  // req id, unused by callWithResponse
+                                    0,  // Core Module
+                                    8,  // Fn Focused
+                                    0}; // Async
+    callCore(ctxId, payload);
 }
 
 uint8_t Core::start(const std::string &root, const std::string &build) {
@@ -60,7 +98,7 @@ void Core::startWithCtx(const std::string &root, const std::string &build,
                    const_cast<char *>(build.c_str()), ctxId);
 }
 
-void Core::deepLink(uint8_t ctxId, const std::string &url) {
+int Core::deepLink(uint8_t ctxId, const std::string &url) {
     std::vector<uint8_t> payload = {ctxId,
                                     0, // req id, unused by callWithResponse
                                     0, // Core Module
@@ -71,7 +109,12 @@ void Core::deepLink(uint8_t ctxId, const std::string &url) {
     numberToUint4Bytes(url.size(), urlLen);
     payload.insert(payload.end(), urlLen, urlLen + 4);
     payload.insert(payload.end(), url.begin(), url.end());
-    callCore(payload);
+    // a response type, then the number
+    std::vector<uint8_t> response = callCore(ctxId, payload);
+    if (response.size() < 10 || response[1] != NUMBER) {
+        return 0;
+    }
+    return static_cast<int>(deserialize(response, 1).first.number);
 }
 
 int Core::check(uint8_t ctxId) {
@@ -84,14 +127,15 @@ void Core::stop(uint8_t ctxId) {
 
 // Thread safe: the core synchronizes per context, responses are returned
 // directly instead of being stored by request id.
-std::vector<uint8_t> Core::callCore(const std::vector<uint8_t> &payload) {
+std::vector<uint8_t> Core::callCore(uint8_t ctxId,
+                                    const std::vector<uint8_t> &payload) {
     if (payload.empty()) {
         return {};
     }
 
     int responseSize = 0;
     void *responsePtr = ::callWithResponse(
-        const_cast<void *>(static_cast<const void *>(payload.data())),
+        ctxId, const_cast<void *>(static_cast<const void *>(payload.data())),
         static_cast<int>(payload.size()), &responseSize);
     if (responsePtr == nullptr || responseSize <= 0) {
         return {};
@@ -119,7 +163,8 @@ void Core::freeBuffer(void *ptr) {
     freePtr(ptr);
 }
 
-std::vector<uint8_t> Core::callMessage(const std::vector<uint8_t> &payload,
+std::vector<uint8_t> Core::callMessage(uint8_t ctxId,
+                                       const std::vector<uint8_t> &payload,
                                        bool &framed) {
     framed = false;
     if (payload.empty()) {
@@ -128,7 +173,7 @@ std::vector<uint8_t> Core::callMessage(const std::vector<uint8_t> &payload,
 
     int responseSize = 0;
     void *responsePtr = ::callMessage(
-        const_cast<void *>(static_cast<const void *>(payload.data())),
+        ctxId, const_cast<void *>(static_cast<const void *>(payload.data())),
         static_cast<int>(payload.size()), &responseSize);
     if (responseSize < 0) {
         framed = true;

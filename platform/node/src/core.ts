@@ -15,7 +15,12 @@ export interface Core {
     start(root: string, build: string): number;
     check(ctx: number): boolean;
     stop(ctx: number): void;
-    call(payload: ArrayBuffer): ArrayBuffer;
+    // a call of ctx (the caller): the core refuses a payload naming another
+    // context
+    call(ctx: number, payload: ArrayBuffer): ArrayBuffer;
+    // a link from the OS, routed to one main context (core/internal/links):
+    // -1 when none may take it, else 0
+    openURL(link: string): number;
     // the platform name the page reads at /platform, binaryCalls when the
     // host reads the request bodies of POST /call and /sync
     setPlatform(name: string, binaryCalls: boolean): void;

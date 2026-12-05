@@ -11,6 +11,24 @@ A project is TypeScript or JavaScript. The core bundles it with esbuild (compile
 - Apple: code runs in WebKit, which is what the App Store Review Guidelines expect from apps that run code they don't embed (sections 2.5.2 and 4.7). Google Play: the Device and Network Abuse policy excludes JavaScript run in a webview from its rule on downloaded executable code.
 - Every project gets a [sandbox](../architecture.md#the-sandbox): its files are confined to its own directory. Network access isn't restricted.
 
+## Pins
+
+A user can [pin a project](../pin-a-project.md): a shortcut with the project's name and icon that opens the project **inside FullStacked**. It is not an app: nothing is installed, the project's code stays in the projects directory and runs in FullStacked's webview like any other project, with FullStacked's permissions only. The shortcut is a `fullstacked:///open/<project>?<params>` link (or `fullstacked:///run/…`, for a project that ships built), and only a project the user pinned on the device opens from a link without the shell asking first.
+
+What each platform creates, and what it needs:
+
+| Platform    | Launcher                                                                                                                                                                                                                                                                      | Needs                                                                                            |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| iOS, iPadOS | App Shortcuts (_Open &lt;name&gt;_, App Intents) in Shortcuts and Spotlight; the icon saved to Photos                                                                                                                                                                         | `NSPhotoLibraryAddUsageDescription` (add only, the first time a pin saves its icon)              |
+| macOS       | A pin file, `<name>.fullstacked-pin` (a plist with the link, the icon set with `NSWorkspace.setIcon`), in a folder the user picks once. A document type FullStacked owns (`org.fullstacked.pin`, `CFBundleDocumentTypes`): opening it opens FullStacked, which opens the link | `com.apple.security.files.bookmarks.app-scope`: the folder is kept as a security-scoped bookmark |
+| Android     | `ShortcutManager.requestPinShortcut` (the launcher's own confirmation), dynamic shortcuts, a document task per pinned project                                                                                                                                                 | No permission                                                                                    |
+| Windows     | A `.url` shortcut on the desktop, jump list entries, a per-window AppUserModelID                                                                                                                                                                                              | No capability: the desktop isn't virtualized, unlike AppData (the Start menu's folder)           |
+| Linux       | A desktop entry and its icons in `~/.local/share`                                                                                                                                                                                                                             | Nothing                                                                                          |
+
+Wording, in the app, the docs and the store listings: "pin a project", "project", "open in FullStacked". Never "app", "install an app" or "create an app" for a pin.
+
+Review notes (App Store, Google Play, Microsoft Store): _"Users can pin a project they wrote or cloned to their home screen. A pin is a shortcut that opens the project inside FullStacked; the project's JavaScript runs in the system webview (WKWebView / Android System WebView / WebView2) like every project in FullStacked. No executable code is installed or downloaded by pinning."_ Apple adds: _"iOS: pins are App Shortcuts. The user adds them to the Home Screen with the Shortcuts app; the icon is saved to Photos only when the user pins (add-only permission)."_ macOS adds: _"A pin is a document (`.fullstacked-pin`, a property list holding the project's link) written to a folder the user chooses in an open panel; opening it opens FullStacked. No executable is written."_
+
 ## Apple
 
 One target per platform in `platform/apple/FullStacked.xcodeproj`, `FullStacked-iOS` and `FullStacked-MacOS`, sharing `FullStacked/Info.plist`, `FullStacked/FullStacked.entitlements` and `FullStacked/PrivacyInfo.xcprivacy`. The core is linked statically (`core/bin/darwin.a`, `core/bin/ios-arm64.a`), and the app embeds no framework, so the app's privacy manifest covers the core.
@@ -43,16 +61,18 @@ Today it prints the `stat` family and `mach_absolute_time`. Any other symbol fro
 
 A project asks for a device feature through the web API, and WebKit shows its own prompt for the page before iOS or macOS show theirs. WebKit only exposes `navigator.mediaDevices` when the app has a camera or microphone purpose string, and it denies the request when the purpose string for it is missing. The strings are in `Info.plist`:
 
-| Key                                   | Web API that triggers it                                                                                         |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `NSCameraUsageDescription`            | `getUserMedia({ video })`, and `<input type="file" accept="image/*" capture>` (the photo or video picker on iOS) |
-| `NSMicrophoneUsageDescription`        | `getUserMedia({ audio })`, video capture from a file input                                                       |
-| `NSPhotoLibraryAddUsageDescription`   | _Add to Photos_ in the context menu of an image (iOS)                                                            |
-| `NSLocationWhenInUseUsageDescription` | `navigator.geolocation`                                                                                          |
-| `NSSpeechRecognitionUsageDescription` | `webkitSpeechRecognition`                                                                                        |
-| `NSLocalNetworkUsageDescription`      | TCP and UDP sockets (`net`, `dgram`), `fetch` and `WebSocket` to an address on the local network (iOS)           |
+| Key                                   | Web API that triggers it                                                                                                |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `NSCameraUsageDescription`            | `getUserMedia({ video })`, and `<input type="file" accept="image/*" capture>` (the photo or video picker on iOS)        |
+| `NSMicrophoneUsageDescription`        | `getUserMedia({ audio })`, video capture from a file input                                                              |
+| `NSPhotoLibraryAddUsageDescription`   | _Add to Photos_ in the context menu of an image (iOS), and a pinned project's icon, saved for Shortcuts ([Pins](#pins)) |
+| `NSLocationWhenInUseUsageDescription` | `navigator.geolocation`                                                                                                 |
+| `NSSpeechRecognitionUsageDescription` | `webkitSpeechRecognition`                                                                                               |
+| `NSLocalNetworkUsageDescription`      | TCP and UDP sockets (`net`, `dgram`), `fetch` and `WebSocket` to an address on the local network (iOS)                  |
 
 Not needed: the photo library read permission (the file input uses the system photo picker, which needs none), Bluetooth, USB, serial and NFC (WKWebView doesn't expose Web Bluetooth, WebUSB, Web Serial or Web NFC), and multicast (the core doesn't join multicast groups). WKWebView has no public API to show web notifications, so none is declared.
+
+The pin file type ([Pins](#pins)): `UTExportedTypeDeclarations` declares `org.fullstacked.pin` (`.fullstacked-pin`) and `CFBundleDocumentTypes` makes FullStacked its owner, as a viewer. The Info.plist is shared, so iOS opens these files too (from Files, AirDrop), and `LSSupportsOpeningDocumentsInPlace` is `NO`: iOS hands FullStacked a copy in `Documents/Inbox`, which FullStacked deletes once it has read the link (Documents is the projects folder).
 
 Other keys that review looks at: `ITSAppUsesNonExemptEncryption` is `YES` (the `INFOPLIST_KEY_ITSAppUsesNonExemptEncryption` build setting of every configuration). The core has its own implementations of standard algorithms, used for more than the operating system's TLS: TLS and SSH for git, and `node:crypto` (hashes, AES and ChaCha20 ciphers, key exchange) offered to the projects it runs. No proprietary algorithm. The export compliance answers in App Store Connect:
 
@@ -76,6 +96,7 @@ Revisit them when the crypto changes. The French encryption declaration (App Inf
 | `com.apple.security.device.camera`                  | A project's `getUserMedia({ video })`. macOS asks the user with `NSCameraUsageDescription` the first time.                                                      |
 | `com.apple.security.device.audio-input`             | A project's `getUserMedia({ audio })`. macOS asks with `NSMicrophoneUsageDescription`.                                                                          |
 | `com.apple.security.personal-information.location`  | A project's `navigator.geolocation`. macOS asks with `NSLocationWhenInUseUsageDescription`.                                                                     |
+| `com.apple.security.files.bookmarks.app-scope`      | [Pins](#pins): the folder the user picks for the pinned projects' files, kept as a security-scoped bookmark so pinning again needs no new panel.                |
 
 Not needed: JIT (`com.apple.security.cs.allow-jit`), since JavaScript runs in WebKit's own processes and the Go core is compiled ahead of time; any exception for spawning processes, since the core never spawns one.
 
@@ -103,7 +124,7 @@ The camera, microphone and location features they imply are declared `required="
 - **Webview permissions.** The webview never asks Android itself: it hands a page's request to `WebChromeClient`, and denies it when the app doesn't answer. `WebPermissions.kt` answers `onPermissionRequest` (`getUserMedia`) and `onGeolocationPermissionsShowPrompt` by asking Android for the matching runtime permission, so the user sees Android's own dialog, then grants the page what the user allowed. There's no prompt of the app's own, and no dialog once the permission is held. It's shared by every webview of the activity, so a project stacked over the shell gets the same.
 - **File input.** `onShowFileChooser` launches the system picker (`ACTION_GET_CONTENT`), which needs no permission.
 - **Cleartext traffic.** `usesCleartextTraffic` is `true`: the page is served on `http://localhost` (answered by `shouldInterceptRequest`, it never reaches the network), and projects load `http://` resources from devices and servers on the local network. Review tools flag it, so justify it as a developer tool.
-- **Exported activities.** `MainActivity` (launcher, `fullstacked-ctx://` to open a project's window), `DeepLinkActivity` (`fullstacked://`) and `AuthCallbackActivity` (`fullstacked-auth://`) are exported for their `VIEW` intent filters, and only take a URL.
+- **Exported activities.** `MainActivity` (launcher, `fullstacked-ctx://` to open a project's window), `DeepLinkActivity` (`fullstacked://`, also the target of [pinned](#pins) shortcuts) and `AuthCallbackActivity` (`fullstacked-auth://`) are exported for their `VIEW` intent filters, and only take a URL.
 - **Backup.** `allowBackup` is on, with the default rules: the projects directory is backed up.
 
 ## Windows
@@ -118,6 +139,6 @@ The camera, microphone and location features they imply are declared `required="
 | `microphone`     | A project's `getUserMedia({ audio })`. Windows asks the user the first time.                                                        |
 | `location`       | A project's `navigator.geolocation`. Windows asks the user the first time.                                                          |
 
-The projects directory is `%LOCALAPPDATA%\fullstacked`. In an MSIX package, Windows redirects it to the package's own data folder, which is removed with the app.
+The projects directory is `%LOCALAPPDATA%\fullstacked`. In an MSIX package, Windows redirects it to the package's own data folder, which is removed with the app. The same goes for everything the app writes in AppData, the Start menu's folder (`%APPDATA%\Microsoft\Windows\Start Menu\Programs`) included: a shortcut written there lands in the package's folder, where Start doesn't look (checked with `Invoke-CommandInDesktopPackage`, December 2026). [Pins](#pins) therefore go on the desktop and in the jump list; reaching the Start menu would take the restricted `unvirtualizedResources` capability.
 
 WebView2 shows its own prompt for the camera, the microphone and the location (`WebView.cs` doesn't handle `PermissionRequested`), after the Windows one.

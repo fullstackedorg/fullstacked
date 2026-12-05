@@ -17,6 +17,7 @@ CoreLib loadLibrary(std::string libPath) {
         (FreePtr)(dlsym(coreLib, "freePtr")),
         (SetPlatform)(dlsym(coreLib, "setPlatform")),
         (HandleRequest)(dlsym(coreLib, "handleRequest")),
+        (OpenURL)(dlsym(coreLib, "openURL")),
     };
 
     return lib;

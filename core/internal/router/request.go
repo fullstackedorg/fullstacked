@@ -39,7 +39,8 @@ func HandleRequest(ctxId uint8, path string, body []byte) (status int, mimeType 
 		}
 		return 200, "text/plain", []byte("message")
 	case "/call", "/sync":
-		response, err := CallWithResponse(body)
+		// the page of ctxId calls: in its own context only
+		response, err := CallWithResponse(ctxId, body)
 		if err != nil {
 			response, _ = store.BuildResponse(nil, types.CoreCallResponse{
 				Type: types.CoreResponseError,

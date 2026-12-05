@@ -7,7 +7,7 @@ import plugin from "fullstacked/plugin";
 Plugins let the core call back into JavaScript. A plugin is a callback registered under a type, and the core invokes it when it needs something only JavaScript can provide: a build step, a credential, the handling of a deep link.
 
 ```ts
-register(type: "build" | "git-auth" | "deeplink", plugin): Promise<{ unregister(): Promise<void> }>
+register(type: "build" | "git-auth" | "deeplink", plugin): Promise<{ unregister(): Promise<void>; update(data): Promise<void> }>
 load(type: "build" | "git-auth" | "deeplink", file: string): Promise<{ worker: boolean; unregister(): Promise<void> }>
 deeplink(url: string, ctx?: number): Promise<number>
 ```
@@ -140,17 +140,54 @@ Called when a git remote on `host` asks for authentication. One per context. See
 
 ```ts
 type DeepLinkPlugin = {
-    callback(url: string): void | Promise<void>;
+    data?: { name?: string; claims?: Claims };
+    // false declines a link from the OS
+    callback(url: string): boolean | void | Promise<boolean | void>;
+};
+
+type Claims = { prefers?: Claim[]; allows?: Claim[] };
+type Claim = {
+    action?: string; // open, run, command…: the link's first segment
+    project?: string; // open and run links: the project, as the link names it
+    params?: { [name: string]: string }; // compared without case; "" for absent
 };
 ```
 
-Called with each `fullstacked://…` URL the app is opened with. Platforms receive deep links from the OS (custom URL scheme on Apple and Android, protocol activation on Windows, a command-line argument on Linux) and pass them to the running project. The CLI takes one with `--deeplink`.
+Called with a `fullstacked://…` link the context takes. Platforms receive links from the OS (custom URL scheme on Apple and Android, protocol activation on Windows, a command-line argument on Linux).
+
+**Which context gets a link from the OS.** One main context (a window the host opened for itself: the shell, or the [`initialDirectory`](config.md#initialdirectory) project such as the FullStacked Cloud client), never a project it ran. The core picks it with the claims its deeplink plugins declare, among the main contexts whose root holds the link's project:
+
+1. one that **prefers** the link, the most specific claim first (the more fields a claim sets, the more specific);
+2. one that **allows** it;
+3. a window still loading (it takes the link that opened it), or one whose plugins declare no claims;
+4. among equals, the window focused last.
+
+Its callback answers: `false` declines, and the next one gets the link; with none left, the host opens a new main window for it. Anything else, including nothing, handles it. Answer within 5 seconds and do the work after: a later answer counts as declined, and the link goes on to the next context. The same link opened twice within 2 seconds is opened once.
+
+```ts
+const registration = await plugin.register("deeplink", {
+    data: {
+        claims: {
+            prefers: [{ project: "cloud", params: { authority: session.url } }],
+            allows: [{ project: "cloud" }]
+        }
+    },
+    callback: (url) => {
+        if (!canShow(url)) return false; // another window, or a new one
+        void open(url);
+    }
+});
+// what the window shows changed
+await registration.update({ claims: nextClaims });
+```
+
+A window that took a link while loading also gets the next links like it (the same project and params) until its page registers its own claims: two quick taps on a pin open one window.
+
+**Projects get links from their parent.** `deeplink(url, ctx?)` triggers the deeplink plugins of `ctx` (default: this context) with `url`, the way the shell hands a pinned project its link. The context must be this one or one in its root or below, the same rule as [`contexts`](contexts.md); any other is refused. It resolves with the number of plugins called (0 when the link was queued).
 
 Links that arrive before any deeplink plugin is ready are **queued** in the core (up to 8 per context, for 60 s) and delivered in order once a plugin registers, so a project can register its handler at startup and still get the link it was opened with.
 
-`deeplink(url, ctx?)` triggers one programmatically, in the given context (default: this one). It resolves with the number of plugins called (0 when the link was queued).
-
-The FullStacked app's shell handles `fullstacked:///command/<url-encoded command>`. It puts the command at the prompt, and runs it directly only when it is a single `exec` signed by FullStacked Cloud.
+The FullStacked app's shell allows `open`, `run` and `command` links. It opens [pinned projects](../links.md), and handles `fullstacked:///command/<url-encoded command>`: it puts the command at the prompt, and runs it directly only when it is a single `exec` signed by FullStacked Cloud.
 
 ## How plugins are called
 

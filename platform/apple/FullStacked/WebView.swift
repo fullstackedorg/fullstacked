@@ -120,24 +120,37 @@ class WebView: WebViewExtended, WKNavigationDelegate, WKDownloadDelegate, Codabl
         }
         userContentController.addScriptMessageHandler(CallHandler(self.requestHandler), contentWorld: .page, name: "call")
         // the UI endpoints of the page, see bridge/platform.ts
-        self.requestHandler.ui = { [weak self] path, query in
-            guard let self = self else { return nil }
+        self.requestHandler.ui = { [weak self] path, query, respond in
+            guard let self = self else { return false }
             switch path {
             case "/open":
                 if let ctx = query["ctx"].flatMap({ UInt8($0) }) {
                     WebViewStore.getInstance().addWebView(WebView(ctx))
                 }
-                return ""
+                respond(200, "")
             case "/exit":
                 // answered first, closing stops the pending tasks
+                respond(200, "")
                 DispatchQueue.main.async {
                     WebViewStore.getInstance().removeWebView(self.id)
                     self.close()
                 }
-                return ""
+            case "/focus":
+                guard let ctx = query["ctx"].flatMap({ UInt8($0) }) else {
+                    respond(400, "focus: a context id is required")
+                    return true
+                }
+                let (status, text) = WebViewStore.getInstance().focus(ctx: ctx)
+                respond(status, text)
+            case "/pin":
+                Pins.pin(query["data"] ?? "", respond: respond)
+            case "/unpin":
+                Pins.unpin(query["data"] ?? "", respond: respond)
             default:
-                return self.resizeRequest(query["size"])
+                guard let text = self.resizeRequest(query["size"]) else { return false }
+                respond(200, text)
             }
+            return true
         }
         
         self.load(URLRequest(url: URL(string: "fs://localhost")!))

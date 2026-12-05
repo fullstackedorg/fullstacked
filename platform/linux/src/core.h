@@ -19,15 +19,29 @@ class Core {
                                  const std::string &build, uint8_t ctxId);
         // Calls Core Fn DeepLink in ctx: the deeplink plugins of ctx receive
         // url
-        static void deepLink(uint8_t ctxId, const std::string &url);
+        // how many deeplink plugins were called, -1 for an open link when
+        // no shell runs
+        static int deepLink(uint8_t ctxId, const std::string &url);
+        // A link from the OS: the core gives it to one main context, the one
+        // whose deeplink plugin claims it. -1: no main context may take it.
+        static int openURL(const std::string &url);
+        // every context declined a link, on a core thread: a main window
+        using OpenWindowCallback = std::function<void(const std::string &url)>;
+        static void setOpenWindowCallback(OpenWindowCallback cb);
+        // the window of ctx got the focus: links claimed alike go to the
+        // window focused last
+        static void focused(uint8_t ctxId);
         static int check(uint8_t ctxId);
         static void stop(uint8_t ctxId);
+        // ctxId: the caller, its page's context (or the context a call of
+        // the host goes to); the core runs a call there only
         static std::vector<uint8_t>
-        callCore(const std::vector<uint8_t> &payload);
+        callCore(uint8_t ctxId, const std::vector<uint8_t> &payload);
         // a call received on a message channel: framed is true when the
         // core put a large response on the frame stream, the reply is empty
         static std::vector<uint8_t>
-        callMessage(const std::vector<uint8_t> &payload, bool &framed);
+        callMessage(uint8_t ctxId, const std::vector<uint8_t> &payload,
+                    bool &framed);
         static void setStreamCallback(StreamDataCallback cb);
 
         // the platform name the page reads at /platform, binaryCalls when the
