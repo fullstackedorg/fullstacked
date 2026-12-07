@@ -131,11 +131,14 @@ func DeepLinkPlugins(ctx *types.Context) []DeepLinkPlugin {
 // the plugin calls of DeliverDeepLink (Call, replaced in tests)
 var callPlugin = Call
 
-// DeliverDeepLink calls every deeplink plugin of ctx with url and tells
-// whether one handled it: a handler that returns false declines, anything
-// else handles it (handlers written before routing return nothing). A plugin
-// that fails or doesn't answer within timeout declines; its late answer is
-// ignored. With no deeplink plugin, it declines at once.
+// DeliverDeepLink offers url to every deeplink plugin of ctx and tells
+// whether one handled it: they are called with url and true (offered: they
+// may decline), where a link that is theirs (TriggerDeepLink: the one that
+// opened their window, or one their parent sent) comes alone. A handler that
+// returns false declines, anything else handles it (handlers written before
+// routing return nothing). A plugin that fails or doesn't answer within
+// timeout declines; its late answer is ignored. With no deeplink plugin, it
+// declines at once.
 func DeliverDeepLink(ctx *types.Context, url string, timeout time.Duration) bool {
 	plugins := DeepLinkPlugins(ctx)
 	if len(plugins) == 0 {
@@ -144,7 +147,7 @@ func DeliverDeepLink(ctx *types.Context, url string, timeout time.Duration) bool
 	answers := make(chan bool, len(plugins))
 	for _, p := range plugins {
 		go func(id uint8) {
-			response, err := callPlugin(ctx, id, []types.SerializableData{url})
+			response, err := callPlugin(ctx, id, []types.SerializableData{url, true})
 			if err != nil {
 				fmt.Println("deeplink plugin error:", err.Error())
 				answers <- false

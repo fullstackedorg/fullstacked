@@ -97,6 +97,9 @@ func deepLinkPluginsAnswering(t *testing.T, answers ...[]types.DeserializedData)
 	original := callPlugin
 	t.Cleanup(func() { callPlugin = original })
 	callPlugin = func(ctx *types.Context, id uint8, data []types.SerializableData) ([]types.DeserializedData, error) {
+		if len(data) != 2 || data[1] != true {
+			t.Errorf("a link from the OS is offered (url, true), got %v", data)
+		}
 		answer := byId[id]
 		if answer == nil {
 			time.Sleep(time.Second)

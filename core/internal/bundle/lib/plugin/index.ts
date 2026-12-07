@@ -44,14 +44,19 @@ export type PluginRegistry = {
             params: PluginParams
         ) => Promise<{ outputName: string; contents: string | Uint8Array }[]>;
     };
-    // Called with the full URL (fullstacked://...) of a link from the OS
-    // this context took (its claims), or one deeplink(url, ctx) sent it.
-    // Return false to decline a link from the OS: the core gives it to the
-    // next context that claims it, else to a new main window. Answer
-    // quickly (within 5 s) and do the work after: a late answer declines.
+    // Called with the full URL (fullstacked://...) of a link. `offered`:
+    // a link from the OS the core offers this open window (its claims),
+    // which it may decline by returning false: the core gives it to the next
+    // context that claims it, else to a new main window. Answer quickly
+    // (within 5 s) and do the work after: a late answer declines. Without
+    // `offered`, the link is this context's (the one that opened its
+    // window, or one deeplink(url, ctx) sent it): it follows it.
     [PluginTypeDeepLink]: {
         data?: CommonPluginData & { claims?: Claims };
-        callback: (url: string) => Promise<boolean | void> | boolean | void;
+        callback: (
+            url: string,
+            offered?: boolean
+        ) => Promise<boolean | void> | boolean | void;
     };
 };
 

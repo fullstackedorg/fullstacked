@@ -141,8 +141,11 @@ Called when a git remote on `host` asks for authentication. One per context. See
 ```ts
 type DeepLinkPlugin = {
     data?: { name?: string; claims?: Claims };
-    // false declines a link from the OS
-    callback(url: string): boolean | void | Promise<boolean | void>;
+    // offered: a link from the OS this open window may decline (false)
+    callback(
+        url: string,
+        offered?: boolean
+    ): boolean | void | Promise<boolean | void>;
 };
 
 type Claims = { prefers?: Claim[]; allows?: Claim[] };
@@ -162,7 +165,7 @@ Called with a `fullstacked://…` link the context takes. Platforms receive link
 3. a window still loading (it takes the link that opened it), or one whose plugins declare no claims;
 4. among equals, the window focused last.
 
-Its callback answers: `false` declines, and the next one gets the link; with none left, the host opens a new main window for it. Anything else, including nothing, handles it. Answer within 5 seconds and do the work after: a later answer counts as declined, and the link goes on to the next context. The same link opened twice within 2 seconds is opened once.
+Its callback is called with the link and `offered` (`true`), and answers: `false` declines, and the next one gets the link; with none left, the host opens a new main window for it. Anything else, including nothing, handles it. Answer within 5 seconds and do the work after: a later answer counts as declined, and the link goes on to the next context. The same link opened twice within 2 seconds is opened once. A link that is the context's own comes without `offered`, and nothing waits for an answer: the link that opened its window (a new main window, or the first at a cold start), a link that came while it was loading, and one its parent sent with `deeplink(url, ctx)`.
 
 ```ts
 const registration = await plugin.register("deeplink", {
