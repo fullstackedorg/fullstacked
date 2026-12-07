@@ -18,10 +18,10 @@ func TestParse(t *testing.T) {
 		project string
 		param   string
 	}{
-		{"fullstacked:///run/cloud?project=p&authority=A", "run", "cloud", "p"},
+		{"fullstacked:///run/accounts?project=p&account=A", "run", "accounts", "p"},
 		{"fullstacked://open/tools/dock%20returns?project=p", "open", "tools/dock returns", "p"},
 		{"fullstacked:///command/ls%20-l", "command", "", ""},
-		{"fullstacked:///cloud/reset-autolaunch?project=p#x", "cloud", "", "p"},
+		{"fullstacked:///settings/reset?project=p#x", "settings", "", "p"},
 		{"fullstacked:///open/../etc?project=p", "open", "", "p"},
 	}
 	for _, c := range cases {
@@ -36,7 +36,7 @@ func TestParse(t *testing.T) {
 }
 
 func TestClaimMatch(t *testing.T) {
-	link, _ := Parse("fullstacked:///run/cloud?project=p&authority=https%3A%2F%2FSSO.acme")
+	link, _ := Parse("fullstacked:///run/accounts?project=p&account=https%3A%2F%2FSSO.acme")
 	cases := []struct {
 		claim Claim
 		score int
@@ -44,14 +44,14 @@ func TestClaimMatch(t *testing.T) {
 		{Claim{}, 0},
 		{Claim{Action: "run"}, 1},
 		{Claim{Action: "open"}, -1},
-		{Claim{Project: "cloud"}, 1},
-		{Claim{Project: "./cloud/"}, 1},
+		{Claim{Project: "accounts"}, 1},
+		{Claim{Project: "./accounts/"}, 1},
 		{Claim{Project: "demo"}, -1},
-		{Claim{Project: "cloud", Params: map[string]string{"authority": "https://sso.ACME"}}, 2},
-		{Claim{Params: map[string]string{"authority": "https://other"}}, -1},
+		{Claim{Project: "accounts", Params: map[string]string{"account": "https://sso.ACME"}}, 2},
+		{Claim{Params: map[string]string{"account": "https://other"}}, -1},
 		// claimed as "": the link must not carry it
 		{Claim{Params: map[string]string{"dock": ""}}, 1},
-		{Claim{Params: map[string]string{"authority": ""}}, -1},
+		{Claim{Params: map[string]string{"account": ""}}, -1},
 	}
 	for _, c := range cases {
 		if got := c.claim.match(link); got != c.score {
@@ -60,11 +60,11 @@ func TestClaimMatch(t *testing.T) {
 	}
 }
 
-// a projects root with a shell's and two cloud client windows' roots
+// a projects root with a shell's and two client windows' roots
 func setup(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
-	for _, dir := range []string{"cloud", "demo"} {
+	for _, dir := range []string{"accounts", "demo"} {
 		os.MkdirAll(filepath.Join(root, dir), 0o755)
 	}
 	previous := store.HostRoot
@@ -101,10 +101,10 @@ func window(t *testing.T, root string, plugins ...any) *types.Context {
 	return ctx
 }
 
-func client(authority string) map[string]any {
+func client(account string) map[string]any {
 	return map[string]any{"claims": Claims{
-		Prefers: []Claim{{Project: "cloud", Params: map[string]string{"authority": authority}}},
-		Allows:  []Claim{{Project: "cloud"}},
+		Prefers: []Claim{{Project: "accounts", Params: map[string]string{"account": account}}},
+		Allows:  []Claim{{Project: "accounts"}},
 	}}
 }
 
@@ -125,28 +125,28 @@ func chosen(t *testing.T, raw string) []uint8 {
 	return ids(Choose(link))
 }
 
-func TestTheWindowOfTheLinksAuthorityFirst(t *testing.T) {
+func TestTheWindowOfTheLinksAccountFirst(t *testing.T) {
 	root := setup(t)
-	cloud := filepath.Join(root, "cloud")
-	a := window(t, cloud, client("https://a"))
-	b := window(t, cloud, client("https://b"))
+	accounts := filepath.Join(root, "accounts")
+	a := window(t, accounts, client("https://a"))
+	b := window(t, accounts, client("https://b"))
 
-	if got := chosen(t, "fullstacked:///run/cloud?project=p&authority=https%3A%2F%2Fb"); len(got) != 2 || got[0] != b.Id {
-		t.Fatalf("authority b: %v", got)
+	if got := chosen(t, "fullstacked:///run/accounts?project=p&account=https%3A%2F%2Fb"); len(got) != 2 || got[0] != b.Id {
+		t.Fatalf("account b: %v", got)
 	}
-	if got := chosen(t, "fullstacked:///run/cloud?project=p&authority=https%3A%2F%2Fa"); got[0] != a.Id {
-		t.Fatalf("authority a: %v", got)
+	if got := chosen(t, "fullstacked:///run/accounts?project=p&account=https%3A%2F%2Fa"); got[0] != a.Id {
+		t.Fatalf("account a: %v", got)
 	}
 
-	// no window on that authority: any client window, the one focused last
+	// no window on that account: any client window, the one focused last
 	store.Focused(b)
 	store.Focused(a)
-	if got := chosen(t, "fullstacked:///run/cloud?authority=https%3A%2F%2Fc"); len(got) != 2 || got[0] != a.Id {
-		t.Fatalf("other authority, a focused last: %v", got)
+	if got := chosen(t, "fullstacked:///run/accounts?account=https%3A%2F%2Fc"); len(got) != 2 || got[0] != a.Id {
+		t.Fatalf("other account, a focused last: %v", got)
 	}
 	store.Focused(b)
-	if got := chosen(t, "fullstacked:///run/cloud?authority=https%3A%2F%2Fc"); got[0] != b.Id {
-		t.Fatalf("other authority, b focused last: %v", got)
+	if got := chosen(t, "fullstacked:///run/accounts?account=https%3A%2F%2Fc"); got[0] != b.Id {
+		t.Fatalf("other account, b focused last: %v", got)
 	}
 }
 
@@ -154,7 +154,7 @@ func TestTheWindowOfTheLinksAuthorityFirst(t *testing.T) {
 // claims they declare; nothing else
 func TestOnlyContextsThatMayTakeTheLink(t *testing.T) {
 	root := setup(t)
-	clientWindow := window(t, filepath.Join(root, "cloud"), client("https://a"))
+	clientWindow := window(t, filepath.Join(root, "accounts"), client("https://a"))
 
 	// demo is not in the client's root
 	if got := chosen(t, "fullstacked:///open/demo"); len(got) != 0 {
@@ -173,7 +173,7 @@ func TestOnlyContextsThatMayTakeTheLink(t *testing.T) {
 	if got := chosen(t, "fullstacked:///open/demo"); len(got) != 1 || got[0] != shell.Id {
 		t.Fatalf("shell: %v", got)
 	}
-	if got := chosen(t, "fullstacked:///run/cloud?authority=https%3A%2F%2Fa"); len(got) != 2 || got[0] != clientWindow.Id {
+	if got := chosen(t, "fullstacked:///run/accounts?account=https%3A%2F%2Fa"); len(got) != 2 || got[0] != clientWindow.Id {
 		t.Fatalf("the client's claim before the shell: %v", got)
 	}
 }
@@ -221,9 +221,9 @@ func mustParse(t *testing.T, raw string) Link {
 
 func TestADeclinedLinkGoesToTheNextThenANewWindow(t *testing.T) {
 	root := setup(t)
-	cloud := filepath.Join(root, "cloud")
-	a := window(t, cloud, client("https://a"))
-	b := window(t, cloud, client("https://b"))
+	accounts := filepath.Join(root, "accounts")
+	a := window(t, accounts, client("https://a"))
+	b := window(t, accounts, client("https://b"))
 
 	var asked []uint8
 	answers := map[uint8]bool{}
@@ -234,7 +234,7 @@ func TestADeclinedLinkGoesToTheNextThenANewWindow(t *testing.T) {
 	var opened []string
 	OnOpenWindow = func(link string) { opened = append(opened, link) }
 
-	link := "fullstacked:///run/cloud?authority=https%3A%2F%2Fb"
+	link := "fullstacked:///run/accounts?account=https%3A%2F%2Fb"
 	answers[a.Id] = true
 	deliver(link, Choose(mustParse(t, link)))
 	if len(asked) != 2 || asked[0] != b.Id || asked[1] != a.Id || len(opened) != 0 {
@@ -250,7 +250,7 @@ func TestADeclinedLinkGoesToTheNextThenANewWindow(t *testing.T) {
 
 func TestTheSameLinkTwiceIsOpenedOnce(t *testing.T) {
 	root := setup(t)
-	window(t, filepath.Join(root, "cloud"), client("https://a"))
+	window(t, filepath.Join(root, "accounts"), client("https://a"))
 
 	delivered := make(chan string, 4)
 	deliverDeepLink = func(ctx *types.Context, link string, timeout time.Duration) bool {
@@ -258,7 +258,7 @@ func TestTheSameLinkTwiceIsOpenedOnce(t *testing.T) {
 		return true
 	}
 
-	link := "fullstacked:///run/cloud?authority=https%3A%2F%2Fa"
+	link := "fullstacked:///run/accounts?account=https%3A%2F%2Fa"
 	if Open(link) != 0 || Open(link) != 0 {
 		t.Fatal("routed links answer 0")
 	}
@@ -272,16 +272,16 @@ func TestTheSameLinkTwiceIsOpenedOnce(t *testing.T) {
 
 // a pin tapped while its project runs (pin.resume): the project's windows,
 // by their claims, each declining in turn; -1 asks for a new one
-func TestAPinGoesToTheRunningWindowOfItsAuthorityElseANewOne(t *testing.T) {
+func TestAPinGoesToTheRunningWindowOfItsAccountElseANewOne(t *testing.T) {
 	root := setup(t)
-	cloud := filepath.Join(root, "cloud")
-	fsc := window(t, cloud, map[string]any{"claims": Claims{
-		Prefers: []Claim{{Project: "cloud", Params: map[string]string{"authority": "", "ath": ""}}},
-		Allows:  []Claim{{Project: "cloud"}},
+	accounts := filepath.Join(root, "accounts")
+	first := window(t, accounts, map[string]any{"claims": Claims{
+		Prefers: []Claim{{Project: "accounts", Params: map[string]string{"account": "", "org": ""}}},
+		Allows:  []Claim{{Project: "accounts"}},
 	}})
-	acme := window(t, cloud, map[string]any{"claims": Claims{
-		Prefers: []Claim{{Project: "cloud", Params: map[string]string{"ath": "acme"}}},
-		Allows:  []Claim{{Project: "cloud"}},
+	acme := window(t, accounts, map[string]any{"claims": Claims{
+		Prefers: []Claim{{Project: "accounts", Params: map[string]string{"org": "acme"}}},
+		Allows:  []Claim{{Project: "accounts"}},
 	}})
 	var asked []uint8
 	declines := map[uint8]bool{}
@@ -289,19 +289,19 @@ func TestAPinGoesToTheRunningWindowOfItsAuthorityElseANewOne(t *testing.T) {
 		asked = append(asked, ctx.Id)
 		return !declines[ctx.Id]
 	}
-	running := []*types.Context{fsc, acme}
+	running := []*types.Context{first, acme}
 
-	if got := Resume("fullstacked:///run/cloud?ath=acme", running); got != int(acme.Id) {
+	if got := Resume("fullstacked:///run/accounts?org=acme", running); got != int(acme.Id) {
 		t.Fatalf("the acme window first: %d, asked %v", got, asked)
 	}
 	asked = nil
-	if got := Resume("fullstacked:///run/cloud", running); got != int(fsc.Id) || len(asked) != 1 {
-		t.Fatalf("no authority: FullStacked Cloud's window: %d, asked %v", got, asked)
+	if got := Resume("fullstacked:///run/accounts", running); got != int(first.Id) || len(asked) != 1 {
+		t.Fatalf("no account: the first window: %d, asked %v", got, asked)
 	}
 
-	// only FullStacked Cloud's window runs, and declines another authority's pin
-	asked, declines = nil, map[uint8]bool{fsc.Id: true}
-	if got := Resume("fullstacked:///run/cloud?ath=chicoine", []*types.Context{fsc}); got != -1 {
+	// only the first window runs, and declines another account's pin
+	asked, declines = nil, map[uint8]bool{first.Id: true}
+	if got := Resume("fullstacked:///run/accounts?org=other", []*types.Context{first}); got != -1 {
 		t.Fatalf("declined: a new window, got %d", got)
 	}
 

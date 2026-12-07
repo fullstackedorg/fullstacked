@@ -13,7 +13,7 @@
 //	<projects>/.git/fullstacked/pins/<key>/icon-<size>.png, icon.ico, …
 //
 // A pin is its link: a project has one pin per query, so one project can have
-// several (FullStacked Cloud under each of the user's authorities). Pinning
+// several (an app under each of the user's accounts). Pinning
 // the same link again replaces its pin.
 //
 // A context pins, unpins and sees only the projects in its root or under

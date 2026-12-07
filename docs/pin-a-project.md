@@ -26,7 +26,7 @@ From code, pin with [`pin()`](api/pin.md) from `fullstacked/pin`.
 Tapping a pin opens a new FullStacked shell window with the pin's link:
 
 - The project isn't running: FullStacked builds it, runs it and hands it the link.
-- It is running: its window comes to the front and the project gets the new link, with its new params. It isn't started a second time. With several windows of the project open, the one its [deeplink plugin's claims](api/plugin.md#deeplink) pick gets the link; a window that declines it passes it to the next, and when every one declines, the project starts again in a new window for the link (FullStacked Cloud, one window per sign-in authority).
+- It is running: its window comes to the front and the project gets the new link, with its new params. It isn't started a second time. With several windows of the project open, the one its [deeplink plugin's claims](api/plugin.md#deeplink) pick gets the link; a window that declines it passes it to the next, and when every one declines, the project starts again in a new window for the link (an app that shows one account per window).
 
 Only pinned projects open like this. Any other [open link](links.md) only fills in the command at the shell's prompt, for you to read and run: a link can't start just anything on your device.
 
@@ -45,7 +45,7 @@ Only pinned projects open like this. Any other [open link](links.md) only fills 
 
 ## The pinned list
 
-The pins of a device live in its projects folder, in `.git/fullstacked/pins/`: one folder per project with its `pin.json` and the icon in every size. Every way of running FullStacked on the device reads the same list, the shell and [FullStacked Cloud](https://fullstacked.cloud) alike.
+The pins of a device live in its projects folder, in `.git/fullstacked/pins/`: one folder per project with its `pin.json` and the icon in every size. Every way of running FullStacked on the device reads the same list, the shell and any project that stands in for it alike.
 
 A project can only pin the projects in its own folder or under it, like [`run`](api/run.md).
 

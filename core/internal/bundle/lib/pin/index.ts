@@ -332,8 +332,8 @@ export async function runLink(
  * included), picked by the claims of their deeplink plugins like a link from
  * the OS, each declining in turn, and the one that took it comes to the
  * front (when the host can). Null when the project isn't running, or when
- * every running context declined the link (FullStacked Cloud's window of
- * another sign-in authority): the caller starts the project again for it.
+ * every running context declined the link (a window that shows another
+ * account than the link's): the caller starts the project again for it.
  */
 export async function resume(
     link: string,

@@ -251,9 +251,9 @@ func order(candidates []candidate) {
 // tapped while it runs), picked by their claims as Open picks a main
 // context, each declining in turn. It answers the context that took the
 // link, or that keeps it for its first deeplink plugin when none is
-// registered yet, else -1: every one declined (FullStacked Cloud's window of
-// another sign-in authority), and the caller starts the project again for
-// the link, in a window of its own.
+// registered yet, else -1: every one declined (a window that shows another
+// account than the link's), and the caller starts the project again for the
+// link, in a window of its own.
 func Resume(raw string, ctxs []*types.Context) int {
 	link, ok := Parse(raw)
 	if !ok || len(ctxs) == 0 {

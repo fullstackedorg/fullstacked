@@ -12,7 +12,7 @@ fullstacked://run/<project>?<params>
 The first word says how the project starts:
 
 - `open` builds the project from its sources, then runs it: `fullstacked -l <link> <project>`. For a project you work on. The build uses the plugins of the project's `build` script (else `start`) in `package.json`, read without running it: a single `fullstacked` command (`npx fullstacked` too) whose only flags are `-b`/`--build` and `-p`/`--plugin`, every plugin an `@fullstacked/*` package, with at most `.` as argument. `"build": "npx fullstacked --build -p @fullstacked/tailwindcss ."` builds with `fullstacked -p @fullstacked/tailwindcss -l <link> <project>`; any other script builds without plugins, with a warning in the console.
-- `run` runs what is built already, without a build: `run -l <link> <project>`. For a project that ships built, without its sources (a release, the FullStacked Cloud client). A project whose sources changed since its last build runs the old build: use `open` for it.
+- `run` runs what is built already, without a build: `run -l <link> <project>`. For a project that ships built, without its sources (a release, an app installed built). A project whose sources changed since its last build runs the old build: use `open` for it.
 
 The rest is the same for both:
 
@@ -22,7 +22,7 @@ The rest is the same for both:
 
 A link whose project climbs out of the projects folder (`..`), is an absolute path, a drive (`C:`), or has backslashes or a NUL is refused.
 
-Opening a link opens a new main window (the shell, or the FullStacked Cloud client in its place), which does the rest:
+Opening a link opens a new main window (the shell, or the [`initialDirectory`](api/config.md#initialdirectory) project in its place), which does the rest:
 
 | The project              | What happens                                                                                                                           |
 | :----------------------- | :------------------------------------------------------------------------------------------------------------------------------------- |
@@ -53,7 +53,7 @@ The same callback runs again when the pin is tapped while the project is open, w
 
 ## Editing a pin's link
 
-A pin is its link: pinning the same link again replaces its pin, and the icon follows. A link with other params is another pin of the same project, for a project opened more than one way (FullStacked Cloud under each of your sign-in authorities, for instance). To change a pin's params, pin the new link and unpin the old one (`pin --remove <old link>`).
+A pin is its link: pinning the same link again replaces its pin, and the icon follows. A link with other params is another pin of the same project, for a project opened more than one way (an app under each of your accounts, for instance). To change a pin's params, pin the new link and unpin the old one (`pin --remove <old link>`).
 
 Each OS also lets you edit the link where the pin lives:
 
@@ -82,4 +82,4 @@ The FullStacked app's shell also handles `fullstacked:///command/<url-encoded co
 
 ## Which window gets a link
 
-A link from the OS goes to one main window, never to every project: the one whose deeplink plugin claims it, else the window focused last that allows it, else a new window ([deeplink plugins](api/plugin.md#deeplink)). A project gets a link only from the window that runs it. With several FullStacked Cloud windows open, one per sign-in authority, a pin goes to the window of its authority. The same goes for the windows of a project the shell runs: a pin of a running project goes to the window whose claims pick it, the others declining in turn, and to a new window of the project when every one declines.
+A link from the OS goes to one main window, never to every project: the one whose deeplink plugin claims it, else the window focused last that allows it, else a new window ([deeplink plugins](api/plugin.md#deeplink)). A project gets a link only from the window that runs it. With several windows of an app open, one per account, a pin goes to the window of its account. The same goes for the windows of a project the shell runs: a pin of a running project goes to the window whose claims pick it, the others declining in turn, and to a new window of the project when every one declines.

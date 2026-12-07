@@ -4,7 +4,7 @@
 import pins from "fullstacked/pin";
 ```
 
-Pins projects on the device: their own icon, which opens them in FullStacked (see [Pin a project](../pin-a-project.md)), and reads [open links](../links.md). The shell's `pin` command and FullStacked Cloud both use it.
+Pins projects on the device: their own icon, which opens them in FullStacked (see [Pin a project](../pin-a-project.md)), and reads [open links](../links.md). The shell's `pin` command uses it, and so can any project that stands in for the shell.
 
 ```ts
 pin(link: string, options?: { name?: string; icon?: string | Uint8Array }): Promise<{ pin: Pin; message: string }>
@@ -73,7 +73,7 @@ type Resolved = {
 
 ## open
 
-Opens a link the way the shell does, for a context that stands in for it (FullStacked Cloud in the shell's place):
+Opens a link the way the shell does, for a context that stands in for it (the [`initialDirectory`](config.md#initialdirectory) project in the shell's place):
 
 | Result                          | When                                                                                                                                                                                                                                                                                                                                                |
 | ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

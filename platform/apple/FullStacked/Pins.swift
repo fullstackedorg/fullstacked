@@ -373,7 +373,7 @@ struct OpenProjectIntent: AppIntent {
 }
 
 // Any FullStacked link, typed in full: what an OS link would open, without a
-// pin (fullstacked://open/cloud?authority=…)
+// pin (fullstacked://open/accounts?account=…)
 struct OpenLinkIntent: AppIntent {
     static var title: LocalizedStringResource = "Open Link"
     static var description = IntentDescription("Opens a FullStacked link, like fullstacked://open/demo?x=2, as if the OS opened it.")

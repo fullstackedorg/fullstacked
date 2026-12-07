@@ -333,7 +333,7 @@ func TestPinnedList(t *testing.T) {
 	t.Cleanup(func() { store.EndContext(cloudId) })
 	cloud, _ := store.GetContext(cloudId)
 	if pins, _ := ListPins(cloud); len(pins) != 0 {
-		t.Fatalf("the cloud client sees %+v", pins)
+		t.Fatalf("the client in cloud sees %+v", pins)
 	}
 	if _, err := AddPin(cloud, "fullstacked://open/demo", "", icon); err == nil {
 		t.Fatal("pinned a project outside the root")
@@ -364,18 +364,18 @@ func TestPinnedList(t *testing.T) {
 	}
 }
 
-// one project, a pin per link: FullStacked Cloud under two authorities
+// one project, a pin per link: an app under two accounts
 func TestPinsOfOneProject(t *testing.T) {
 	root := t.TempDir()
 	os.MkdirAll(filepath.Join(root, "cloud"), 0755)
 	shell := pinContext(t, root)
 	icon := testPNG(t, 512, 512)
 
-	main, err := AddPin(shell, "fullstacked://open/cloud", "FullStacked Cloud", icon)
+	main, err := AddPin(shell, "fullstacked://open/cloud", "Accounts", icon)
 	if err != nil {
 		t.Fatal(err)
 	}
-	acme, err := AddPin(shell, "fullstacked://open/cloud?authority=auth.acme.test", "Cloud (Acme)", icon)
+	acme, err := AddPin(shell, "fullstacked://open/cloud?account=acme", "Accounts (Acme)", icon)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -388,10 +388,10 @@ func TestPinsOfOneProject(t *testing.T) {
 
 	// each link finds its own pin; other params, the one without a query
 	for link, want := range map[string]string{
-		"fullstacked://open/cloud":                           main.Key,
-		"fullstacked://open/cloud?authority=auth.acme.test":  acme.Key,
-		"fullstacked:///open/cloud?authority=auth.acme.test": acme.Key,
-		"fullstacked://open/cloud?x=2":                       main.Key,
+		"fullstacked://open/cloud":               main.Key,
+		"fullstacked://open/cloud?account=acme":  acme.Key,
+		"fullstacked:///open/cloud?account=acme": acme.Key,
+		"fullstacked://open/cloud?x=2":           main.Key,
 	} {
 		resolved, err := ResolveLink(shell, link)
 		if err != nil || resolved.Pin == nil || resolved.Pin.Key != want {

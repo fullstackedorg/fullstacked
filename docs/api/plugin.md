@@ -158,7 +158,7 @@ type Claim = {
 
 Called with a `fullstacked://…` link the context takes. Platforms receive links from the OS (custom URL scheme on Apple and Android, protocol activation on Windows, a command-line argument on Linux).
 
-**Which context gets a link from the OS.** One main context (a window the host opened for itself: the shell, or the [`initialDirectory`](config.md#initialdirectory) project such as the FullStacked Cloud client), never a project it ran. The core picks it with the claims its deeplink plugins declare, among the main contexts whose root holds the link's project:
+**Which context gets a link from the OS.** One main context (a window the host opened for itself: the shell, or the [`initialDirectory`](config.md#initialdirectory) project), never a project it ran. The core picks it with the claims its deeplink plugins declare, among the main contexts whose root holds the link's project:
 
 1. one that **prefers** the link, the most specific claim first (the more fields a claim sets, the more specific);
 2. one that **allows** it;
@@ -171,8 +171,10 @@ Its callback is called with the link and `offered` (`true`), and answers: `false
 const registration = await plugin.register("deeplink", {
     data: {
         claims: {
-            prefers: [{ project: "cloud", params: { authority: session.url } }],
-            allows: [{ project: "cloud" }]
+            prefers: [
+                { project: "accounts", params: { account: session.account } }
+            ],
+            allows: [{ project: "accounts" }]
         }
     },
     callback: (url) => {
