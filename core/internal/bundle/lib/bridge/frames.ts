@@ -17,6 +17,15 @@ export const FRAME_HEADER_SIZE = 9;
 // time to receive the hello frame before falling back to evaluated chunks
 const HELLO_TIMEOUT_MS = 3000;
 
+// delays before GET /stream is asked again after a failure, see readFrameStream
+const RETRY_MIN_MS = 100;
+const RETRY_MAX_MS = 3000;
+
+// the webview's own fetch: the bridge replaces globalThis.fetch with the core's
+const nativeFetch = globalThis.fetch.bind(globalThis);
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 type OnFrame = (streamId: number, flags: number, data: Uint8Array) => void;
 
 // Parses frames from chunks cut anywhere. Each frame gets its own buffer,
@@ -93,7 +102,12 @@ export const FLAG_RESPONSE = 3;
 // call id), stream 0 is hello and keepalives
 function dispatchFrame(streamId: number, flags: number, data: Uint8Array) {
     if (flags === FLAG_RESPONSE) {
-        onResponseFrame(streamId, data);
+        // a throwing call handler must not drop the response either
+        try {
+            onResponseFrame(streamId, data);
+        } catch (e) {
+            console.error(e);
+        }
         return;
     }
     if (streamId === 0) return;
@@ -138,43 +152,68 @@ async function detachFrameStream() {
 
 // Reads the frames from the body of GET /stream. Resolves true once the
 // hello frame arrived, false to keep the evaluated chunks.
+//
+// Every answer to the page's calls and fetches comes on this response, so
+// once the hello frame arrived the page reads it for as long as it lives: a
+// response the host ended (Android every ~1 GB, its length is fixed) is
+// asked again at once, one the webview failed or the host refused is asked
+// again after a delay (RETRY_MIN_MS, doubled up to RETRY_MAX_MS). The core
+// keeps the frames queued for the next reader, and the new reader replaces
+// one the host never closed. Only a 404 (the context ended) stops it.
+// Before, the page gave up on the second failure and no call or fetch of
+// the page was answered again (an Android scanner, 2026-12-08).
 export async function readFrameStream(): Promise<boolean> {
     const { parser, hello, fail } = frameReceiver();
     const controller = new AbortController();
 
-    // resolves true when the host ended the response
-    const readResponse = async (frameParser: FrameParser) => {
-        const response = await fetch("/stream", {
-            signal: controller.signal,
+    // "ended" when the host ended the response, "refused" for an error
+    // status, "gone" once the context ended; throws when the webview failed it
+    const readResponse = async (
+        frameParser: FrameParser,
+        signal?: AbortSignal
+    ): Promise<"ended" | "refused" | "gone"> => {
+        const response = await nativeFetch("/stream", {
+            signal,
             cache: "no-store"
         });
-        if (!response.ok || !response.body) {
-            return false;
-        }
+        if (response.status === 404) return "gone";
+        if (!response.ok || !response.body) return "refused";
         const reader = response.body.getReader();
         while (true) {
             const { done, value } = await reader.read();
-            if (done) return true;
+            if (done) return "ended";
             frameParser.push(value);
         }
     };
 
     (async () => {
         try {
-            await readResponse(parser);
+            await readResponse(parser, controller.signal);
         } catch {}
         fail();
 
-        // the host ends a response (Android every ~1 GB, its length is
-        // fixed) and the core keeps the queued frames for the next one
         if (!(await hello)) return;
+        let delay = 0;
         while (true) {
+            if (delay > 0) await sleep(delay);
+            const start = Date.now();
+            let outcome: "ended" | "refused" | "gone" | "failed";
             try {
-                if (!(await readResponse(new FrameParser(dispatchFrame)))) {
-                    break;
-                }
+                outcome = await readResponse(new FrameParser(dispatchFrame));
             } catch {
-                break;
+                outcome = "failed";
+            }
+            if (outcome === "gone") break;
+            if (outcome === "ended") {
+                delay = 0;
+            } else if (Date.now() - start >= RETRY_MAX_MS) {
+                // the response was up for a while: a new loss, not a loop
+                delay = RETRY_MIN_MS;
+            } else {
+                delay = Math.min(
+                    Math.max(delay * 2, RETRY_MIN_MS),
+                    RETRY_MAX_MS
+                );
             }
         }
     })();

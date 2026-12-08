@@ -234,6 +234,7 @@ How the page attaches:
 2. The core queues a **hello** frame (stream 0, empty) first. The page switches to frames as soon as it reads the hello (`fullstacked.streamTransport = "frames"`). With no hello within 3 s, it calls `/stream/detach` and keeps [evaluated chunks](#evaluated-chunks).
 3. Webviews hold back the tail of a streaming response until more bytes arrive, so after data the core sends **keepalive** frames (stream 0, empty) at 1, 10, 100 and 500 ms, and immediately after a response frame.
 4. A reload attaches a new reader, which ends the previous one. If the host ends the response (Android caps a response's length, so it ends it about every 1 GB), the page fetches `/stream` again. The core keeps the frames queued in the meantime.
+5. Every answer to the page's calls and fetches comes on this response, so once the hello arrived the page keeps it for as long as it lives. If the webview fails the response or the host answers an error, the page fetches `/stream` again after 100 ms, doubling up to 3 s. The new reader also replaces one the host never closed. Only a `404` (the context ended) stops it. Frames already handed to the lost response are gone, so the calls and fetches they answered never settle. Before this, a page stopped reading after its second lost response, and none of its calls or fetches were answered again (an Android scanner, 2026-12-08; `test/stream/reconnect.ts`).
 
 On WebView2 the frames come in the shared buffer's frame ring (`streamTransport = "shared-buffers"`).
 
