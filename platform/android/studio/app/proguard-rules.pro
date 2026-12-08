@@ -12,6 +12,13 @@
     void onStreamData(int, int, int);
 }
 
+# bridge.cpp calls the static Core.onOpenWindow(Ljava/lang/String;)V with
+# GetStaticMethodID once setOnOpenWindow runs: stripped, every launch of a
+# minified build crashed (NoSuchMethodError, the 1938 release)
+-keep class org.fullstacked.Core {
+    public static void onOpenWindow(java.lang.String);
+}
+
 # the page calls the methods of the fullstackedCore interface (Bridge) by name
 -keepclassmembers class org.fullstacked.Bridge {
     @android.webkit.JavascriptInterface <methods>;
