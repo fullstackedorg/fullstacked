@@ -1,14 +1,13 @@
 package git
 
 import (
-	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	git "github.com/go-git/go-git/v6"
+	"fullstackedorg/fullstacked/types"
 )
 
 // gitCLI runs the git command line in dir; fixtures with submodules are
@@ -27,9 +26,19 @@ func gitCLI(t *testing.T, dir string, args ...string) {
 	}
 }
 
-// Clone, pull and checkout leave every submodule, nested ones included, at
-// the commit the repository records.
-func TestSubmodulesRecursive(t *testing.T) {
+// runSubmoduleUpdate runs `git submodule update` and returns its output
+func runSubmoduleUpdate(t *testing.T, ctx *types.Context, stream *types.StoredStream, dir string, init, recursive bool) (string, error) {
+	t.Helper()
+	ctx.StreamsMutex.Lock()
+	stream.Buffer = []byte{}
+	ctx.StreamsMutex.Unlock()
+	err := runStream(t, ctx, stream, submoduleUpdate(dir, init, recursive, ""))
+	return string(stream.Buffer), err
+}
+
+// clone, pull and checkout leave submodules alone, like git; submodule update
+// follows `git submodule update [--init] [--recursive]`.
+func TestSubmodules(t *testing.T) {
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}
@@ -71,7 +80,12 @@ func TestSubmodulesRecursive(t *testing.T) {
 
 	localDir := filepath.Join(t.TempDir(), "clone")
 	ctx, stream := mockStreamContext(t, localDir)
+	midFile := filepath.Join(localDir, "lib", "mid", ".gitmodules")
 	leafFile := filepath.Join(localDir, "lib", "mid", "leaf", "leaf.txt")
+	exists := func(name string) bool {
+		_, err := os.Stat(name)
+		return err == nil
+	}
 
 	s, err := clone(topRemote, localDir, "", nil)
 	if err != nil {
@@ -80,11 +94,45 @@ func TestSubmodulesRecursive(t *testing.T) {
 	if err := runStream(t, ctx, stream, s); err != nil {
 		t.Fatalf("clone: %v", err)
 	}
-	if got := readTestFile(t, leafFile); got != "v1" {
-		t.Fatalf("after clone leaf.txt is %q, want v1", got)
+	if exists(midFile) {
+		t.Fatal("clone checked out a submodule")
 	}
 
-	// every level moves to a new commit
+	// without --init, uninitialized submodules are skipped
+	if out, err := runSubmoduleUpdate(t, ctx, stream, localDir, false, true); err != nil || out != "" {
+		t.Fatalf("update without init: %q, %v", out, err)
+	}
+	if exists(midFile) {
+		t.Fatal("update without init checked out a submodule")
+	}
+
+	// --init without --recursive: the first level only
+	out, err := runSubmoduleUpdate(t, ctx, stream, localDir, true, false)
+	if err != nil {
+		t.Fatalf("update --init: %v", err)
+	}
+	if !strings.Contains(out, "Submodule 'lib/mid' ("+midRemote+") registered for path 'lib/mid'") ||
+		!strings.Contains(out, "Submodule path 'lib/mid': checked out '") {
+		t.Errorf("update --init printed %q", out)
+	}
+	if !exists(midFile) || exists(leafFile) {
+		t.Fatal("update --init did not stop at the first level")
+	}
+
+	out, err = runSubmoduleUpdate(t, ctx, stream, localDir, true, true)
+	if err != nil {
+		t.Fatalf("update --init --recursive: %v", err)
+	}
+	if strings.Contains(out, "path 'lib/mid':") ||
+		!strings.Contains(out, leafRemote+") registered for path 'lib/mid/leaf'") ||
+		!strings.Contains(out, "Submodule path 'lib/mid/leaf': checked out '") {
+		t.Errorf("update --init --recursive printed %q", out)
+	}
+	if got := readTestFile(t, leafFile); got != "v1" {
+		t.Fatalf("after update leaf.txt is %q, want v1", got)
+	}
+
+	// every level moves to a new commit; pull leaves submodules behind
 	commitPush(leaf, "leaf.txt", "v2")
 	gitCLI(t, mid, "submodule", "update", "--remote", "leaf")
 	commitPush(mid, "", "")
@@ -98,25 +146,32 @@ func TestSubmodulesRecursive(t *testing.T) {
 	if err := runStream(t, ctx, stream, s); err != nil {
 		t.Fatalf("pull: %v", err)
 	}
-	if got := readTestFile(t, leafFile); got != "v2" {
-		t.Fatalf("after pull leaf.txt is %q, want v2", got)
+	if got := readTestFile(t, leafFile); got != "v1" {
+		t.Fatalf("pull moved a submodule: leaf.txt is %q", got)
 	}
 
-	// a local change in a submodule at its commit does not block a pull
+	if _, err := runSubmoduleUpdate(t, ctx, stream, localDir, true, true); err != nil {
+		t.Fatalf("update after pull: %v", err)
+	}
+	if got := readTestFile(t, leafFile); got != "v2" {
+		t.Fatalf("after update leaf.txt is %q, want v2", got)
+	}
+
+	// a submodule on its commit is left as it is, local changes included
 	if err := os.WriteFile(leafFile, []byte("edited"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	s, err = pull(localDir, "")
-	if err != nil {
-		t.Fatal(err)
+	if out, err := runSubmoduleUpdate(t, ctx, stream, localDir, true, true); err != nil || out != "" {
+		t.Fatalf("update with nothing to do: %q, %v", out, err)
 	}
-	if err := runStream(t, ctx, stream, s); err != nil {
-		t.Fatalf("pull with local change: %v", err)
+	if got := readTestFile(t, leafFile); got != "edited" {
+		t.Fatalf("update touched a submodule on its commit: %q", got)
 	}
 	if err := os.WriteFile(leafFile, []byte("v2"), 0644); err != nil {
 		t.Fatal(err)
 	}
 
+	// back to v1: every commit is local, no fetch needed
 	s, err = checkout(localDir, "v1", false, "")
 	if err != nil {
 		t.Fatal(err)
@@ -124,25 +179,13 @@ func TestSubmodulesRecursive(t *testing.T) {
 	if err := runStream(t, ctx, stream, s); err != nil {
 		t.Fatalf("checkout v1: %v", err)
 	}
+	if err := os.Rename(leafRemote, leafRemote+".offline"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runSubmoduleUpdate(t, ctx, stream, localDir, true, true); err != nil {
+		t.Fatalf("update after checkout v1: %v", err)
+	}
 	if got := readTestFile(t, leafFile); got != "v1" {
 		t.Fatalf("after checkout v1 leaf.txt is %q, want v1", got)
-	}
-
-	// a clone without its submodules (older runtimes) gets them on pull
-	oldDir := filepath.Join(t.TempDir(), "old")
-	oldRepo, err := CustomCloneContext(context.Background(), oldDir, &git.CloneOptions{URL: topRemote})
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = oldRepo.Close()
-	s, err = pull(oldDir, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := runStream(t, ctx, stream, s); err != nil {
-		t.Fatalf("pull of an older clone: %v", err)
-	}
-	if got := readTestFile(t, filepath.Join(oldDir, "lib", "mid", "leaf", "leaf.txt")); got != "v2" {
-		t.Fatalf("after pull of an older clone leaf.txt is %q, want v2", got)
 	}
 }

@@ -26,6 +26,7 @@ import {
     Restore,
     SetConfig,
     Status,
+    SubmoduleUpdate,
     Tags
 } from "../@types/git.ts";
 import type { Duplex } from "../bridge/duplex.ts";
@@ -215,6 +216,27 @@ export function lfsFiles(directory: string): Promise<GitLFSFile[]> {
     });
 }
 
+/**
+ * Like `git submodule update [--init] [--recursive]`: checks out the
+ * submodules on the commits the repository records. clone, pull and
+ * checkout leave submodules alone, as git does.
+ */
+export function submoduleUpdate(
+    directory: string,
+    opts?: { init?: boolean; recursive?: boolean; tunnel?: string }
+): Promise<Duplex> {
+    return globalThis.fullstacked.bridge({
+        mod: Git,
+        fn: SubmoduleUpdate,
+        data: [
+            directory,
+            !!opts?.init,
+            !!opts?.recursive,
+            opts?.tunnel || ""
+        ]
+    });
+}
+
 export function setConfig(
     directory: string,
     key: string,
@@ -246,6 +268,7 @@ const git = {
     merge,
     restore,
     lfsFiles,
+    submoduleUpdate,
     setConfig,
     createGitAuthManager
 };

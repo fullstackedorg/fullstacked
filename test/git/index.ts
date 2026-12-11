@@ -76,6 +76,28 @@ suite("git - e2e", () => {
         );
     });
 
+    test("submodule update", async () => {
+        const directory = testDirectory;
+        const subFile = `${directory}/sub/sub.txt`;
+        await (
+            await git.clone(`${origin}/with-submodules`, directory)
+        ).promise();
+        // like git, clone leaves submodules alone
+        assert.ok(!fs.existsSync(subFile));
+
+        // without --init, uninitialized submodules are skipped
+        await (await git.submoduleUpdate(directory)).promise();
+        assert.ok(!fs.existsSync(subFile));
+
+        await (
+            await git.submoduleUpdate(directory, {
+                init: true,
+                recursive: true
+            })
+        ).promise();
+        assert.equal(fs.readFileSync(subFile, "utf8"), "sub file\n");
+    });
+
     test("log", async () => {
         await cloneRepository("test");
         const logs = await git.log(testDirectory);

@@ -77,7 +77,21 @@ Before a clone, pull, push or fetch, the core sends a `HEAD` request to the remo
 
 ## Submodules
 
-`clone`, `pull` and `checkout` (not `create: true`) also check out every submodule, and theirs, at the commit the repository records, like `git submodule update --init --recursive`. A `pull` with nothing new still initializes submodules a previous clone didn't. A submodule already at its commit is left as it is, local changes included; one that must move with uncommitted changes fails the operation (`submodule <path>: worktree contains unstaged changes`). The git part of the operation is kept, and the next `pull` or `checkout` retries. Relative submodule URLs resolve against `origin`. Each submodule [authenticates](#authentication) for its own host; the tunnel and the proxy's extra headers only reach the remote's own host.
+Like git, `clone`, `pull` and `checkout` leave submodules alone. `submoduleUpdate(directory, opts?)` (_stream_) is `git submodule update`, in its default checkout mode; `opts` is `{ init?: boolean; recursive?: boolean; tunnel?: string }`.
+
+- Each initialized submodule ends on the commit the repository records, HEAD detached (`Submodule path '<path>': checked out '<hash>'`). Without `init`, uninitialized submodules are skipped.
+- `init` first registers every submodule of `.gitmodules` (`Submodule '<name>' (<url>) registered for path '<path>'`), like `git submodule init`. Relative URLs (`./`, `../`) resolve against `origin`.
+- A submodule already on its commit is left as it is, local changes included. One that must move with local changes fails with `Unable to checkout submodule path '<path>'`.
+- A submodule fetches only when it lacks the commit, so an update after a `checkout` to an earlier version works offline.
+- `recursive` does the same in every submodule, `init` included.
+- Each submodule [authenticates](#authentication) for its own host. The tunnel and the proxy's extra headers only reach the remote's own host.
+
+```ts
+await (await git.clone(url, "/repo")).promise();
+await (
+    await git.submoduleUpdate("/repo", { init: true, recursive: true })
+).promise();
+```
 
 ## Git LFS
 

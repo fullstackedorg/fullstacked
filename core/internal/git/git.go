@@ -51,6 +51,8 @@ const (
 	SetConfig GitFn = 16
 	Fetch     GitFn = 17
 	LFSFiles  GitFn = 18
+	// like `git submodule update [--init] [--recursive]`
+	SubmoduleUpdate GitFn = 19
 )
 
 // 2026-06-15
@@ -334,6 +336,20 @@ func Switch(
 			tunnel = data[1].Data.(string)
 		}
 		response.Stream = fetch(path.ResolveWithContext(ctx, data[0].Data.(string)), tunnel)
+		return nil
+	case SubmoduleUpdate:
+		response.Type = types.CoreResponseStream
+		init, recursive, tunnel := false, false, ""
+		if len(data) > 1 && data[1].Type == types.BOOLEAN {
+			init = data[1].Data.(bool)
+		}
+		if len(data) > 2 && data[2].Type == types.BOOLEAN {
+			recursive = data[2].Data.(bool)
+		}
+		if len(data) > 3 && data[3].Type == types.STRING {
+			tunnel = data[3].Data.(string)
+		}
+		response.Stream = submoduleUpdate(path.ResolveWithContext(ctx, data[0].Data.(string)), init, recursive, tunnel)
 		return nil
 	case LFSFiles:
 		response.Type = types.CoreResponseData
@@ -768,13 +784,6 @@ func clone(
 				}
 			}
 
-			// like `git clone --recurse-submodules`; the clone stays when a
-			// submodule could not download: a later pull or checkout retries
-			if err := updateSubmodulesOf(ctx, tempDir, directory, urlStr, options.Progress); err != nil {
-				store.StreamError(ctx, streamId, err)
-				return
-			}
-
 			// the clone stays even when LFS files could not download:
 			// a later checkout or pull downloads them
 			if err := lfsPullDirectory(ctx, directory, tunnel, proxy, options.Progress); err != nil {
@@ -960,12 +969,6 @@ func pull(directory string, tunnel string) (*types.ResponseStream, error) {
 
 			if errors.Is(err, git.NoErrAlreadyUpToDate) {
 				err = nil
-			}
-
-			// like `git pull --recurse-submodules`, also when up to date:
-			// initializes submodules a previous clone did not
-			if err == nil {
-				err = updateSubmodules(ctx, dir, repository, urlStr, options.Progress)
 			}
 
 			// also when up to date: retries files that could not download before
@@ -1387,15 +1390,6 @@ func checkout(directory string, ref string, create bool, tunnel string) (*types.
 				repository.Storer.SetReference(previousHead)
 				store.StreamError(ctx, streamId, err)
 				return
-			}
-
-			// like `git checkout --recurse-submodules`
-			if urlStr, err := dir.GetUrl(); err == nil {
-				err = updateSubmodules(ctx, dir, repository, urlStr, progress)
-				if err != nil {
-					store.StreamError(ctx, streamId, err)
-					return
-				}
 			}
 
 			if err := dir.lfsPull(ctx, progress); err != nil {
