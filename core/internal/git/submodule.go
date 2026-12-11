@@ -7,10 +7,14 @@ import (
 	"fullstackedorg/fullstacked/types"
 	"io"
 	"net/url"
+	"os"
 	"path"
+	"path/filepath"
+	"regexp"
 	"strings"
 
 	git "github.com/go-git/go-git/v6"
+	"github.com/go-git/go-git/v6/config"
 	"github.com/go-git/go-git/v6/plumbing"
 	"github.com/go-git/go-git/v6/plumbing/client"
 )
@@ -88,6 +92,10 @@ func (u submoduleUpdater) repository(r *git.Repository, prefix string) error {
 
 	// like `git submodule init`, before any update
 	if u.init {
+		rawURLs, err := gitmodulesURLs(worktree)
+		if err != nil {
+			return err
+		}
 		for _, submodule := range submodules {
 			err := submodule.Init()
 			if errors.Is(err, git.ErrSubmoduleAlreadyInitialized) {
@@ -96,9 +104,18 @@ func (u submoduleUpdater) repository(r *git.Repository, prefix string) error {
 			if err != nil {
 				return err
 			}
+			// go-git resolves relative urls itself, wrongly against a
+			// Windows path: .git/config gets git's own resolution
 			c := submodule.Config()
+			resolved := c.URL
+			if raw, ok := rawURLs[c.Name]; ok {
+				resolved = resolveSubmoduleURL(r, raw)
+			}
+			if err := setSubmoduleURL(r, c.Name, resolved); err != nil {
+				return err
+			}
 			fmt.Fprintf(u.progress, "Submodule '%s' (%s) registered for path '%s'\n",
-				c.Name, resolveSubmoduleURL(r, c.URL), path.Join(prefix, c.Path))
+				c.Name, resolved, path.Join(prefix, c.Path))
 		}
 		// listed again: initialized ones take their url from .git/config
 		submodules, err = worktree.Submodules()
@@ -121,7 +138,7 @@ func (u submoduleUpdater) repository(r *git.Repository, prefix string) error {
 			continue
 		}
 
-		if err := u.submodule(submodule, displayPath); err != nil {
+		if err := u.submodule(r, submodule, displayPath); err != nil {
 			return fmt.Errorf("Unable to checkout submodule path '%s': %w", displayPath, err)
 		}
 
@@ -143,8 +160,8 @@ func (u submoduleUpdater) repository(r *git.Repository, prefix string) error {
 	return nil
 }
 
-// submodule checks the submodule out on its recorded commit
-func (u submoduleUpdater) submodule(submodule *git.Submodule, displayPath string) error {
+// submodule checks the submodule of parent out on its recorded commit
+func (u submoduleUpdater) submodule(parent *git.Repository, submodule *git.Submodule, displayPath string) error {
 	status, err := submodule.Status()
 	if err != nil {
 		return err
@@ -159,6 +176,16 @@ func (u submoduleUpdater) submodule(submodule *git.Submodule, displayPath string
 	r, err := submodule.Repository()
 	if err != nil {
 		return err
+	}
+	// a repository just created has go-git's url, which mangles local
+	// paths on Windows (C:\ becomes file:C:%5C): the one .git/config
+	// holds takes its place
+	if _, err := r.Head(); err != nil {
+		err = setOrigin(r, resolveSubmoduleURL(parent, submodule.Config().URL))
+		if err != nil {
+			_ = r.Close()
+			return err
+		}
 	}
 	_, err = r.Object(plumbing.AnyObject, status.Expected)
 	hasCommit := err == nil
@@ -209,6 +236,57 @@ func (u submoduleUpdater) fetchAndUpdate(submodule *git.Submodule, subURL string
 	return err
 }
 
+// gitmodulesURLs reads the submodule urls of .gitmodules as written
+func gitmodulesURLs(worktree *git.Worktree) (map[string]string, error) {
+	urls := map[string]string{}
+	f, err := worktree.Filesystem().Open(".gitmodules")
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return urls, nil
+		}
+		return nil, err
+	}
+	data, err := io.ReadAll(f)
+	_ = f.Close()
+	if err != nil {
+		return nil, err
+	}
+	modules := config.NewModules()
+	if err := modules.Unmarshal(data); err != nil {
+		return nil, err
+	}
+	for name, submodule := range modules.Submodules {
+		urls[name] = submodule.URL
+	}
+	return urls, nil
+}
+
+func setSubmoduleURL(r *git.Repository, name string, urlStr string) error {
+	cfg, err := r.Config()
+	if err != nil {
+		return err
+	}
+	submodule, ok := cfg.Submodules[name]
+	if !ok {
+		return fmt.Errorf("submodule %s is not initialized", name)
+	}
+	submodule.URL = urlStr
+	return r.SetConfig(cfg)
+}
+
+func setOrigin(r *git.Repository, urlStr string) error {
+	cfg, err := r.Config()
+	if err != nil {
+		return err
+	}
+	remote, ok := cfg.Remotes[git.DefaultRemoteName]
+	if !ok {
+		return errors.New("submodule has no origin")
+	}
+	remote.URLs = []string{urlStr}
+	return r.SetConfig(cfg)
+}
+
 // resolveSubmoduleURL resolves a relative submodule URL (./ or ../) against
 // the superproject's origin, as git does
 func resolveSubmoduleURL(r *git.Repository, subURL string) string {
@@ -219,12 +297,27 @@ func resolveSubmoduleURL(r *git.Repository, subURL string) string {
 	if err != nil || len(remote.Config().URLs) == 0 {
 		return subURL
 	}
-	base := remote.Config().URLs[0]
-	if u, err := url.Parse(base); err == nil && u.Scheme != "" && u.Host != "" {
-		u.Path = path.Join(u.Path, subURL)
-		return u.String()
+	return joinSubmoduleURL(remote.Config().URLs[0], subURL)
+}
+
+// scp-like remotes: [user@]host:path, a host of two letters or more
+// (C:\path is a Windows drive)
+var scpLike = regexp.MustCompile(`^(?:[^@/\\]+@)?[^/\\:]{2,}:`)
+
+// joinSubmoduleURL joins a relative submodule URL to its superproject's
+// remote: URLs and scp-like remotes with /, local paths with the
+// system's separators
+func joinSubmoduleURL(base string, rel string) string {
+	if strings.Contains(base, "://") {
+		if u, err := url.Parse(base); err == nil {
+			u.Path = path.Join(u.Path, rel)
+			return u.String()
+		}
 	}
-	return path.Join(base, subURL)
+	if loc := scpLike.FindStringIndex(base); loc != nil {
+		return base[:loc[1]] + path.Join(base[loc[1]:], rel)
+	}
+	return filepath.Join(filepath.FromSlash(base), filepath.FromSlash(rel))
 }
 
 func hostOf(urlStr string) string {

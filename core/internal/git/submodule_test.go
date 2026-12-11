@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -111,7 +112,7 @@ func TestSubmodules(t *testing.T) {
 	if err != nil {
 		t.Fatalf("update --init: %v", err)
 	}
-	if !strings.Contains(out, "Submodule 'lib/mid' ("+midRemote+") registered for path 'lib/mid'") ||
+	if !strings.Contains(out, ") registered for path 'lib/mid'\n") ||
 		!strings.Contains(out, "Submodule path 'lib/mid': checked out '") {
 		t.Errorf("update --init printed %q", out)
 	}
@@ -124,7 +125,7 @@ func TestSubmodules(t *testing.T) {
 		t.Fatalf("update --init --recursive: %v", err)
 	}
 	if strings.Contains(out, "path 'lib/mid':") ||
-		!strings.Contains(out, leafRemote+") registered for path 'lib/mid/leaf'") ||
+		!strings.Contains(out, "leaf.git) registered for path 'lib/mid/leaf'") ||
 		!strings.Contains(out, "Submodule path 'lib/mid/leaf': checked out '") {
 		t.Errorf("update --init --recursive printed %q", out)
 	}
@@ -187,5 +188,25 @@ func TestSubmodules(t *testing.T) {
 	}
 	if got := readTestFile(t, leafFile); got != "v1" {
 		t.Fatalf("after checkout v1 leaf.txt is %q, want v1", got)
+	}
+}
+
+// relative submodule urls resolve like git's: URLs and scp-like remotes
+// with /, local paths (Windows drives included) with the system's separators
+func TestJoinSubmoduleURL(t *testing.T) {
+	cases := [][3]string{
+		{"https://h/owner/top.git", "../sub.git", "https://h/owner/sub.git"},
+		{"https://h/owner/top.git", "./sub", "https://h/owner/top.git/sub"},
+		{"git@github.com:owner/top.git", "../sub.git", "git@github.com:owner/sub.git"},
+		{"file:///srv/top.git", "../sub.git", "file:///srv/sub.git"},
+		{filepath.FromSlash("/srv/git/top.git"), "../sub.git", filepath.FromSlash("/srv/git/sub.git")},
+	}
+	if runtime.GOOS == "windows" {
+		cases = append(cases, [3]string{`C:\Users\me\top.git`, "../sub.git", `C:\Users\me\sub.git`})
+	}
+	for _, c := range cases {
+		if got := joinSubmoduleURL(c[0], c[1]); got != c[2] {
+			t.Errorf("joinSubmoduleURL(%q, %q) = %q, want %q", c[0], c[1], got, c[2])
+		}
 	}
 }
