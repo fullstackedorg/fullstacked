@@ -768,6 +768,13 @@ func clone(
 				}
 			}
 
+			// like `git clone --recurse-submodules`; the clone stays when a
+			// submodule could not download: a later pull or checkout retries
+			if err := updateSubmodulesOf(ctx, tempDir, directory, urlStr, options.Progress); err != nil {
+				store.StreamError(ctx, streamId, err)
+				return
+			}
+
 			// the clone stays even when LFS files could not download:
 			// a later checkout or pull downloads them
 			if err := lfsPullDirectory(ctx, directory, tunnel, proxy, options.Progress); err != nil {
@@ -953,6 +960,12 @@ func pull(directory string, tunnel string) (*types.ResponseStream, error) {
 
 			if errors.Is(err, git.NoErrAlreadyUpToDate) {
 				err = nil
+			}
+
+			// like `git pull --recurse-submodules`, also when up to date:
+			// initializes submodules a previous clone did not
+			if err == nil {
+				err = updateSubmodules(ctx, dir, repository, urlStr, options.Progress)
 			}
 
 			// also when up to date: retries files that could not download before
@@ -1374,6 +1387,15 @@ func checkout(directory string, ref string, create bool, tunnel string) (*types.
 				repository.Storer.SetReference(previousHead)
 				store.StreamError(ctx, streamId, err)
 				return
+			}
+
+			// like `git checkout --recurse-submodules`
+			if urlStr, err := dir.GetUrl(); err == nil {
+				err = updateSubmodules(ctx, dir, repository, urlStr, progress)
+				if err != nil {
+					store.StreamError(ctx, streamId, err)
+					return
+				}
 			}
 
 			if err := dir.lfsPull(ctx, progress); err != nil {

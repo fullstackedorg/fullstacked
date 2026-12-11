@@ -75,6 +75,10 @@ type GitCommit = {
 
 Before a clone, pull, push or fetch, the core sends a `HEAD` request to the remote's host, so an unreachable host fails fast with a clear error.
 
+## Submodules
+
+`clone`, `pull` and `checkout` (not `create: true`) also check out every submodule, and theirs, at the commit the repository records, like `git submodule update --init --recursive`. A `pull` with nothing new still initializes submodules a previous clone didn't. A submodule already at its commit is left as it is, local changes included; one that must move with uncommitted changes fails the operation (`submodule <path>: worktree contains unstaged changes`). The git part of the operation is kept, and the next `pull` or `checkout` retries. Relative submodule URLs resolve against `origin`. Each submodule [authenticates](#authentication) for its own host; the tunnel and the proxy's extra headers only reach the remote's own host.
+
 ## Git LFS
 
 Files that a `.gitattributes` sends through `filter=lfs` work like with `git-lfs`: the working tree holds their content, commits hold their pointer.

@@ -99,9 +99,15 @@ func (r *GitDirectory) Worktree() (*git.Worktree, error) {
 }
 
 func (r *GitDirectory) getClientOptions(ctx *types.Context, urlStr string, forcePrompt bool) ([]client.Option, error) {
+	return r.getClientOptionsFor(ctx, urlStr, true, forcePrompt)
+}
+
+// getClientOptionsFor builds the options of a request to urlStr; remoteHost
+// tells whether urlStr is on the remote's host (a submodule may be elsewhere)
+func (r *GitDirectory) getClientOptionsFor(ctx *types.Context, urlStr string, remoteHost bool, forcePrompt bool) ([]client.Option, error) {
 	clientOptions := []client.Option{}
 
-	baseTransport, hasCustomClient, err := r.roundTripper(true)
+	baseTransport, hasCustomClient, err := r.roundTripper(remoteHost)
 	if err != nil {
 		return nil, err
 	}
