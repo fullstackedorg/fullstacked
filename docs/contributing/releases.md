@@ -84,3 +84,5 @@ npm install -g fullstacked
 ```
 
 In semver, `1.0.0-1860` sorts below `1.0.0`, so a range like `^1.0.0` only matches stable releases.
+
+The six `@fullstacked/*` packages are reproducible: see [Reproducible builds](reproducible-builds.md) to check a published one against its commit.

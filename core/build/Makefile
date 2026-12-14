@@ -4,10 +4,13 @@ OUT = $(CURDIR)/../bin
 MACOSX_DEPLOYMENT_TARGET ?= 15.0
 IPHONEOS_DEPLOYMENT_TARGET ?= 15.0
 
-# -trimpath keeps local paths out of every binary; the npm shared libraries are also
-# stripped of their symbol table and DWARF (Go stack traces still name functions).
-GO_TRIM = -trimpath
-GO_STRIP = -trimpath -ldflags="-s -w"
+# Reproducible builds: the same commit builds the same bytes in any folder (see
+# docs/reproducible-builds.md). -trimpath keeps local paths out of every binary and
+# -buildvcs=false leaves out git's dirty flag (process/version.json already has the
+# commit); the npm shared libraries are also stripped of their symbol table and DWARF
+# (Go stack traces still name functions) and get an empty build id.
+GO_TRIM = -trimpath -buildvcs=false
+GO_STRIP = -trimpath -buildvcs=false -ldflags="-s -w -buildid="
 
 ###### MacOS #######
 

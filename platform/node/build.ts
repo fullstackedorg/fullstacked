@@ -54,7 +54,10 @@ const binding = {
             include_dirs: [
                 "<!@(node -p \"require('node-addon-api').include\")"
             ],
-            defines: ["NAPI_DISABLE_CPP_EXCEPTIONS"]
+            defines: ["NAPI_DISABLE_CPP_EXCEPTIONS"],
+            // no debug map: it holds the build folder's absolute paths, which would make
+            // the binding differ from one checkout to the next (reproducible builds)
+            xcode_settings: { OTHER_LDFLAGS: ["-Wl,-S"] }
         }
     ]
 };
@@ -122,6 +125,53 @@ fs.renameSync(
     path.resolve(binLocation, bindingBasename)
 );
 
+/**
+ * On macOS, signs the core and the binding with a Developer ID Application identity when one is
+ * available: FULLSTACKED_CODESIGN_IDENTITY, else the first one in the keychain. Without one (a
+ * contributor's machine) the build goes on unsigned. With one, a failed signature fails the build.
+ */
+function codesignIdentity() {
+    if (process.env.FULLSTACKED_CODESIGN_IDENTITY) {
+        return process.env.FULLSTACKED_CODESIGN_IDENTITY;
+    }
+    try {
+        const identities = child_process.execFileSync(
+            "security",
+            ["find-identity", "-v", "-p", "codesigning"],
+            { encoding: "utf8" }
+        );
+        return identities.match(/"(Developer ID Application: [^"]+)"/)?.[1];
+    } catch {
+        return undefined;
+    }
+}
+
+if (platform === "darwin") {
+    const identity = codesignIdentity();
+    if (identity) {
+        for (const file of [binBasename, bindingBasename]) {
+            const filePath = path.resolve(binLocation, file);
+            child_process.execFileSync(
+                "codesign",
+                ["--force", "--timestamp", "--sign", identity, filePath],
+                { stdio: "inherit" }
+            );
+            child_process.execFileSync(
+                "codesign",
+                ["--verify", "--strict", filePath],
+                { stdio: "inherit" }
+            );
+        }
+        console.log(
+            `signed ${binBasename} and ${bindingBasename}: ${identity}`
+        );
+    } else {
+        console.log(
+            "no Developer ID Application identity: the macOS binaries are not signed"
+        );
+    }
+}
+
 esbuild.buildSync({
     entryPoints: [`${currentDirectory}/index.ts`],
     outfile: `${currentDirectory}/index.js`,
@@ -159,6 +209,52 @@ fs.cpSync(
     path.resolve(rootDirectory, "LICENSE"),
     path.resolve(binLocation, "LICENSE")
 );
+// The tools that built the binaries: rebuilding the same commit with the same ones gives the
+// same bytes (docs/contributing/reproducible-builds.md)
+function toolVersion(command: string, args: string[], cwd?: string) {
+    try {
+        return child_process
+            .execFileSync(command, args, { cwd, encoding: "utf8" })
+            .trim()
+            .split("\n")
+            .slice(0, command === "xcodebuild" ? 2 : 1)
+            .join(" ");
+    } catch {
+        return undefined;
+    }
+}
+const cCompiler =
+    platform === "darwin"
+        ? ["xcodebuild", ["-version"]]
+        : platform === "linux"
+          ? [
+                arch === "arm64"
+                    ? "aarch64-linux-gnu-gcc"
+                    : "x86_64-linux-gnu-gcc",
+                ["--version"]
+            ]
+          : [
+                arch === "arm64"
+                    ? "aarch64-w64-mingw32-gcc"
+                    : "x86_64-w64-mingw32-gcc",
+                ["--version"]
+            ];
+const toolchain = [
+    [
+        "Go",
+        toolVersion(
+            "go",
+            ["env", "GOVERSION"],
+            path.resolve(rootDirectory, "core")
+        )
+    ],
+    ["Node.js", process.version],
+    [
+        "C compiler",
+        toolVersion(cCompiler[0] as string, cCompiler[1] as string[])
+    ]
+].filter(([, value]) => value);
+
 fs.writeFileSync(
     path.resolve(binLocation, "README.md"),
     `# @fullstacked/${environment}
@@ -166,6 +262,14 @@ fs.writeFileSync(
 The native library of the [FullStacked](${nodePackageJson.homepage}) runtime for ${environment}: \`${binBasename}\` is the core, built from [\`core/\`](https://github.com/fullstackedorg/fullstacked/tree/main/core), and \`${bindingBasename}\` is the Node.js binding that loads it.
 
 Don't install this package directly: [\`fullstacked\`](https://www.npmjs.com/package/fullstacked) lists it as an optional dependency, and npm picks the one for your platform.
+
+## Build
+
+Built from commit [\`${version.hash}\`](https://github.com/fullstackedorg/fullstacked/commit/${version.hash}) (branch \`${version.branch}\`) with:
+
+${toolchain.map(([name, value]) => `- ${name}: ${value}`).join("\n")}
+
+The same commit built with the same tools gives the same binaries: see [Reproducible builds](https://github.com/fullstackedorg/fullstacked/blob/main/docs/contributing/reproducible-builds.md).
 `
 );
 
