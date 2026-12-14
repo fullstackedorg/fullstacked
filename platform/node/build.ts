@@ -135,15 +135,38 @@ const rootDirectory = path.resolve(currentDirectory, "..", "..");
 const version = getVersion(rootDirectory);
 const fullVersion = getFullVersion(version, { cwd: rootDirectory });
 
+const nodePackageJson = JSON.parse(
+    fs.readFileSync(path.resolve(currentDirectory, "package.json"), "utf8")
+);
 const binPackageJson = {
     name: `@fullstacked/${environment}`,
     version: fullVersion,
+    description: `The FullStacked runtime's native library for ${environment}. The fullstacked package installs it.`,
+    author: nodePackageJson.author,
+    license: nodePackageJson.license,
+    homepage: nodePackageJson.homepage,
+    repository: { ...nodePackageJson.repository, directory: "core" },
+    bugs: nodePackageJson.bugs,
+    keywords: ["fullstacked", "runtime", environment],
     os: [platform],
     cpu: [arch]
 };
 fs.writeFileSync(
     path.resolve(binLocation, "package.json"),
     JSON.stringify(binPackageJson, null, 4)
+);
+fs.cpSync(
+    path.resolve(rootDirectory, "LICENSE"),
+    path.resolve(binLocation, "LICENSE")
+);
+fs.writeFileSync(
+    path.resolve(binLocation, "README.md"),
+    `# @fullstacked/${environment}
+
+The native library of the [FullStacked](${nodePackageJson.homepage}) runtime for ${environment}: \`${binBasename}\` is the core, built from [\`core/\`](https://github.com/fullstackedorg/fullstacked/tree/main/core), and \`${bindingBasename}\` is the Node.js binding that loads it.
+
+Don't install this package directly: [\`fullstacked\`](https://www.npmjs.com/package/fullstacked) lists it as an optional dependency, and npm picks the one for your platform.
+`
 );
 
 fs.rmSync(path.resolve(currentDirectory, "types"), {

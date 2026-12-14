@@ -4,6 +4,11 @@ OUT = $(CURDIR)/../bin
 MACOSX_DEPLOYMENT_TARGET ?= 15.0
 IPHONEOS_DEPLOYMENT_TARGET ?= 15.0
 
+# -trimpath keeps local paths out of every binary; the npm shared libraries are also
+# stripped of their symbol table and DWARF (Go stack traces still name functions).
+GO_TRIM = -trimpath
+GO_STRIP = -trimpath -ldflags="-s -w"
+
 ###### MacOS #######
 
 darwin-x64-shared:
@@ -14,7 +19,7 @@ darwin-x64-shared:
 	MACOSX_DEPLOYMENT_TARGET=$(MACOSX_DEPLOYMENT_TARGET) \
 	CC=$(CURDIR)/apple-clang.sh \
 	CGO_CFLAGS="-target x86_64-apple-macos$(MACOSX_DEPLOYMENT_TARGET) -mmacosx-version-min=$(MACOSX_DEPLOYMENT_TARGET)" \
-	go build -buildmode=c-shared -o $(OUT)/darwin-x64.so -v ..
+	go build $(GO_STRIP) -buildmode=c-shared -o $(OUT)/darwin-x64.so -v ..
 
 darwin-x64-static:
 	CGO_ENABLED=1 \
@@ -24,7 +29,7 @@ darwin-x64-static:
 	MACOSX_DEPLOYMENT_TARGET=$(MACOSX_DEPLOYMENT_TARGET) \
 	CC=$(CURDIR)/apple-clang.sh \
 	CGO_CFLAGS="-target x86_64-apple-macos$(MACOSX_DEPLOYMENT_TARGET) -mmacosx-version-min=$(MACOSX_DEPLOYMENT_TARGET)" \
-	go build -buildmode=c-archive -o $(OUT)/darwin-x64.a -v ..
+	go build $(GO_TRIM) -buildmode=c-archive -o $(OUT)/darwin-x64.a -v ..
 
 darwin-arm64-shared:
 	CGO_ENABLED=1 \
@@ -34,7 +39,7 @@ darwin-arm64-shared:
 	MACOSX_DEPLOYMENT_TARGET=$(MACOSX_DEPLOYMENT_TARGET) \
 	CC=$(CURDIR)/apple-clang.sh \
 	CGO_CFLAGS="-target arm64-apple-macos$(MACOSX_DEPLOYMENT_TARGET) -mmacosx-version-min=$(MACOSX_DEPLOYMENT_TARGET)" \
-	go build -buildmode=c-shared -o $(OUT)/darwin-arm64.so -v ..
+	go build $(GO_STRIP) -buildmode=c-shared -o $(OUT)/darwin-arm64.so -v ..
 
 darwin-arm64-static:
 	CGO_ENABLED=1 \
@@ -44,7 +49,7 @@ darwin-arm64-static:
 	MACOSX_DEPLOYMENT_TARGET=$(MACOSX_DEPLOYMENT_TARGET) \
 	CC=$(CURDIR)/apple-clang.sh \
 	CGO_CFLAGS="-target arm64-apple-macos$(MACOSX_DEPLOYMENT_TARGET) -mmacosx-version-min=$(MACOSX_DEPLOYMENT_TARGET)" \
-	go build -buildmode=c-archive -o $(OUT)/darwin-arm64.a -v ..
+	go build $(GO_TRIM) -buildmode=c-archive -o $(OUT)/darwin-arm64.a -v ..
 
 darwin-static: darwin-x64-static darwin-arm64-static
 	lipo $(OUT)/darwin-x64.a $(OUT)/darwin-arm64.a -create -output $(OUT)/darwin.a
@@ -60,7 +65,7 @@ ios-arm64:
 	IPHONEOS_DEPLOYMENT_TARGET=$(IPHONEOS_DEPLOYMENT_TARGET) \
 	CC=$(CURDIR)/apple-clang.sh \
 	CGO_CFLAGS="-target arm64-apple-ios$(IPHONEOS_DEPLOYMENT_TARGET) -miphoneos-version-min=$(IPHONEOS_DEPLOYMENT_TARGET)" \
-	go build -buildmode=c-archive -tags ios  -o $(OUT)/ios-arm64.a -v ..
+	go build $(GO_TRIM) -buildmode=c-archive -tags ios  -o $(OUT)/ios-arm64.a -v ..
 
 ###### Android #######
 
@@ -74,7 +79,7 @@ android-arm:
 	GOARCH=arm \
 	CGO_LDFLAGS="-Wl,-soname,libcore.so" \
 	CC=~/Library/Android/sdk/ndk/$(NDK_VERSION)/toolchains/llvm/prebuilt/darwin-x86_64/bin/armv7a-linux-androideabi35-clang \
-	go build -buildmode=c-shared -o $(ANDROID_OUT)/armeabi-v7a/libcore.so -v ..
+	go build $(GO_TRIM) -buildmode=c-shared -o $(ANDROID_OUT)/armeabi-v7a/libcore.so -v ..
 
 android-arm64:
 	mkdir -p $(ANDROID_OUT)/arm64-v8a && \
@@ -83,7 +88,7 @@ android-arm64:
 	GOARCH=arm64 \
 	CGO_LDFLAGS="-Wl,-soname,libcore.so" \
 	CC=~/Library/Android/sdk/ndk/${NDK_VERSION}/toolchains/llvm/prebuilt/darwin-x86_64/bin/aarch64-linux-android35-clang \
-	go build -buildmode=c-shared -o $(ANDROID_OUT)/arm64-v8a/libcore.so -v .. 
+	go build $(GO_TRIM) -buildmode=c-shared -o $(ANDROID_OUT)/arm64-v8a/libcore.so -v .. 
 
 android-x64:
 	mkdir -p $(ANDROID_OUT)/x86_64 && \
@@ -92,7 +97,7 @@ android-x64:
 	GOARCH=amd64 \
 	CGO_LDFLAGS="-Wl,-soname,libcore.so" \
 	CC=~/Library/Android/sdk/ndk/${NDK_VERSION}/toolchains/llvm/prebuilt/darwin-x86_64/bin/x86_64-linux-android35-clang \
-	go build -buildmode=c-shared -o $(ANDROID_OUT)/x86_64/libcore.so -v .. 
+	go build $(GO_TRIM) -buildmode=c-shared -o $(ANDROID_OUT)/x86_64/libcore.so -v .. 
 
 android: android-arm android-arm64 android-x64
 
@@ -103,28 +108,28 @@ linux-x64-shared:
 	GOOS=linux \
 	GOARCH=amd64 \
 	CC=x86_64-linux-gnu-gcc \
-	go build -buildmode=c-shared -o $(OUT)/linux-x64.so -v ..
+	go build $(GO_STRIP) -buildmode=c-shared -o $(OUT)/linux-x64.so -v ..
 
 linux-arm64-shared:
 	CGO_ENABLED=1 \
 	GOOS=linux \
 	GOARCH=arm64 \
 	CC=aarch64-linux-gnu-gcc \
-	go build -buildmode=c-shared -o $(OUT)/linux-arm64.so -v ..
+	go build $(GO_STRIP) -buildmode=c-shared -o $(OUT)/linux-arm64.so -v ..
 
 linux-x64-static:
 	CGO_ENABLED=1 \
 	GOOS=linux \
 	GOARCH=amd64 \
 	CC=x86_64-linux-gnu-gcc \
-	go build -buildmode=c-archive -o $(OUT)/linux-x64.a -v ..
+	go build $(GO_TRIM) -buildmode=c-archive -o $(OUT)/linux-x64.a -v ..
 
 linux-arm64-static:
 	CGO_ENABLED=1 \
 	GOOS=linux \
 	GOARCH=arm64 \
 	CC=aarch64-linux-gnu-gcc \
-	go build -buildmode=c-archive -o $(OUT)/linux-arm64.a -v ..
+	go build $(GO_TRIM) -buildmode=c-archive -o $(OUT)/linux-arm64.a -v ..
 
 ###### Clean #######
 

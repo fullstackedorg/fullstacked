@@ -9,3 +9,4 @@ gyp/binding.gyp
 fullstacked_modules
 *.so
 types
+LICENSE

@@ -27,6 +27,18 @@
         "type": "git",
         "url": "git+https://github.com/fullstackedorg/fullstacked.git"
     },
+    "bugs": {
+        "url": "https://github.com/fullstackedorg/fullstacked/issues"
+    },
+    "keywords": [
+        "runtime",
+        "javascript",
+        "typescript",
+        "nodejs",
+        "webview",
+        "cli",
+        "cross-platform"
+    ],
     "exports": {
         ".": {
             "types": "./types/fullstacked/index.d.ts"
