@@ -30,7 +30,7 @@ The CLI starts the core with the **current directory as its root**, which is the
 | `-v`, `--version`                  | Print the version: `FullStacked v1.0.0 (build N), branch B, hash H`                                                                                           |
 | `-h`, `--help`                     | Print the help                                                                                                                                                |
 | `-b`, `--build`                    | Bundle only, for production: `NODE_ENV` is `"production"` and the output is minified ([details](api/bundle.md#build-options)). Exits with 1 on a build error. |
-| `--transform`                      | Run without bundling first, in [transform mode](#transform-mode-beta) (beta). Ignored with `--build`.                                                         |
+| `--transform`                      | Run without bundling first, in [transform mode](#transform-mode-experimental) (experimental). Ignored with `--build`.                                         |
 | `-e`, `--env KEY=VALUE`            | Set an environment variable, over `.env`. Repeatable.                                                                                                         |
 | `-p`, `--plugin <package or file>` | Load a [build plugin](api/plugin.md#build-plugins) before bundling. Repeatable.                                                                               |
 | `--port <n>`                       | First port to serve on (default 9000). Each opened project takes the next free port.                                                                          |
@@ -57,7 +57,7 @@ The process keeps running, serving the page, until you stop it. When the page op
 
 The CLI's server answers on every network interface, not only `localhost`. Run it on networks you trust.
 
-## Transform mode (beta)
+## Transform mode (experimental)
 
 ```bash
 fullstacked --transform ./my-app
@@ -71,7 +71,7 @@ Starts the project without bundling it first. Nothing is written to `out/`:
 
 A warm start (dependencies cached) does no dependency build, so projects with many packages start faster; the very first run builds the dependencies, which takes about as long as a bundle. Reloading the page picks up edited files: changed modules are transformed again, a package imported for the first time rebuilds the dependencies, and a build plugin runs again. A module that fails to transform after the start shows its error over the page and in the console instead of a blank page.
 
-Transform mode is in beta: bundle mode stays the default, and `--build` always bundles. See [Architecture: transform mode](architecture.md#transform-mode) for how it works and how it differs.
+Transform mode is experimental: bundle mode stays the default, and `--build` always bundles. See [Architecture: transform mode](architecture.md#transform-mode) for how it works and how it differs.
 
 ## Running a script: --file
 

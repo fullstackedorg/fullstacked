@@ -652,7 +652,7 @@ Options:
   -n, --no-open Don't open a window (Node: serve without opening the browser)
   -b, --build   Only bundle the project, for production (React's production
                 build, minified), don't run it afterward
-  --transform   Run without bundling first (beta): each module is transformed
+  --transform   Run without bundling first (experimental): each module is transformed
                 when the page asks for it, npm dependencies are pre-bundled
                 once and cached in node_modules/.fullstacked
   -f, --file    Bundle and execute a single script file; every argument after

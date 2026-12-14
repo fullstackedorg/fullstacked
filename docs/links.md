@@ -2,6 +2,9 @@
 
 A pin is a link with an icon. This page is for power users: the link format, how a project reads its params, and where each OS lets you edit a pin's link.
 
+> [!WARNING]
+> **Pins and open links are experimental:** the link format may still change.
+
 ## The open link
 
 ```text

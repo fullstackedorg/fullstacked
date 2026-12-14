@@ -2,6 +2,24 @@
 
 A pin puts a project on your device like an app of its own: an icon with its name, which opens the project in FullStacked. The project still runs inside FullStacked, in its webview, with the same files, sandbox and permissions as when you run it from the shell.
 
+> [!WARNING]
+> **Pins are experimental.** They work on Android, iPhone and iPad, Mac, Windows and Linux, but the `pin` command, the [link format](links.md) and the [`fullstacked/pin`](api/pin.md) API may still change, and a pin made today may have to be made again after an update. You pin from the shell or from code: the FullStacked apps have no Pin button yet.
+
+## Pin a project in three steps
+
+1. Open the shell in FullStacked and find the project's directory in your projects folder, with `ls` (here, `dock-returns`).
+2. Run `pin` with its [open link](links.md), a name and, if you have one, a square PNG icon:
+
+    ```bash
+    pin -n "Dock returns" -i ./dock-returns/icon.png "fullstacked://open/dock-returns"
+    ```
+
+3. Follow what `pin` prints: Android asks you to confirm in its own dialog, iOS lists the steps to add the icon to the Home Screen, Mac asks once for the folder of its pin files. Then tap the icon: the project opens in FullStacked.
+
+`pin --list` shows your pins, `pin --remove "fullstacked://open/dock-returns"` removes one.
+
+## The pin command
+
 ```text
 pin [-i|--icon <png>] [-n|--name <name>] <link>
 pin --list

@@ -12,7 +12,7 @@ Besides Node's built-ins, the runtime provides its own modules for what a develo
 | [`tunnel`](tunnel.md)              | `fullstacked/tunnel`       | Route connections through a tunnel hub                                                                               |
 | [`plugin`](plugin.md)              | `fullstacked/plugin`       | Build plugins, git credentials, deep links                                                                           |
 | [`contexts`](contexts.md)          | `fullstacked/contexts`     | List, find, focus, reload and close running projects                                                                 |
-| [`pin`](pin.md)                    | `fullstacked/pin`          | Pin projects on the device, read open links                                                                          |
+| [`pin`](pin.md)                    | `fullstacked/pin`          | Pin projects on the device, read open links (experimental)                                                           |
 | [`auth`](auth.md)                  | `fullstacked/auth`         | Popup sign-in flow                                                                                                   |
 | [`parentWindow`](parent-window.md) | `fullstacked/parentWindow` | Remember and restore the window size                                                                                 |
 | [`fullstacked`](fullstacked.md)    | `fullstacked`              | The CLI as a function: `execute("fullstacked -b ./app")`                                                             |

@@ -35,7 +35,7 @@ Build plugins registered in the calling context run as part of the build (see [p
 prepare(entryPoint?: string): Promise<EsbuildResult>
 ```
 
-_Beta._ Prepares a project to run in [transform mode](../architecture.md#transform-mode) ([`run({ mode: "transform" })`](run.md#mode)), instead of bundling it: scans it from its entry point, pre-bundles its npm dependencies (cached in `node_modules/.fullstacked/deps`, built again when the lockfile, the imports or the core change), runs the build plugins registered in the calling context and transforms its modules. Nothing is written to `out/`.
+_Experimental._ Prepares a project to run in [transform mode](../architecture.md#transform-mode) ([`run({ mode: "transform" })`](run.md#mode)), instead of bundling it: scans it from its entry point, pre-bundles its npm dependencies (cached in `node_modules/.fullstacked/deps`, built again when the lockfile, the imports or the core change), runs the build plugins registered in the calling context and transforms its modules. Nothing is written to `out/`.
 
 `entryPoint` is a directory or a file, as for `bundle`. The result's `Errors` and `Warnings` are the ones a bundle of the project would report; `OutputFiles` is empty.
 

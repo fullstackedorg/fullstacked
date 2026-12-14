@@ -43,7 +43,7 @@ A context lives until its window closes or it calls `process.exit()`. When it en
 
 ## mode
 
-_Beta._ `"transform"` serves the project from its sources, in [transform mode](../architecture.md#transform-mode): no `out/`, each module transformed when the page asks for it, the npm dependencies pre-bundled once and cached. Call [`prepare`](bundle.md#prepare) first, the way bundle mode calls `bundle`: its errors are the ones to show before opening a window, and it does the work ahead of the page. A context run in transform mode without `prepare` prepares itself when its page is first asked for, without build plugins.
+_Experimental._ `"transform"` serves the project from its sources, in [transform mode](../architecture.md#transform-mode): no `out/`, each module transformed when the page asks for it, the npm dependencies pre-bundled once and cached. Call [`prepare`](bundle.md#prepare) first, the way bundle mode calls `bundle`: its errors are the ones to show before opening a window, and it does the work ahead of the page. A context run in transform mode without `prepare` prepares itself when its page is first asked for, without build plugins.
 
 ```ts
 import { prepare } from "fullstacked/bundle";

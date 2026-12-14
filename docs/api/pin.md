@@ -6,6 +6,9 @@ import pins from "fullstacked/pin";
 
 Pins projects on the device: their own icon, which opens them in FullStacked (see [Pin a project](../pin-a-project.md)), and reads [open links](../links.md). The shell's `pin` command uses it, and so can any project that stands in for the shell.
 
+> [!WARNING]
+> **Experimental.** `fullstacked/pin`, its types and the open link format may change in any release.
+
 ```ts
 pin(link: string, options?: { name?: string; icon?: string | Uint8Array }): Promise<{ pin: Pin; message: string }>
 unpin(linkOrProject: string): Promise<Pin>

@@ -58,7 +58,7 @@ The sandbox applies to files. Network access (`net`, `fetch`, `dgram`) is unrest
 
 ## A project's lifecycle
 
-1. **Bundle.** [`bundle`](api/bundle.md) runs esbuild in the core on the project's entrypoint. Built-in imports resolve to the embedded lib, and npm imports to `node_modules`. The output goes to `out/`, with a generated `index.html`. In [transform mode](#transform-mode) (beta), [`prepare`](api/bundle.md#prepare) takes this step's place and nothing is written to `out/`.
+1. **Bundle.** [`bundle`](api/bundle.md) runs esbuild in the core on the project's entrypoint. Built-in imports resolve to the embedded lib, and npm imports to `node_modules`. The output goes to `out/`, with a generated `index.html`. In [transform mode](#transform-mode) (experimental), [`prepare`](api/bundle.md#prepare) takes this step's place and nothing is written to `out/`.
 2. **Run.** [`run`](api/run.md) creates a context with the project as its root.
 3. **Open.** The host opens a window on a URL of its own (`fs://localhost`, `http://localhost`, or `http://localhost:<port>` for the CLI) and binds it to the context.
 4. **Load.** The page fetches `out/index.html` and the bundle. The bundle's first import (`fullstacked`) initializes the bridge: it reads its context id from `GET /ctx`, detects the host's transports, attaches the frame stream, replaces `fetch` and `WebSocket`, installs `process`, `Buffer` and `setImmediate`, and restores the window size. Then the project's code runs. A bundle the page loads later uses the same bridge (see [Several bundles in a page](bridge.md#several-bundles-in-a-page)).
@@ -67,7 +67,7 @@ The sandbox applies to files. Network access (`net`, `fetch`, `dgram`) is unrest
 
 ## Transform mode
 
-_Beta._ Bundle mode builds the whole project, its npm packages included, before the page opens: every start pays for bundling packages that never changed. **Transform mode** serves the project from its sources instead. The page asks for each module, the core builds that file on its own, and the npm dependencies are built once and cached. A context runs in one mode, chosen at [`run`](api/run.md#mode). Bundle mode stays the default, and [`bundle`](api/bundle.md#bundle) and `fullstacked --build` are unchanged.
+_Experimental._ Bundle mode builds the whole project, its npm packages included, before the page opens: every start pays for bundling packages that never changed. **Transform mode** serves the project from its sources instead. The page asks for each module, the core builds that file on its own, and the npm dependencies are built once and cached. A context runs in one mode, chosen at [`run`](api/run.md#mode). Bundle mode stays the default, and [`bundle`](api/bundle.md#bundle) and `fullstacked --build` are unchanged.
 
 ```mermaid
 flowchart LR
