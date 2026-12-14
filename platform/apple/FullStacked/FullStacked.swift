@@ -201,6 +201,14 @@ struct FullStackedApp: App {
                         }
                         .onDisappear{
                             DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                                #if os(iOS)
+                                // shown again meanwhile (a link focused the
+                                // context after its window closed): the new
+                                // window keeps it
+                                if self.supportsMultipleWindows && self.webViewStore.isShown(id) {
+                                    return
+                                }
+                                #endif
                                 self.webViewStore.removeWebView(id)
                                 self.webViewStore.cleanupClosed(id)
                             }
@@ -277,6 +285,30 @@ class WebViewStore: ObservableObject {
         return wv?.window?.windowScene ?? self.cachedScenes[id] ?? self.findScene(for: wv, id: id)
     }
     
+    // A scene that can still show its window: closing a window (its close
+    // button, a swipe in the app switcher) leaves its scene object behind,
+    // unattached, and destroys its session; activating it shows nothing
+    static func isLive(_ scene: UIWindowScene) -> Bool {
+        return scene.activationState != .unattached
+            && UIApplication.shared.openSessions.contains(scene.session)
+    }
+
+    // The webview of id is in a window that is still open
+    func isShown(_ id: UUID) -> Bool {
+        guard let scene = self.webViews.first(where: { $0.id == id })?.window?.windowScene else {
+            return false
+        }
+        return Self.isLive(scene)
+    }
+
+    // The context of webView gets a new window: its own closed (the context
+    // ends a moment later, onDisappear) before a link focused it
+    func reopen(_ webView: WebView) {
+        guard !self.closedIDs.contains(webView.id) else { return }
+        self.cachedScenes.removeValue(forKey: webView.id)
+        self.openWindow?(id: "FullStacked", value: webView.id)
+    }
+
     func findScene(for webView: WebView?, id: UUID) -> UIWindowScene? {
         if let scene = webView?.window?.windowScene {
             return scene
@@ -352,11 +384,17 @@ class WebViewStore: ObservableObject {
         }
         #else
         if self.openWindow != nil {
-            // iPad: activate the context's scene (its own window)
-            if let scene = self.getScene(for: webView.id) {
-                UIApplication.shared.requestSceneSessionActivation(scene.session, userActivity: nil, options: nil, errorHandler: nil)
+            // iPad: activate the context's scene (its own window), or open
+            // it a new one when its window was closed
+            if let scene = self.getScene(for: webView.id), Self.isLive(scene) {
+                UIApplication.shared.requestSceneSessionActivation(scene.session, userActivity: nil, options: nil) { [weak self, weak webView] _ in
+                    DispatchQueue.main.async {
+                        guard let self, let webView else { return }
+                        self.reopen(webView)
+                    }
+                }
             } else {
-                self.openWindow?(id: "FullStacked", value: webView.id)
+                self.reopen(webView)
             }
         } else if let index = self.webViewsPublished.firstIndex(where: { $0.id == webView.id }) {
             // iPhone: the webviews are a stack, the last one on top
