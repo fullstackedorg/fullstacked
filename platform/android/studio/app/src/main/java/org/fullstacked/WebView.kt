@@ -1,13 +1,17 @@
 package org.fullstacked
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.graphics.Color
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.print.PrintAttributes
+import android.print.PrintManager
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.GeolocationPermissions
+import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -16,6 +20,8 @@ import android.webkit.WebResourceResponse
 import java.io.ByteArrayInputStream
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 
 class FullStackedWebView(
     val ctx: MainActivity,
@@ -203,7 +209,38 @@ fun createWebView(delegate: FullStackedWebView): WebView {
     webView.settings.setSupportMultipleWindows(true)
     webView.settings.domStorageEnabled = true
     delegate.bridge.attach(webView)
+    WebPrint.attach(webView, delegate)
     webView.loadUrl("http://localhost")
 
     return webView
+}
+
+// window.print() opens Android's print dialog, as in a browser: WebView does
+// nothing on it, the page's print goes to the app
+class WebPrint(private val delegate: FullStackedWebView) {
+    companion object {
+        fun attach(webView: WebView, delegate: FullStackedWebView) {
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+            webView.addJavascriptInterface(WebPrint(delegate), "fullstackedPrint")
+            WebViewCompat.addDocumentStartJavaScript(
+                webView,
+                "if (window === window.top) window.print = function print() { fullstackedPrint.print() }",
+                setOf("http://localhost")
+            )
+        }
+    }
+
+    @JavascriptInterface
+    fun print() {
+        Handler(Looper.getMainLooper()).post {
+            val webView = delegate.webView
+            val printManager = delegate.ctx.getSystemService(Context.PRINT_SERVICE) as PrintManager
+            val jobName = webView.title?.ifEmpty { null } ?: "FullStacked"
+            printManager.print(
+                jobName,
+                webView.createPrintDocumentAdapter(jobName),
+                PrintAttributes.Builder().build()
+            )
+        }
+    }
 }

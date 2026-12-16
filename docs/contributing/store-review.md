@@ -96,6 +96,7 @@ Revisit them when the crypto changes. The French encryption declaration (App Inf
 | `com.apple.security.device.camera`                  | A project's `getUserMedia({ video })`. macOS asks the user with `NSCameraUsageDescription` the first time.                                                      |
 | `com.apple.security.device.audio-input`             | A project's `getUserMedia({ audio })`. macOS asks with `NSMicrophoneUsageDescription`.                                                                          |
 | `com.apple.security.personal-information.location`  | A project's `navigator.geolocation`. macOS asks with `NSLocationWhenInUseUsageDescription`.                                                                     |
+| `com.apple.security.print`                          | A project's `window.print()`: the print panel. The sandbox refuses printing without it ("This application does not support printing").                          |
 | `com.apple.security.files.bookmarks.app-scope`      | [Pins](#pins): the folder the user picks for the pinned projects' files, kept as a security-scoped bookmark so pinning again needs no new panel.                |
 
 Not needed: JIT (`com.apple.security.cs.allow-jit`), since JavaScript runs in WebKit's own processes and the Go core is compiled ahead of time; any exception for spawning processes, since the core never spawns one.

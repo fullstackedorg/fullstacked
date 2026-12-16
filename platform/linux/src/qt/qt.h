@@ -7,6 +7,7 @@
 #include <QLocalSocket>
 #include <QMainWindow>
 #include <QObject>
+#include <QPrinter>
 #include <QTimer>
 #include <QWebEnginePage>
 #include <QWebEngineProfile>
@@ -15,6 +16,7 @@
 #include <QWebEngineUrlSchemeHandler>
 #include <QWebEngineView>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -84,6 +86,9 @@ class QtWindow : public Window {
         // the window's state before a page's element went fullscreen, given
         // back when it leaves (none when the window was already in kiosk)
         std::optional<Qt::WindowStates> stateBeforeElementFullscreen;
+        // the printer of window.print(), until the page is printed
+        std::unique_ptr<QPrinter> printer;
+        void print();
 
         void init();
         // the app id (Wayland) of the pin this window opens, see setPin

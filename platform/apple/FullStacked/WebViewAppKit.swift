@@ -265,6 +265,21 @@ class WebViewExtended: WKWebView, WKUIDelegate {
     func openDownloadDirectory(){
         NSWorkspace.shared.open(URL(fileURLWithPath: downloadDirectory))
     }
+
+    // window.print(): the print panel, as a sheet of the window
+    func printPage() {
+        guard let window = self.window, window.attachedSheet == nil else { return }
+        let printInfo = NSPrintInfo.shared.copy() as! NSPrintInfo
+        printInfo.horizontalPagination = .fit
+        printInfo.verticalPagination = .automatic
+        let operation = self.printOperation(with: printInfo)
+        operation.jobTitle = self.title.flatMap { $0.isEmpty ? nil : $0 } ?? "FullStacked"
+        operation.showsPrintPanel = true
+        operation.showsProgressPanel = true
+        // without a frame WebKit prints blank pages
+        operation.view?.frame = self.bounds
+        operation.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+    }
     
     func close() {
         self.resizeHelper.stopObservingWindow()

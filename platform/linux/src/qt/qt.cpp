@@ -16,6 +16,7 @@
 #include <QPalette>
 #include <QProcess>
 #include <QPointer>
+#include <QPrintDialog>
 #include <QScreen>
 #include <QShortcut>
 #include <QStyleHints>
@@ -630,6 +631,12 @@ void QtWindow::init() {
             }
         });
     webEngineView->setPage(page);
+    // window.print() opens the system's print dialog, as in a browser:
+    // Qt WebEngine leaves it to the app
+    QObject::connect(webEngineView, &QWebEngineView::printRequested, windowQt,
+                     [this]() { print(); });
+    QObject::connect(webEngineView, &QWebEngineView::printFinished, windowQt,
+                     [this](bool) { printer.reset(); });
 
     bridge = new QtBridge(ctx, page);
 
@@ -881,6 +888,28 @@ void QtWindow::resize(const std::string &sizeVal) {
         int y = parts[3];
         windowQt->setGeometry(x, y, w, h);
     }
+}
+
+void QtWindow::print() {
+    // one print at a time
+    if (printer || !webEngineView) return;
+    printer = std::make_unique<QPrinter>(QPrinter::HighResolution);
+    printer->setDocName(webEngineView->title().isEmpty()
+                            ? QStringLiteral("FullStacked")
+                            : webEngineView->title());
+    QPointer<QMainWindow> window = windowQt;
+    // on the heap: a window that closes while it is up deletes it
+    auto *dialog = new QPrintDialog(printer.get(), windowQt);
+    int result = dialog->exec();
+    // the window closed while the dialog was up (this window is gone)
+    if (!window) return;
+    delete dialog;
+    if (result != QDialog::Accepted) {
+        printer.reset();
+        return;
+    }
+    // printFinished releases the printer
+    webEngineView->print(printer.get());
 }
 
 void QtWindow::close() {

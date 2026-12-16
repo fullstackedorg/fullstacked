@@ -147,6 +147,23 @@ class WebViewExtended: WKWebView, WKUIDelegate  {
     func openDownloadDirectory(){
         UIApplication.shared.open(URL(string: "shareddocuments://" + downloadDirectory)!)
     }
+
+    // window.print(): the system's print sheet
+    func printPage() {
+        let controller = UIPrintInteractionController.shared
+        let printInfo = UIPrintInfo.printInfo()
+        printInfo.outputType = .general
+        printInfo.jobName = self.title.flatMap { $0.isEmpty ? nil : $0 } ?? "FullStacked"
+        controller.printInfo = printInfo
+        controller.printFormatter = self.viewPrintFormatter()
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            // a popover on iPad, from the top of the page
+            let anchor = CGRect(x: self.bounds.midX, y: self.bounds.minY, width: 1, height: 1)
+            controller.present(from: anchor, in: self, animated: true)
+        } else {
+            controller.present(animated: true)
+        }
+    }
 }
 
 class WebViewContainerView: UIView {

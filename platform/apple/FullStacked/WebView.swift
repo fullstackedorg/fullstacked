@@ -119,6 +119,14 @@ class WebView: WebViewExtended, WKNavigationDelegate, WKDownloadDelegate, Codabl
             DispatchQueue.main.async { self?.publishMeta() }
         }
         userContentController.addScriptMessageHandler(CallHandler(self.requestHandler), contentWorld: .page, name: "call")
+        // window.print() opens the system's print dialog, as in a browser:
+        // WebKit leaves it to the app (printPage, WebViewAppKit/UIKit)
+        userContentController.addUserScript(WKUserScript(
+            source: "window.print = function print() { window.webkit.messageHandlers.print.postMessage(null) }",
+            injectionTime: .atDocumentStart,
+            forMainFrameOnly: true
+        ))
+        userContentController.add(WeakMessageHandler(self), name: "print")
         // the UI endpoints of the page, see bridge/platform.ts
         self.requestHandler.ui = { [weak self] path, query, respond in
             guard let self = self else { return false }
@@ -327,6 +335,15 @@ class WebView: WebViewExtended, WKNavigationDelegate, WKDownloadDelegate, Codabl
     }
 }
 
+
+// window.print() of the page
+extension WebView: WKScriptMessageHandler {
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        if message.name == "print" {
+            self.printPage()
+        }
+    }
+}
 
 extension String {
     func ptr() -> UnsafeMutablePointer<CChar>? {
