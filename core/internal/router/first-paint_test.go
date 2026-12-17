@@ -111,11 +111,13 @@ func TestFirstPaintTimeout(t *testing.T) {
 	defer func() { FirstPaintTimeout = timeout }()
 	ctxId := firstPaintContext(t, `<html><head></head><body><script type="module" src="index.js"></script></body></html>`)
 
-	HandleRequest(ctxId, "/", nil)
+	// the timeout starts while the page is served: measure from before that, else a slow page
+	// request (a loaded machine) leaves less than the timeout to measure
 	start := time.Now()
+	HandleRequest(ctxId, "/", nil)
 	select {
 	case <-requestAsync(ctxId, "/index.js"):
-		if waited := time.Since(start); waited < 100*time.Millisecond {
+		if waited := time.Since(start); waited < FirstPaintTimeout {
 			t.Fatalf("the script did not wait: %s", waited)
 		}
 	case <-time.After(2 * time.Second):
