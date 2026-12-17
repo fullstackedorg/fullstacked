@@ -119,21 +119,21 @@ Install the CLI on your computer and get the app on every device. The app opens 
 
 | Platform                                 | Stable                                                                       |
 | :--------------------------------------- | :--------------------------------------------------------------------------- |
-| CLI (macOS, Linux, Windows · x64, arm64) | [Install the CLI](#install-the-cli)                                          |
 | iPhone, iPad and Mac                     | [App Store](https://apps.apple.com/us/app/fullstacked/id6827837091)          |
 | Windows 10 and 11                        | [Microsoft Store](https://apps.microsoft.com/detail/9P1TF0N0VHNC)            |
 | Android and ChromeOS                     | [Google Play](https://play.google.com/store/apps/details?id=org.fullstacked) |
 | Linux (x64, arm64 · GTK or Qt)           | [All Linux builds](https://fullstacked.org/download)                         |
+| CLI (macOS, Linux, Windows · x64, arm64) | [Install the CLI](#install-the-cli)                                          |
 
 **Beta** builds ship from every change to `main`, to try what's next before it's released.
 
 | Platform             | Beta                                                                                                                                                               |
 | :------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CLI                  | [Install the CLI](#install-the-cli) with `--beta`                                                                                                                  |
 | iPhone, iPad and Mac | [TestFlight](https://testflight.apple.com/join/aZx98BHH)                                                                                                           |
 | Windows 10 and 11    | [Microsoft Store (beta)](https://apps.microsoft.com/detail/9N9BCQSWWZ79)                                                                                           |
 | Android and ChromeOS | [Join the tester program](https://play.google.com/apps/testing/org.fullstacked), then [Google Play](https://play.google.com/store/apps/details?id=org.fullstacked) |
 | Linux                | [All Linux builds](https://fullstacked.org/download)                                                                                                               |
+| CLI                  | [Install the CLI](#install-the-cli) with `--beta`                                                                                                                  |
 
 See [Releases](https://docs.fullstacked.org/contributing/releases) for how versions and channels work.
 
