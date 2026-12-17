@@ -8,7 +8,6 @@ import dotenv from "dotenv";
 import prettyBytes from "pretty-bytes";
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 import version, { getFullVersion } from "../../version.ts";
-import { cliArchives, installers, updatedIndex } from "../node/cli-release.ts";
 
 const currentDirectory = path.dirname(url.fileURLToPath(import.meta.url));
 const rootDirectory = path.resolve(currentDirectory, "..", "..");
@@ -20,10 +19,6 @@ if (isRelease) {
 }
 // checked before building: a beta from main, a release from its tag
 const versionStr = getFullVersion(version, { publish: true });
-
-// the six CLI archives of this version, built on the Mac (build-cli.ts) and
-// copied to dist/cli: checked before anything is built or uploaded
-const cli = cliArchives(versionStr);
 
 // 1. Credentials Handling
 async function getCredentials() {
@@ -241,10 +236,10 @@ for (const target of targets) {
 }
 
 // 4. Upload release files to R2
-async function uploadFileToR2(filePath, fileName, contentType, key) {
+async function uploadFileToR2(filePath, fileName, contentType) {
     try {
         const fileBuffer = fs.readFileSync(filePath);
-        const s3Key = key ?? `releases/${versionStr}/${fileName}`;
+        const s3Key = `releases/${versionStr}/${fileName}`;
 
         const uploadCommand = new PutObjectCommand({
             Bucket: credentials.R2_BUCKET_NAME,
@@ -267,31 +262,6 @@ console.log("\nUploading release packages to Cloudflare R2...");
 for (const { filePath, fileName, contentType } of releaseFiles) {
     await uploadFileToR2(filePath, fileName, contentType);
 }
-
-// 4.1 The CLI: its archives, the installers, then the release index (before
-// release/beta.txt, so neither names a version without its archives)
-console.log("\nUploading the CLI archives and installers...");
-for (const { filePath, fileName, contentType, key } of [
-    ...cli.files,
-    ...installers()
-]) {
-    await uploadFileToR2(filePath, fileName, contentType, key);
-}
-const index = await updatedIndex(
-    versionStr,
-    isRelease ? "stable" : "beta",
-    version.hash,
-    cli.cli
-);
-await s3Client.send(
-    new PutObjectCommand({
-        Bucket: credentials.R2_BUCKET_NAME,
-        Key: "releases/index.json",
-        Body: index,
-        ContentType: "application/json"
-    })
-);
-console.log(`Successfully updated /releases/index.json with ${versionStr}`);
 
 // 5. Update release/beta.txt in R2
 const versionFileKey = isRelease ? "releases/release.txt" : "releases/beta.txt";

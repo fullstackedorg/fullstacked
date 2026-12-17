@@ -1,12 +1,13 @@
 /**
- * What a release publishes for the CLI, next to the Linux packages (platform/linux/publish.js):
+ * What a release publishes for the CLI (publish-cli.ts, step 4 of a release, in place of npm):
  *
  *   releases/<version>/fullstacked-cli-<version>-<target>.<ext>   and their .sha256 (build-cli.ts)
  *   releases/index.json                                           every released version
  *   install.sh, install.ps1                                       the installers, at the root
  *
- * The index is written after every archive of the version, and before beta.txt or release.txt
- * moves, so neither ever names a version whose archives aren't there.
+ * The index is written after every archive of the version, so it never names a version whose
+ * archives aren't there. beta.txt and release.txt move later, with the Linux packages
+ * (platform/linux/publish.js).
  */
 
 import crypto from "node:crypto";
