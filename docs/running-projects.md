@@ -27,7 +27,7 @@ focus <id>
 
 Brings the project's window to the front, restored if it was minimized. A running project without a window gets one. On iPhone, its page comes to the top of the stack.
 
-The CLI (`npx fullstacked`) can't focus a browser tab: `focus` answers that it isn't supported there.
+The CLI (`fullstacked`) can't focus a browser tab: `focus` answers that it isn't supported there.
 
 ## reload
 

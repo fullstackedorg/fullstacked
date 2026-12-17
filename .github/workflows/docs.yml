@@ -1,5 +1,5 @@
-# docs.fullstacked.org: docs/ as a static site, built by the stable release of @fullstacked/docs
-# (https://github.com/fullstackedorg/docs). Settings > Pages > Source must be "GitHub Actions".
+# docs.fullstacked.org: docs/ as a static site, built by `fullstacked docs build` (the docs tool of
+# https://github.com/fullstackedorg/docs, shipped in the FullStacked CLI). Settings > Pages > Source must be "GitHub Actions".
 name: Docs
 
 on:
@@ -22,12 +22,12 @@ jobs:
         runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@v7
-            - uses: actions/setup-node@v7
-              with:
-                  node-version: lts/*
+            # The CLI brings its own Node.js. --beta until a stable release ships the CLI archive
+            # (the stable channel falls back to the latest beta meanwhile).
+            - run: curl -fsSL https://files.fullstacked.org/install.sh | bash -s -- --beta --no-modify-path
             # Title and description from docs/_config.yml, URL from docs/CNAME, "Edit" links from
             # the GitHub Actions environment.
-            - run: npx --yes @fullstacked/docs@latest build docs --out _site
+            - run: ~/.fullstacked/bin/fullstacked docs build docs --out _site
             - uses: actions/upload-pages-artifact@v5
               with:
                   path: _site

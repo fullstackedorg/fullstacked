@@ -3,17 +3,18 @@
 The `fullstacked` command bundles and runs a project from a terminal, with the same Go core the apps embed, loaded into Node as a native addon. Pages are served over HTTP on `localhost` and open in your browser.
 
 ```bash
-npm install -g fullstacked
+curl -fsSL https://files.fullstacked.org/install.sh | bash
 ```
 
-or, per project:
+On Windows, in PowerShell:
 
-```bash
-npm install --save-dev fullstacked
-npx fullstacked
+```powershell
+irm https://files.fullstacked.org/install.ps1 | iex
 ```
 
-Prebuilt cores ship for macOS, Linux and Windows on arm64 and x64, as the optional dependencies `@fullstacked/<platform>-<arch>`.
+The CLI brings its own Node.js: there is nothing else to install. It ships for macOS, Linux and Windows on arm64 and x64, one archive per platform with the CLI, its core and the official Node.js it runs on. The installer checks the download's SHA-256, unpacks it in `~/.fullstacked` (`%LOCALAPPDATA%\fullstacked` on Windows) and adds `fullstacked` to your `PATH`; run it again to update. `--beta` installs the latest beta and `--version <V-N>` a given build (`$env:FULLSTACKED_BETA=1` and `$env:FULLSTACKED_VERSION` on Windows). See [Install the CLI](https://github.com/fullstackedorg/fullstacked#install-the-cli) for every option.
+
+FullStacked was published to npm up to `1.0.2-1947`; releases since are only these archives.
 
 ## Usage
 
@@ -91,6 +92,10 @@ fullstacked --file scripts/seed.ts --count 10
 The file can also be a package's module, resolved from the current directory.
 
 `--file` is how build scripts, migrations and other one-off tasks run with the runtime's modules on a desktop. In the app's shell, `node <file>` is an alias for `fullstacked -f <file>`.
+
+## Docs: fullstacked docs
+
+`fullstacked docs [path]` opens a folder's Markdown documents (default `.`) in the browser, with GitHub alerts, highlighted code, Mermaid diagrams, KaTeX formulas and live UI snippets, re-rendered as you edit. `fullstacked docs build [path]` writes a static site of them for GitHub Pages or any static host (`--out <dir>`, default `_site`); [docs.fullstacked.org](https://docs.fullstacked.org) is built with it. `fullstacked docs --help` lists the options. It is the docs tool of [fullstackedorg/docs](https://github.com/fullstackedorg/docs), shipped inside the CLI: there is no separate `docs` command.
 
 ## From code
 

@@ -18,10 +18,16 @@
 
 The app opens on the **shell**, a terminal where your projects live. Its commands include `git`, `npm`, `bundle`, `run`, `fullstacked`, `ls`, `cd`, `vi`, `ssh`, `curl` and `config`. Run `help` for the full list.
 
-**The CLI**, on a desktop with Node.js:
+**The CLI**, on macOS and Linux (it brings its own Node.js):
 
 ```bash
-npm install -g fullstacked
+curl -fsSL https://files.fullstacked.org/install.sh | bash
+```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://files.fullstacked.org/install.ps1 | iex
 ```
 
 ### Safe mode
