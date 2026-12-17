@@ -18,10 +18,14 @@
  *     lib/node/                  node (node.exe), its LICENSE
  *     lib/fullstacked/           index.js, package.json, types/, node_modules/ (open, ws...,
  *                                @fullstacked/<platform>-<arch>: the core and its binding)
+ *     lib/docs/                  the docs tool (tools/docs): cli/, dist/, app/out, app/web
  *     README.md, LICENSE
  *
  * Not a single executable application: a SEA can't import() files from disk, and the CLI imports
  * the scripts it runs (-f) and the build plugins of a project (npm packages). Node runs as is.
+ *
+ * The docs tool is built here (npm ci and npm run build in tools/docs, with this CLI) when its
+ * commit changed since the last build.
  *
  * The archive is reproducible: same commit, same Node.js and same tools give the same bytes
  * (sorted entries, fixed owner, modes and dates, gzip without a timestamp).
@@ -206,6 +210,53 @@ copyDependencies(currentDirectory);
 fs.cpSync(coreDirectory, path.join(modules, "@fullstacked", target), {
     recursive: true
 });
+
+// 3.1 The docs tool, built for its commit (fullstacked docs, see docs.ts)
+const docsDirectory = path.resolve(rootDirectory, "tools", "docs");
+if (!fs.existsSync(path.join(docsDirectory, "cli", "docs.js"))) {
+    throw new Error(
+        "tools/docs is missing: git submodule update --init tools/docs"
+    );
+}
+const docsCommit = child_process
+    .execFileSync("git", ["rev-parse", "HEAD"], {
+        cwd: docsDirectory,
+        encoding: "utf8"
+    })
+    .trim();
+const docsBuilt = path.join(
+    docsDirectory,
+    "node_modules",
+    ".fullstacked-built"
+);
+if (
+    !fs.existsSync(docsBuilt) ||
+    fs.readFileSync(docsBuilt, "utf8") !== docsCommit
+) {
+    const npm = { cwd: docsDirectory, stdio: "inherit" as const };
+    child_process.execSync("npm ci", npm);
+    child_process.execSync("npm run build", {
+        ...npm,
+        env: {
+            ...process.env,
+            FULLSTACKED_CLI: path.resolve(currentDirectory, "index.js")
+        }
+    });
+    fs.writeFileSync(docsBuilt, docsCommit);
+}
+const docsTarget = path.join(stage, "lib", "docs");
+for (const entry of [
+    "package.json",
+    "LICENSE",
+    "cli",
+    "dist",
+    path.join("app", "out"),
+    path.join("app", "web")
+]) {
+    fs.cpSync(path.join(docsDirectory, entry), path.join(docsTarget, entry), {
+        recursive: true
+    });
+}
 
 // 4. The launcher
 const bin = path.join(stage, "bin");

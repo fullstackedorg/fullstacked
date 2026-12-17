@@ -1,15 +1,17 @@
 import test, { suite } from "node:test";
 import assert from "node:assert";
 import child_process from "node:child_process";
+import fs from "node:fs";
 import nodeNet from "node:net";
+import os from "node:os";
 import path from "node:path";
 import { WebSocketServer } from "ws";
 import net from "../../core/internal/bundle/lib/net/index.ts";
 
 // the CLI from source, validateCommand finds the "fullstacked" token, or the
-// one of a CLI archive (FULLSTACKED_CLI=<its folder, holding bin/ and lib/>):
+// one of a CLI archive (FULLSTACKED_TEST_ARCHIVE=<its folder, holding bin/ and lib/>):
 // its Node runs its lib/fullstacked/index.js, as its bin/fullstacked does
-const packaged = process.env.FULLSTACKED_CLI;
+const packaged = process.env.FULLSTACKED_TEST_ARCHIVE;
 const node = packaged
     ? path.join(
           packaged,
@@ -230,3 +232,48 @@ suite("node - dev server", () => {
         }
     });
 });
+
+// the docs tool: tools/docs from source (built by build-cli.ts or npm run
+// build there), lib/docs of a CLI archive
+const docsBuilt =
+    packaged ||
+    fs.existsSync(path.join("tools", "docs", "dist", "build-site.js"));
+suite(
+    "node - fullstacked docs",
+    { skip: !docsBuilt && "tools/docs not built" },
+    () => {
+        test("--help names the command", async () => {
+            const run = await spawn([...cli, "docs", "--help"]);
+            assert.strictEqual(run.code, 0, run.stderr);
+            assert.ok(
+                run.stdout.includes("fullstacked docs build"),
+                run.stdout
+            );
+        });
+
+        test("build writes a site of docs/", async () => {
+            const out = fs.mkdtempSync(
+                path.join(os.tmpdir(), "fullstacked-docs-site-")
+            );
+            try {
+                const run = await spawn([
+                    ...cli,
+                    "docs",
+                    "build",
+                    "docs",
+                    "--out",
+                    path.join(out, "site")
+                ]);
+                assert.strictEqual(run.code, 0, run.stderr);
+                assert.ok(run.stdout.includes("Built "), run.stdout);
+                const page = fs.readFileSync(
+                    path.join(out, "site", "architecture.html"),
+                    "utf8"
+                );
+                assert.ok(page.includes("mermaid"), "a Mermaid diagram");
+            } finally {
+                fs.rmSync(out, { recursive: true, force: true });
+            }
+        });
+    }
+);

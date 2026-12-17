@@ -14,3 +14,7 @@
 	path = plugins/onboarding
 	url = https://github.com/fullstackedorg/onboarding.git
 	branch = main
+[submodule "tools/docs"]
+	path = tools/docs
+	url = https://github.com/fullstackedorg/docs.git
+	branch = main

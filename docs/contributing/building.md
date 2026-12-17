@@ -24,7 +24,14 @@ git submodule update --init
 git -C shell submodule update --init
 ```
 
-The submodules are `shell` (the app's terminal UI), the `plugins/tailwindcss` and `plugins/sass` build plugins, and `plugins/onboarding` (the app's first-launch screens, a build plugin of the shell). The second command checks out the shell's own submodule, `shell/expected-keyboard`, which the shell needs to build. Don't use `--recursive`: it would also check out `plugins/onboarding/vendor/demo`, which only pinning the onboarding's demo needs (see `plugins/onboarding/README.md`).
+The submodules are `shell` (the app's terminal UI), the `plugins/tailwindcss` and `plugins/sass` build plugins, `plugins/onboarding` (the app's first-launch screens, a build plugin of the shell) and `tools/docs`, the docs tool behind `fullstacked docs` ([fullstackedorg/docs](https://github.com/fullstackedorg/docs), its own repository). The second command checks out the shell's own submodule, `shell/expected-keyboard`, which the shell needs to build. Don't use `--recursive`: it would also check out `plugins/onboarding/vendor/demo`, which only pinning the onboarding's demo needs (see `plugins/onboarding/README.md`).
+
+`platform/node/build-cli.ts` builds `tools/docs` when it packages the CLI. To run `fullstacked docs` from a checkout before that, build it with the checkout's own CLI:
+
+```bash
+npm ci --prefix tools/docs
+FULLSTACKED_CLI=$PWD/platform/node/index.js npm run build --prefix tools/docs
+```
 
 ## Build and run
 

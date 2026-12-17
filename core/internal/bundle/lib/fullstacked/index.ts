@@ -633,6 +633,9 @@ export async function execute(
         writeOut(`
 Usage: 
   fullstacked [options] [directory]
+  fullstacked docs [path]   Read a folder's Markdown docs in the browser, or
+                            build a site of them (the CLI, not the apps:
+                            fullstacked docs --help)
 
 Description:
   This CLI compiles and runs projects designed for the FullStacked runtime.
