@@ -47,6 +47,15 @@ $target = "win32-$arch"
 if (-not $Version) {
     $channel = if ($Beta) { "beta" } else { "release" }
     $Version = (Invoke-RestMethod -UseBasicParsing "$download/releases/$channel.txt").Trim()
+    # the CLI ships from 1.0.2 on: a stable release before it has no archive
+    if ($channel -eq "release") {
+        try {
+            Invoke-WebRequest -UseBasicParsing -Method Head "$download/releases/$Version/fullstacked-cli-$Version-$target.zip.sha256" | Out-Null
+        } catch {
+            Write-Host "FullStacked $Version has no CLI archive: installing the latest beta"
+            $Version = (Invoke-RestMethod -UseBasicParsing "$download/releases/beta.txt").Trim()
+        }
+    }
 }
 if ($Version -notmatch '^[0-9A-Za-z.-]+$') { throw "invalid version '$Version'" }
 

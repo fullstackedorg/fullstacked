@@ -5,9 +5,11 @@
  * beta.txt and release.txt move later, with the Linux packages (platform/linux/publish.js).
  *
  *   node platform/node/publish-cli.ts [--release] [--dry-run]
+ *   node platform/node/publish-cli.ts --installers [--dry-run]
  *
  * --release publishes a stable release (FULLSTACKED_RELEASE=1, from its tag), else a beta (from
  * main). --dry-run checks the archives and prints the index without uploading anything.
+ * --installers uploads install.sh and install.ps1 alone (a fix to them): no archive, no index.
  * Credentials: CLOUDFLARE_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY and R2_BUCKET_NAME in
  * the environment or in platform/linux/cloudflare.env (the Linux host has it).
  */
@@ -25,6 +27,7 @@ const rootDirectory = path.resolve(currentDirectory, "..", "..");
 
 const isRelease = process.argv.includes("--release");
 const dryRun = process.argv.includes("--dry-run");
+const installersOnly = process.argv.includes("--installers");
 if (isRelease) {
     process.env.FULLSTACKED_RELEASE = "1";
 }
@@ -36,16 +39,18 @@ const fullVersion = getFullVersion(version, {
 });
 
 // every archive there and matching its checksum, before anything is uploaded
-const cli = cliArchives(fullVersion);
-const files = [...cli.files, ...installers()];
+const cli = installersOnly ? undefined : cliArchives(fullVersion);
+const files = [...(cli?.files ?? []), ...installers()];
 const channel = isRelease ? "stable" : "beta";
-const index = await updatedIndex(fullVersion, channel, version.hash, cli.cli);
+const index = cli
+    ? await updatedIndex(fullVersion, channel, version.hash, cli.cli)
+    : undefined;
 
 if (dryRun) {
     for (const file of files) {
         console.log(file.key ?? `releases/${fullVersion}/${file.fileName}`);
     }
-    console.log(index);
+    if (index) console.log(index);
     process.exit(0);
 }
 
@@ -89,6 +94,7 @@ for (const file of files) {
 }
 
 // last: the index names the version once every file of it is there
+if (!index) process.exit(0);
 await s3.send(
     new PutObjectCommand({
         Bucket: bucket,
