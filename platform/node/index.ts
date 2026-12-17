@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import fullstacked, {
-    splitFileArgs
+    splitFileArgs,
+    validateCommand
 } from "../../core/internal/bundle/lib/fullstacked/index.ts";
 import { keepRunning, stop } from "./src/index.ts";
 
@@ -15,9 +16,15 @@ const runsFile = matches(["-f", "--file"]);
 // -n, --no-open on Node serves without opening the browser (see
 // src/webview.ts): the page is still served
 const noOpenArgs = ["-n", "--no-open"];
-const argv = runsFile
+// the CLI finds its command at the "fullstacked" token: the npm bin link
+// ends in it, the launcher of the CLI archive runs lib/fullstacked/index.js
+// (no such token, so it is added)
+const command = validateCommand(process.argv)
     ? process.argv
-    : process.argv.filter((arg) => !noOpenArgs.includes(arg));
+    : ["fullstacked", ...process.argv.slice(2)];
+const argv = runsFile
+    ? command
+    : command.filter((arg) => !noOpenArgs.includes(arg));
 
 const code = await fullstacked.execute(argv, { keepGlobals: runsFile });
 

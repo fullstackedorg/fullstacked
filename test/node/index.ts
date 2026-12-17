@@ -2,11 +2,25 @@ import test, { suite } from "node:test";
 import assert from "node:assert";
 import child_process from "node:child_process";
 import nodeNet from "node:net";
+import path from "node:path";
 import { WebSocketServer } from "ws";
 import net from "../../core/internal/bundle/lib/net/index.ts";
 
-// the CLI from source, validateCommand finds the "fullstacked" token
-const cli = ["platform/node/index.ts", "fullstacked"];
+// the CLI from source, validateCommand finds the "fullstacked" token, or the
+// one of a CLI archive (FULLSTACKED_CLI=<its folder, holding bin/ and lib/>):
+// its Node runs its lib/fullstacked/index.js, as its bin/fullstacked does
+const packaged = process.env.FULLSTACKED_CLI;
+const node = packaged
+    ? path.join(
+          packaged,
+          "lib",
+          "node",
+          process.platform === "win32" ? "node.exe" : "node"
+      )
+    : process.execPath;
+const cli = packaged
+    ? [path.join(packaged, "lib", "fullstacked", "index.js")]
+    : ["platform/node/index.ts", "fullstacked"];
 
 type Run = {
     code: number | null;
@@ -24,7 +38,7 @@ function spawn(
     }
 ) {
     return new Promise<Run>((resolve) => {
-        const child = child_process.spawn(process.execPath, args, {
+        const child = child_process.spawn(node, args, {
             env: opts?.env ?? process.env
         });
         let stdout = "";
