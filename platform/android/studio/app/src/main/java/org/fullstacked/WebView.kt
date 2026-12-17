@@ -78,9 +78,12 @@ class FullStackedWebView(
 
     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
         val url = request?.url ?: return super.shouldOverrideUrlLoading(view, request)
-        if (url.host == "localhost") {
+        // a frame loads in place, as in a browser (a blob: URL of a PDF to print)
+        if (url.host == "localhost" || !request.isForMainFrame) {
             return super.shouldOverrideUrlLoading(view, request)
         }
+        // blob:, data:, about: and javascript: URLs have nowhere else to open
+        if (!url.isHierarchical) return true
         ctx.openUrl(this, url.toString())
         return true
     }
@@ -225,9 +228,9 @@ fun createWebView(delegate: FullStackedWebView): WebView {
     return webView
 }
 
-// window.print() opens Android's print dialog, as in a browser: WebView does
-// nothing on it, the page's print goes to the app. printPdf(data, { title })
-// prints a PDF the page made, every page at its own size (docs/printing.md)
+// The browser's ways to print, made to work (docs/printing.md): the shared
+// print.js runs in every frame and hands the page, a PDF or a frame's
+// document to this class. WebView prints none of them itself
 class WebPrint(private val delegate: FullStackedWebView) {
     companion object {
         // the print dialog is up (one print at a time, for every window)
@@ -235,23 +238,17 @@ class WebPrint(private val delegate: FullStackedWebView) {
 
         fun attach(webView: WebView, delegate: FullStackedWebView) {
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+            val script = webView.context.assets.open("print.js").bufferedReader().use { it.readText() }
             webView.addJavascriptInterface(WebPrint(delegate), "fullstackedPrint")
-            WebViewCompat.addDocumentStartJavaScript(webView, PAGE_SCRIPT, setOf("http://localhost"))
+            // every frame: print.js leaves a frame of another origin alone
+            WebViewCompat.addDocumentStartJavaScript(webView, """
+                ($script)({
+                    page: () => fullstackedPrint.print(),
+                    pdf: (pdf, title) => fullstackedPrint.printPdf(pdf, title),
+                    document: (html, title) => fullstackedPrint.printDocument(html, title),
+                });
+            """.trimIndent(), setOf("*"))
         }
-
-        private val PAGE_SCRIPT = """
-            if (window === window.top) {
-                window.print = function print() { fullstackedPrint.print() };
-                window.printPdf = async function printPdf(data, options) {
-                    const bytes = new Uint8Array(data instanceof Blob ? await data.arrayBuffer()
-                        : ArrayBuffer.isView(data) ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) : data);
-                    if (String.fromCharCode(...bytes.subarray(0, 5)) !== "%PDF-") throw new TypeError("printPdf: the data is not a PDF");
-                    let binary = "";
-                    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-                    fullstackedPrint.printPdf(btoa(binary), String(options?.title ?? ""));
-                };
-            }
-        """.trimIndent()
 
         // the media sizes a PDF page can match, else a size of its own
         private val MEDIA_SIZES = listOf(
@@ -315,6 +312,42 @@ class WebPrint(private val delegate: FullStackedWebView) {
                 PdfAdapter(jobName, data, pages) { printing = false },
                 PrintAttributes.Builder().setMediaSize(mediaSize).build()
             )
+        }
+    }
+
+    // a frame's document, loaded in a WebView of its own (requests go to the
+    // page's, so its files and the bridge's resolve), printed once it loads
+    @JavascriptInterface
+    fun printDocument(html: String, title: String) {
+        Handler(Looper.getMainLooper()).post {
+            if (printing) return@post
+            printing = true
+            val jobName = title.ifEmpty { null } ?: pageTitle
+            val view = WebView(delegate.ctx)
+            view.settings.javaScriptEnabled = false
+            view.webViewClient = object : WebViewClient() {
+                private var started = false
+
+                override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?) =
+                    delegate.shouldInterceptRequest(view, request)
+
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?) = true
+
+                override fun onPageFinished(page: WebView, url: String?) {
+                    if (started) return
+                    started = true
+                    printManager.print(
+                        jobName,
+                        // the view stays referenced by the adapter until the print is over
+                        Finishing(page.createPrintDocumentAdapter(jobName)) {
+                            printing = false
+                            page.destroy()
+                        },
+                        PrintAttributes.Builder().build()
+                    )
+                }
+            }
+            view.loadDataWithBaseURL("http://localhost/", html, "text/html", "utf-8", null)
         }
     }
 

@@ -238,49 +238,58 @@ namespace FullStacked
             };
         }
 
-        // printPdf(data, { title }) prints a PDF the page made (docs/printing.md): the PDF
-        // viewer of WebView2 prints it with Edge's print dialog, from a frame the page
-        // doesn't see. window.print() is WebView2's own
-        private const string PrintPdfScript = """
-            if (window === window.top) {
-                let printFrame = null;
+        // The browser's ways to print (docs/printing.md), in every frame: the shared
+        // print.js (an embedded resource) with this host. window.print() and a frame's
+        // own print() are WebView2's: a PDF goes to PDFium, the PDF viewer of WebView2,
+        // from a frame of the host's that the page doesn't see
+        private static string PrintScript()
+        {
+            using var stream = typeof(WebView).Assembly.GetManifestResourceStream("print.js");
+            using var reader = new StreamReader(stream!);
+            return "(" + reader.ReadToEnd() + ")(" + PrintHost + ");";
+        }
+
+        private const string PrintHost = """
+            (() => {
+                // one print at a time; the frame of the last one
                 let printing = false;
-                window.printPdf = async function printPdf(data, options) {
-                    let bytes = new Uint8Array(data instanceof Blob ? await data.arrayBuffer()
-                        : ArrayBuffer.isView(data) ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) : data);
-                    if (String.fromCharCode(...bytes.subarray(0, 5)) !== "%PDF-") throw new TypeError("printPdf: the data is not a PDF");
-                    // one print at a time
-                    if (printing) return;
-                    printing = true;
-                    try {
-                        bytes = await forPrinting(bytes, String(options?.title || document.title || "FullStacked"));
-                    } catch {}
-                    printFrame?.remove();
-                    const frame = printFrame = document.createElement("iframe");
-                    frame.style.cssText = "position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none";
-                    frame.onload = () => setTimeout(() => {
-                        // Edge's print dialog is a window of its own: the page loses
-                        // the focus while it is up and gets it back once it closes
-                        // (print() returns at once, no afterprint comes)
-                        let open = !document.hasFocus();
-                        const done = () => {
-                            printing = false;
-                            clearTimeout(noDialog);
-                            window.removeEventListener("blur", opened);
-                            window.removeEventListener("focus", closed);
-                        };
-                        const opened = () => {
-                            open = true;
-                            clearTimeout(noDialog);
-                        };
-                        const closed = () => open && done();
-                        const noDialog = setTimeout(done, 10000);
-                        window.addEventListener("blur", opened);
-                        window.addEventListener("focus", closed);
-                        frame.contentWindow?.print();
-                    }, 250);
-                    frame.src = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
-                    document.documentElement.append(frame);
+                let printFrame = null;
+                const host = {
+                    pdf: async (base64, title) => {
+                        if (printing) return;
+                        printing = true;
+                        let bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+                        try {
+                            bytes = await forPrinting(bytes, title || document.title || "FullStacked");
+                        } catch {}
+                        printFrame?.remove();
+                        const frame = printFrame = document.createElement("iframe");
+                        host.own(frame);
+                        frame.style.cssText = "position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none";
+                        frame.onload = () => setTimeout(() => {
+                            // Edge's print dialog is a window of its own: the page loses
+                            // the focus while it is up and gets it back once it closes
+                            // (print() returns at once, no afterprint comes)
+                            let open = !document.hasFocus();
+                            const done = () => {
+                                printing = false;
+                                clearTimeout(noDialog);
+                                window.removeEventListener("blur", opened);
+                                window.removeEventListener("focus", closed);
+                            };
+                            const opened = () => {
+                                open = true;
+                                clearTimeout(noDialog);
+                            };
+                            const closed = () => open && done();
+                            const noDialog = setTimeout(done, 10000);
+                            window.addEventListener("blur", opened);
+                            window.addEventListener("focus", closed);
+                            frame.contentWindow?.print();
+                        }, 250);
+                        frame.src = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+                        document.documentElement.append(frame);
+                    },
                 };
 
                 // PDFium, the PDF viewer of WebView2, prints a PDF at actual size when its
@@ -365,7 +374,9 @@ namespace FullStacked
                     result.set(Uint8Array.from(update, (c) => c.charCodeAt(0)), bytes.length);
                     return result;
                 }
-            }
+
+                return host;
+            })()
             """;
 
         async public void InitWebView()
@@ -615,7 +626,7 @@ namespace FullStacked
                 _ = Windows.System.Launcher.LaunchUriAsync(url);
             };
 
-            await coreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(PrintPdfScript);
+            await coreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(PrintScript());
 
             coreWebView2.Navigate("http://localhost");
         }

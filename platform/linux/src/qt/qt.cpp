@@ -3,6 +3,7 @@
 #include "../app.h"
 #include "../core.h"
 #include "../utils.h"
+#include "../../bin/print_js.h"
 #include <QBuffer>
 #include <QByteArray>
 #include <QCloseEvent>
@@ -77,6 +78,10 @@ void SchemeHandler::requestStarted(QWebEngineUrlRequestJob *job) {
         job->fail(QWebEngineUrlRequestJob::UrlNotFound);
     }
 }
+
+// where a frame's document printDocument prints is served, on the page's
+// origin: its relative URLs and the page's files resolve as in the frame
+static const QString PRINT_DOCUMENT_PATH = QStringLiteral("/.fullstacked/print");
 
 // The system's light or dark setting: Qt's, else GNOME's (Qt without a
 // desktop platform theme reports none); light when there is none
@@ -643,29 +648,33 @@ void QtWindow::init() {
                      [this](bool) { printer.reset(); });
 
     bridge = new QtBridge(ctx, page);
-    // printPdf(data, { title }) prints a PDF the page made, every page at its
-    // own size (docs/printing.md): the main frame only, as window.print()
+    // the browser's ways to print (docs/printing.md), in every frame:
+    // window.print() is Qt WebEngine's (printRequested), a PDF and a frame's
+    // document come here
     QWebEngineScript printScript;
-    printScript.setSourceCode(QStringLiteral(R"JS(
-window.printPdf = async function printPdf(data, options) {
-    const bytes = new Uint8Array(data instanceof Blob ? await data.arrayBuffer()
-        : ArrayBuffer.isView(data) ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) : data);
-    if (String.fromCharCode(...bytes.subarray(0, 5)) !== "%PDF-") throw new TypeError("printPdf: the data is not a PDF");
-    let binary = "";
-    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    printScript.setSourceCode(QStringLiteral("(") + QString::fromUtf8(s_print_js) + QStringLiteral(R"JS()((() => {
     // the channel's bridge replaces the shim of qwebchannel.js once it is up
-    while (!window.bridge.printPdf) await new Promise((resolve) => setTimeout(resolve, 5));
-    window.bridge.printPdf(btoa(binary), String(options?.title ?? ""));
-};
+    const bridge = async () => {
+        while (!window.bridge?.printDocument) await new Promise((resolve) => setTimeout(resolve, 5));
+        return window.bridge;
+    };
+    return {
+        pdf: async (pdf, title) => (await bridge()).printPdf(pdf, title),
+        document: async (html, title) => (await bridge()).printDocument(html, title),
+    };
+})());
 )JS"));
-    printScript.setName("print_pdf.js");
+    printScript.setName("print.js");
     printScript.setWorldId(QWebEngineScript::MainWorld);
     printScript.setInjectionPoint(QWebEngineScript::DocumentCreation);
-    printScript.setRunsOnSubFrames(false);
+    printScript.setRunsOnSubFrames(true);
     page->scripts().insert(printScript);
+    // out of the channel's call: the dialog runs its own event loop
     bridge->onPrintPdf = [this](const QByteArray &data, const QString &title) {
-        // out of the channel's call: the dialog runs its own event loop
         QTimer::singleShot(0, windowQt, [this, data, title]() { printPdf(data, title); });
+    };
+    bridge->onPrintDocument = [this](const QString &html, const QString &title) {
+        QTimer::singleShot(0, windowQt, [this, html, title]() { printDocument(html, title); });
     };
 
     QObject::connect(windowQt, &QMainWindow::destroyed, [this]() { close(); });
@@ -701,6 +710,16 @@ void QtWindow::handleSchemeRequest(QWebEngineUrlRequestJob *job) {
     QString path = url.path();
     if (path.isEmpty()) {
         path = "/";
+    }
+
+    // the document printDocument prints
+    if (path == PRINT_DOCUMENT_PATH) {
+        // the job's: deleted with it
+        auto *buffer = new QBuffer(job);
+        buffer->setData(printHtml);
+        buffer->open(QIODevice::ReadOnly);
+        job->reply("text/html", buffer);
+        return;
     }
 
     if (path == "/exit") {
@@ -951,6 +970,33 @@ void QtWindow::print() {
     if (!printDialog(0)) return;
     // printFinished releases the printer
     webEngineView->print(printer.get());
+}
+
+void QtWindow::printDocument(const QString &html, const QString &title) {
+    if (printer || printView || !webEngineView) return;
+    printHtml = html.toUtf8();
+    // never shown: printed as Qt WebEngine prints a page, at the paper's width
+    printView = new QWebEngineView();
+    printView->setAttribute(Qt::WA_DontShowOnScreen);
+    auto *page = new QWebEnginePage(QWebEngineProfile::defaultProfile(), printView);
+    page->settings()->setAttribute(QWebEngineSettings::JavascriptEnabled, false);
+    printView->setPage(page);
+    auto done = [this]() {
+        printer.reset();
+        printHtml.clear();
+        if (printView) printView->deleteLater();
+        printView = nullptr;
+    };
+    QObject::connect(printView, &QWebEngineView::printFinished, windowQt, [done](bool) { done(); });
+    QObject::connect(printView, &QWebEngineView::loadFinished, windowQt, [this, title, done](bool ok) {
+        if (!printView || printer) return;
+        if (!ok) return done();
+        printer = std::make_unique<QPrinter>(QPrinter::HighResolution);
+        printer->setDocName(printJobName(title));
+        if (!printDialog(0)) return done();
+        printView->print(printer.get());
+    });
+    printView->load(QUrl(QString("fs://ctx-%1%2").arg(ctx).arg(PRINT_DOCUMENT_PATH)));
 }
 
 void QtWindow::printPdf(const QByteArray &data, const QString &title) {

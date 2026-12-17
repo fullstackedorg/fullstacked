@@ -34,15 +34,18 @@ class QtBridge : public QObject {
         // any thread
         void onStreamData(uint32_t streamId, const std::vector<uint8_t> &data);
 
-        // printPdf() of the page: the PDF and the job name (see QtWindow)
+        // a print of the page (print.js): a PDF, or a frame's document as
+        // HTML, and the job name (see QtWindow)
         std::function<void(const QByteArray &, const QString &)> onPrintPdf;
+        std::function<void(const QString &, const QString &)> onPrintDocument;
 
     public slots:
         // the reply: the response in base64, empty when the core put a large
         // one on the frame stream or for a sync call (see request /sync/{id})
         QString postMessage(const QString &message);
-        // printPdf(data, { title }) of the page, the PDF in base64
+        // print.js's host: a PDF in base64, a frame's document
         void printPdf(const QString &pdfBase64, const QString &title);
+        void printDocument(const QString &html, const QString &title);
 
     private:
         uint8_t ctx;

@@ -13,6 +13,10 @@ if [ -z "$ARCH" ]; then
     fi
 fi
 
+# the browser's ways to print, in every app (platform/shared/print.js,
+# docs/printing.md), as a C++ string
+{ printf 'static const char *s_print_js = R"FSPRINT('; cat ../shared/print.js; printf ')FSPRINT";\n'; } > bin/print_js.h
+
 if [ -f "bin/linux-$ARCH.h" ]; then
     cp -f bin/linux-$ARCH.h bin/linux.h
 fi

@@ -274,17 +274,42 @@ class WebViewExtended: WKWebView, WKUIDelegate {
 
     // window.print(): the print panel, as a sheet of the window
     func printPage() {
-        guard let window = self.window, window.attachedSheet == nil else { return }
+        printWebView(self, title: self.printJobName) {}
+    }
+
+    // a frame's document is laid out at the width of the paper, as a browser
+    // prints it (the page is printed at its window's width, fit to the paper)
+    var printDocumentSize: CGSize {
+        let info = NSPrintInfo.shared
+        return CGSize(width: info.paperSize.width - info.leftMargin - info.rightMargin,
+                      height: info.paperSize.height - info.topMargin - info.bottomMargin)
+    }
+
+    // a frame's document, loaded on its own (printDocument): printed as the page is
+    func printLoaded(_ view: WKWebView, title: String, done: @escaping () -> Void) {
+        printWebView(view, title: title, done: done)
+    }
+
+    private var printDone: (() -> Void)?
+    private func printWebView(_ view: WKWebView, title: String, done: @escaping () -> Void) {
+        guard let window = self.window, window.attachedSheet == nil else { return done() }
         let printInfo = NSPrintInfo.shared.copy() as! NSPrintInfo
         printInfo.horizontalPagination = .fit
         printInfo.verticalPagination = .automatic
-        let operation = self.printOperation(with: printInfo)
-        operation.jobTitle = self.printJobName
+        let operation = view.printOperation(with: printInfo)
+        operation.jobTitle = title
         operation.showsPrintPanel = true
         operation.showsProgressPanel = true
         // without a frame WebKit prints blank pages
-        operation.view?.frame = self.bounds
-        operation.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+        operation.view?.frame = view.bounds
+        self.printDone = done
+        operation.runModal(for: window, delegate: self, didRun: #selector(printDidRun(_:success:contextInfo:)), contextInfo: nil)
+    }
+
+    @objc private func printDidRun(_ operation: NSPrintOperation, success: Bool, contextInfo: UnsafeMutableRawPointer?) {
+        let done = self.printDone
+        self.printDone = nil
+        done?()
     }
 
     // printPdf(): every page of the PDF at its own size, no scaling. The

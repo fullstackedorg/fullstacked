@@ -3,6 +3,7 @@
 #include "../app.h"
 #include "../core.h"
 #include "../utils.h"
+#include "../../bin/print_js.h"
 #include <gio/gio.h>
 #include <glib/gstdio.h>
 #include <gtk/gtkunixprint.h>
@@ -116,10 +117,16 @@ void WebkitGTKWindow::onAuthMessage(WebKitUserContentManager *manager,
     }
 }
 
+// a print is up (one print at a time, for every window)
+static bool printing = false;
+
 void WebkitGTKWindow::onPrintMessage(WebKitUserContentManager *manager,
                                      JSCValue *value, gpointer userData) {
     auto *win = static_cast<WebkitGTKWindow *>(userData);
-    if (!jsc_value_is_object(value)) return;
+    if (!jsc_value_is_object(value)) {
+        if (win->webview) win->printView(win->webview, "", false);
+        return;
+    }
     auto property = [value](const char *name) {
         JSCValue *property = jsc_value_object_get_property(value, name);
         char *text = jsc_value_to_string(property);
@@ -128,6 +135,10 @@ void WebkitGTKWindow::onPrintMessage(WebKitUserContentManager *manager,
         g_object_unref(property);
         return result;
     };
+    if (jsc_value_object_has_property(value, "html")) {
+        win->printDocument(property("html"), property("title"));
+        return;
+    }
     gsize size = 0;
     guchar *pdf = g_base64_decode(property("pdf").c_str(), &size);
     std::string data(reinterpret_cast<char *>(pdf), size);
@@ -135,17 +146,92 @@ void WebkitGTKWindow::onPrintMessage(WebKitUserContentManager *manager,
     win->printPdf(data, property("title"));
 }
 
-// a printPdf() in progress: its PDF, in a file for the print job
+// WebKit prints on its own only for what print.js cannot reach: a frame of
+// another origin, which WebKit's PDF viewer is. Its dialog would print the
+// whole page: print.js prints the PDF of the frame in use instead
+gboolean WebkitGTKWindow::onWebKitPrint(WebKitWebView *view,
+                                       WebKitPrintOperation *operation,
+                                       gpointer userData) {
+    webkit_web_view_evaluate_javascript(
+        view, "window[Symbol.for('fullstacked.print')]?.viewerPrinted()", -1,
+        nullptr, nullptr, nullptr, nullptr, nullptr);
+    return TRUE;
+}
+
+// a PDF print in progress: its PDF, in a file for the print job
 struct PdfPrint {
     std::string path;
     std::string jobName;
 };
-// the print dialog is up (one print at a time, for every window)
-static bool printingPdf = false;
+
+std::string WebkitGTKWindow::printJobName(const std::string &title) {
+    if (!title.empty()) return title;
+    const char *pageTitle = webview ? webkit_web_view_get_title(webview) : nullptr;
+    return pageTitle && *pageTitle ? pageTitle : "FullStacked";
+}
+
+// a print of WebKit's: the page, or a frame's document in a view of its own
+// (ownView: released once printed)
+void WebkitGTKWindow::printView(WebKitWebView *view, const std::string &title,
+                                bool ownView) {
+    if (printing && !ownView) return;
+    if (!windowGTK) {
+        printing = false;
+        if (ownView) g_object_unref(view);
+        return;
+    }
+    printing = true;
+    WebKitPrintOperation *operation = webkit_print_operation_new(view);
+    GtkPrintSettings *settings = gtk_print_settings_new();
+    gtk_print_settings_set(settings, GTK_PRINT_SETTINGS_OUTPUT_BASENAME,
+                           printJobName(title).c_str());
+    webkit_print_operation_set_print_settings(operation, settings);
+    g_object_unref(settings);
+    auto release = +[](WebKitPrintOperation *operation, gpointer data) {
+        printing = false;
+        if (data) g_object_unref(data);
+        g_object_unref(operation);
+    };
+    gpointer owned = ownView ? view : nullptr;
+    g_signal_connect(operation, "finished", G_CALLBACK(release), owned);
+    // returns once the dialog closes; a print sent goes on to "finished"
+    if (webkit_print_operation_run_dialog(operation, GTK_WINDOW(windowGTK->gobj())) ==
+        WEBKIT_PRINT_OPERATION_RESPONSE_CANCEL) {
+        g_signal_handlers_disconnect_by_func(operation, (gpointer)release, owned);
+        release(operation, owned);
+    }
+}
+
+// a frame's document: loaded on its own in a view never shown, whose
+// requests go to this window's (handleSchemeRequest), printed once loaded
+struct DocumentPrint {
+    WebkitGTKWindow *window;
+    std::string title;
+};
+
+void WebkitGTKWindow::printDocument(const std::string &html,
+                                   const std::string &title) {
+    if (printing || !webview) return;
+    printing = true;
+    auto *view = WEBKIT_WEB_VIEW(g_object_ref_sink(webkit_web_view_new()));
+    g_object_set_data(G_OBJECT(view), "fullstacked_window", this);
+    g_signal_connect_data(
+        view, "load-changed",
+        G_CALLBACK(+[](WebKitWebView *view, WebKitLoadEvent event, gpointer data) {
+            if (event != WEBKIT_LOAD_FINISHED) return;
+            auto print = *static_cast<DocumentPrint *>(data);
+            g_signal_handlers_disconnect_by_data(view, data);
+            print.window->printView(view, print.title, true);
+        }),
+        new DocumentPrint{this, title},
+        +[](gpointer data, GClosure *) { delete static_cast<DocumentPrint *>(data); },
+        GConnectFlags(0));
+    webkit_web_view_load_html(view, html.c_str(), "fs://localhost/");
+}
 
 void WebkitGTKWindow::printPdf(const std::string &data,
                                const std::string &title) {
-    if (printingPdf || !windowGTK || data.empty()) return;
+    if (printing || !windowGTK || data.empty()) return;
     // the printer reads the PDF as it is: every page at its own size
     gchar *path = nullptr;
     int fd = g_file_open_tmp("fullstacked-print-XXXXXX.pdf", &path, nullptr);
@@ -159,12 +245,9 @@ void WebkitGTKWindow::printPdf(const std::string &data,
         delete print;
         return;
     }
-    if (print->jobName.empty()) {
-        const char *pageTitle = webkit_web_view_get_title(webview);
-        print->jobName = pageTitle && *pageTitle ? pageTitle : "FullStacked";
-    }
+    print->jobName = printJobName(title);
 
-    printingPdf = true;
+    printing = true;
     GtkWidget *dialog = gtk_print_unix_dialog_new(
         nullptr, GTK_WINDOW(windowGTK->gobj()));
     GtkPrintSettings *settings = gtk_print_settings_new();
@@ -211,7 +294,7 @@ void WebkitGTKWindow::printPdf(const std::string &data,
                 g_unlink(print->path.c_str());
                 delete print;
             }
-            printingPdf = false;
+            printing = false;
             gtk_window_destroy(GTK_WINDOW(dialog));
         }),
         print);
@@ -541,28 +624,26 @@ void WebkitGTKWindow::initWindow() {
     WebKitUserContentManager *ucm =
         webkit_web_view_get_user_content_manager(webview);
 
-    // printPdf(data, { title }) prints a PDF the page made, every page at
-    // its own size (docs/printing.md). window.print() is WebKitGTK's own
+    // the browser's ways to print (docs/printing.md), in every frame: the
+    // page, a PDF and a frame's document come here
     webkit_user_content_manager_register_script_message_handler(ucm, "print",
                                                                 NULL);
     g_signal_connect(ucm, "script-message-received::print",
                      G_CALLBACK(WebkitGTKWindow::onPrintMessage), this);
+    std::string printSource = std::string("(") + s_print_js + R"JS()({
+    page: () => window.webkit.messageHandlers.print.postMessage(null),
+    pdf: (pdf, title) => window.webkit.messageHandlers.print.postMessage({ pdf, title }),
+    document: (html, title) => window.webkit.messageHandlers.print.postMessage({ html, title }),
+});
+)JS";
     WebKitUserScript *printScript = webkit_user_script_new(
-        R"JS(
-window.printPdf = async function printPdf(data, options) {
-    const bytes = new Uint8Array(data instanceof Blob ? await data.arrayBuffer()
-        : ArrayBuffer.isView(data) ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) : data);
-    if (String.fromCharCode(...bytes.subarray(0, 5)) !== "%PDF-") throw new TypeError("printPdf: the data is not a PDF");
-    let binary = "";
-    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    window.webkit.messageHandlers.print.postMessage({ pdf: btoa(binary), title: String(options?.title ?? "") });
-};
-)JS",
-        WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
+        printSource.c_str(), WEBKIT_USER_CONTENT_INJECT_ALL_FRAMES,
         WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, nullptr, nullptr);
     webkit_user_content_manager_add_script(ucm, printScript);
     webkit_user_script_unref(printScript);
 
+    g_signal_connect(webviewWidget, "print",
+                     G_CALLBACK(WebkitGTKWindow::onWebKitPrint), this);
     g_signal_connect(webviewWidget, "decide-policy",
                      G_CALLBACK(WebkitGTKWindow::navigationDecidePolicy), this);
     g_signal_connect(webviewWidget, "create",

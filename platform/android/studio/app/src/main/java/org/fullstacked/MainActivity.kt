@@ -344,7 +344,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            val isAuthRequest = uri.getQueryParameter("auth") != null
+            val isAuthRequest = uri.isHierarchical && uri.getQueryParameter("auth") != null
             val targetWebView = originatingWebView ?: stackedWebViews.lastOrNull()
 
             if (isAuthRequest && targetWebView != null) {

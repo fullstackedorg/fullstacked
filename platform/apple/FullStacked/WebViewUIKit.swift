@@ -163,6 +163,16 @@ class WebViewExtended: WKWebView, WKUIDelegate  {
         }
     }
 
+    // the print formatter lays a frame's document out on the paper itself
+    var printDocumentSize: CGSize { self.bounds.size }
+
+    // a frame's document, loaded on its own (printDocument): printed as the page is
+    func printLoaded(_ view: WKWebView, title: String, done: @escaping () -> Void) {
+        presentPrint(jobName: title, done: done) { controller in
+            controller.printFormatter = view.viewPrintFormatter()
+        }
+    }
+
     // printPdf(): the system's print sheet for a PDF, every page at its
     // own size (no scaling), on the printer's paper nearest the first page's
     func printPdf(_ data: Data, title: String) {
@@ -178,8 +188,9 @@ class WebViewExtended: WKWebView, WKUIDelegate  {
         }
     }
 
-    private func presentPrint(jobName: String, content: (UIPrintInteractionController) -> Void) {
-        guard !Self.printing else { return }
+    // done: once the sheet closed, or at once when it did not show
+    private func presentPrint(jobName: String, done onDone: @escaping () -> Void = {}, content: (UIPrintInteractionController) -> Void) {
+        guard !Self.printing else { return onDone() }
         let controller = UIPrintInteractionController.shared
         let printInfo = UIPrintInfo.printInfo()
         printInfo.outputType = .general
@@ -198,6 +209,7 @@ class WebViewExtended: WKWebView, WKUIDelegate  {
         let done: UIPrintInteractionController.CompletionHandler = { _, _, _ in
             Self.printing = false
             _ = delegate
+            onDone()
         }
         let shown: Bool
         if UIDevice.current.userInterfaceIdiom == .pad {
@@ -207,7 +219,10 @@ class WebViewExtended: WKWebView, WKUIDelegate  {
         } else {
             shown = controller.present(animated: true, completionHandler: done)
         }
-        if !shown { Self.printing = false }
+        if !shown {
+            Self.printing = false
+            onDone()
+        }
     }
 }
 

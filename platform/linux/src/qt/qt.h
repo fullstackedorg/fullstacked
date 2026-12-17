@@ -89,10 +89,15 @@ class QtWindow : public Window {
         // the printer of window.print(), until the page is printed
         std::unique_ptr<QPrinter> printer;
         void print();
-        // printPdf(): every page of the PDF at its own size
+        // a PDF the page prints: every page at its own size
         void printPdf(const QByteArray &data, const QString &title);
-        // the print dialog of window.print() and printPdf(), false when the
-        // window closed while it was up or the print was cancelled
+        // a frame's document the page prints: loaded on its own in a hidden
+        // view, from PRINT_DOCUMENT_PATH on the page's origin
+        void printDocument(const QString &html, const QString &title);
+        QWebEngineView *printView = nullptr;
+        QByteArray printHtml;
+        // the print dialog of every print, false when the window closed
+        // while it was up or the print was cancelled
         bool printDialog(int pageCount);
         // the page's title, or the title the page gave
         QString printJobName(const QString &title);

@@ -15,6 +15,10 @@
 	<WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
   </PropertyGroup>
   <ItemGroup>
+    <!-- the browser's ways to print, in every app (docs/printing.md) -->
+    <EmbeddedResource Include="..\shared\print.js" LogicalName="print.js" />
+  </ItemGroup>
+  <ItemGroup>
     <None Remove="Assets\BadgeLogo.scale-100.png" />
     <None Remove="Assets\BadgeLogo.scale-125.png" />
     <None Remove="Assets\BadgeLogo.scale-150.png" />

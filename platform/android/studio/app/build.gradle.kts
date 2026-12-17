@@ -45,6 +45,8 @@ extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
         getByName("main") {
             assets {
                 directories.add("../../../../out/zip")
+                // print.js, the page's print in every app (docs/printing.md)
+                directories.add("../../../shared")
             }
             jniLibs {
                 directories.add("src/main/cpp/core")

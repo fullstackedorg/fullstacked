@@ -9,6 +9,8 @@
 /* Begin PBXBuildFile section */
 		9C5516FE2F589B8D006B0B64 /* out in Resources */ = {isa = PBXBuildFile; fileRef = 9C5516FD2F589B8D006B0B64 /* out */; };
 		9C5516FF2F589B9E006B0B64 /* out in Resources */ = {isa = PBXBuildFile; fileRef = 9C5516FD2F589B8D006B0B64 /* out */; };
+		9CF1A0022F80000100A1B2C3 /* print.js in Resources */ = {isa = PBXBuildFile; fileRef = 9CF1A0012F80000100A1B2C3 /* print.js */; };
+		9CF1A0032F80000100A1B2C3 /* print.js in Resources */ = {isa = PBXBuildFile; fileRef = 9CF1A0012F80000100A1B2C3 /* print.js */; };
 		9C5517042F594475006B0B64 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 9C5517032F594475006B0B64 /* AppIcon.icon */; };
 		9C5517052F594475006B0B64 /* AppIcon.icon in Resources */ = {isa = PBXBuildFile; fileRef = 9C5517032F594475006B0B64 /* AppIcon.icon */; };
 		9C5A1EDB2CDB99BB009B4A20 /* ios-arm64.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 9C5A1EDA2CDB99BB009B4A20 /* ios-arm64.a */; };
@@ -37,6 +39,7 @@
 		9C5516FD2F589B8D006B0B64 /* out */ = {isa = PBXFileReference; lastKnownFileType = folder; name = out; path = ../../../shell/out; sourceTree = "<group>"; };
 		9C5517032F594475006B0B64 /* AppIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = folder.iconcomposer.icon; path = AppIcon.icon; sourceTree = "<group>"; };
 		9C5A1EDA2CDB99BB009B4A20 /* ios-arm64.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; name = "ios-arm64.a"; path = "../../core/bin/ios-arm64.a"; sourceTree = SOURCE_ROOT; };
+		9CF1A0012F80000100A1B2C3 /* print.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; name = print.js; path = ../../shared/print.js; sourceTree = "<group>"; };
 		9C5A1EDE2CDB9AD6009B4A20 /* WebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebView.swift; sourceTree = "<group>"; };
 		9C7081332BE6CBA100EF0A6B /* FullStacked.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = FullStacked.entitlements; sourceTree = "<group>"; };
 		9C7E8A622BA9BF1600CE9660 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
@@ -137,6 +140,7 @@
 				9CF5A12D2F2294C70027A18F /* Core.swift */,
 				9CA1B2C32F70000100A1B2C3 /* Pins.swift */,
 				9C5A1EDE2CDB9AD6009B4A20 /* WebView.swift */,
+				9CF1A0012F80000100A1B2C3 /* print.js */,
 				9CDBCDB12CF7F9B00035BF46 /* WebViewUIKit.swift */,
 				9CDBCDB52CF7F9F50035BF46 /* WebViewAppKit.swift */,
 				9C7E8A622BA9BF1600CE9660 /* PrivacyInfo.xcprivacy */,
@@ -238,6 +242,7 @@
 			files = (
 				9C5517052F594475006B0B64 /* AppIcon.icon in Resources */,
 				9C5516FF2F589B9E006B0B64 /* out in Resources */,
+				9CF1A0022F80000100A1B2C3 /* print.js in Resources */,
 				9C7E8A632BAA038500CE9660 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -248,6 +253,7 @@
 			files = (
 				9C5517042F594475006B0B64 /* AppIcon.icon in Resources */,
 				9C5516FE2F589B8D006B0B64 /* out in Resources */,
+				9CF1A0032F80000100A1B2C3 /* print.js in Resources */,
 				9CDBCDA92CF7F8070035BF46 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

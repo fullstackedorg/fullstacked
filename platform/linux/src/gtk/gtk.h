@@ -27,10 +27,21 @@ class WebkitGTKWindow : public Window {
 
         static void onAuthMessage(WebKitUserContentManager *manager,
                                   JSCValue *value, gpointer userData);
-        // printPdf(data, { title }) of the page: { pdf: base64, title }
+        // a print of the page (print.js): null for the page,
+        // { pdf: base64, title } or { html, title } for a frame's document
         static void onPrintMessage(WebKitUserContentManager *manager,
                                    JSCValue *value, gpointer userData);
+        // WebKit's own print (a frame's: the PDF viewer's), never its dialog
+        static gboolean onWebKitPrint(WebKitWebView *view,
+                                      WebKitPrintOperation *operation,
+                                      gpointer userData);
         void printPdf(const std::string &data, const std::string &title);
+        void printDocument(const std::string &html, const std::string &title);
+        // the print dialog of WebKit's print operation, on the page or on
+        // a frame's document loaded on its own
+        void printView(WebKitWebView *view, const std::string &title,
+                       bool ownView);
+        std::string printJobName(const std::string &title);
         static void onCloseMessage(WebKitUserContentManager *manager,
                                    JSCValue *value, gpointer userData);
         static gboolean navigationDecidePolicy(

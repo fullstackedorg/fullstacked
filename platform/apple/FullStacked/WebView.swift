@@ -55,6 +55,8 @@ class WebView: WebViewExtended, WKNavigationDelegate, WKDownloadDelegate, Codabl
     private let scriptLock = NSLock()
     private var pendingScript = ""
     private var scriptFlushScheduled = false
+    // a frame's document being printed (printDocument), one at a time
+    private var printingDocument: PrintDocument?
     
     required init(from decoder: any Decoder) throws {
         fatalError("init(coder:) has not been implemented")
@@ -119,25 +121,24 @@ class WebView: WebViewExtended, WKNavigationDelegate, WKDownloadDelegate, Codabl
             DispatchQueue.main.async { self?.publishMeta() }
         }
         userContentController.addScriptMessageHandler(CallHandler(self.requestHandler), contentWorld: .page, name: "call")
-        // window.print() opens the system's print dialog, as in a browser:
-        // WebKit leaves it to the app (printPage, WebViewAppKit/UIKit).
-        // printPdf(data, { title }) prints a PDF the page made, at its own
-        // page size (printPdf), see docs/printing.md
-        userContentController.addUserScript(WKUserScript(
-            source: """
-            window.print = function print() { window.webkit.messageHandlers.print.postMessage(null) };
-            window.printPdf = async function printPdf(data, options) {
-                const bytes = new Uint8Array(data instanceof Blob ? await data.arrayBuffer()
-                    : ArrayBuffer.isView(data) ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) : data);
-                if (String.fromCharCode(...bytes.subarray(0, 5)) !== "%PDF-") throw new TypeError("printPdf: the data is not a PDF");
-                let binary = "";
-                for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-                window.webkit.messageHandlers.print.postMessage({ pdf: btoa(binary), title: String(options?.title ?? "") });
-            };
-            """,
-            injectionTime: .atDocumentStart,
-            forMainFrameOnly: true
-        ))
+        // The browser's ways to print (window.print(), a frame's print(), a
+        // PDF that prints once it opens) go to the app, which WebKit leaves
+        // them to: the page (printPage, WebViewAppKit/UIKit), a PDF at its own
+        // page size (printPdf), a frame's document on its own (printDocument).
+        // platform/shared/print.js, in every frame, see docs/printing.md
+        if let printScript = Bundle.main.url(forResource: "print", withExtension: "js").flatMap({ try? String(contentsOf: $0, encoding: .utf8) }) {
+            userContentController.addUserScript(WKUserScript(
+                source: """
+                (\(printScript))({
+                    page: () => window.webkit.messageHandlers.print.postMessage(null),
+                    pdf: (pdf, title) => window.webkit.messageHandlers.print.postMessage({ pdf, title }),
+                    document: (html, title) => window.webkit.messageHandlers.print.postMessage({ html, title }),
+                });
+                """,
+                injectionTime: .atDocumentStart,
+                forMainFrameOnly: false
+            ))
+        }
         userContentController.add(WeakMessageHandler(self), name: "print")
         // the UI endpoints of the page, see bridge/platform.ts
         self.requestHandler.ui = { [weak self] path, query, respond in
@@ -348,17 +349,59 @@ class WebView: WebViewExtended, WKNavigationDelegate, WKDownloadDelegate, Codabl
 }
 
 
-// window.print() of the page
+// The prints of the page (platform/shared/print.js)
 extension WebView: WKScriptMessageHandler {
+    // a frame's document, on its own: loaded in a webview of its own with the
+    // page's files, then printed as the page is (printLoaded)
+    func printDocument(_ html: String, title: String) {
+        guard self.printingDocument == nil else { return }
+        self.printingDocument = PrintDocument(html: html, baseURL: self.url, schemeHandler: self.requestHandler, size: self.printDocumentSize) { [weak self] view in
+            self?.printLoaded(view, title: title) { self?.printingDocument = nil }
+        }
+    }
+
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard message.name == "print" else { return }
-        // printPdf: { pdf: base64, title }, window.print(): null
-        if let body = message.body as? [String: Any], let base64 = body["pdf"] as? String {
+        // from the main frame only (print.js hands the frames' prints to it):
+        // { pdf: base64, title }, { html, title }, null for the page
+        guard message.name == "print", message.frameInfo.isMainFrame else { return }
+        let body = message.body as? [String: Any]
+        let title = (body?["title"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? self.printJobName
+        if let base64 = body?["pdf"] as? String {
             guard let data = Data(base64Encoded: base64) else { return }
-            let title = (body["title"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            self.printPdf(data, title: title ?? self.printJobName)
+            self.printPdf(data, title: title)
+        } else if let html = body?["html"] as? String {
+            self.printDocument(html, title: title)
         } else {
             self.printPage()
+        }
+    }
+}
+
+// A document printed on its own (a frame's, see print.js): loaded in a
+// webview of its own with the page's files (its scheme handler), ready once
+// its fonts and images are
+final class PrintDocument: NSObject, WKNavigationDelegate {
+    let webView: WKWebView
+    private var onReady: ((WKWebView) -> Void)?
+
+    init(html: String, baseURL: URL?, schemeHandler: WKURLSchemeHandler, size: CGSize, onReady: @escaping (WKWebView) -> Void) {
+        let configuration = WKWebViewConfiguration()
+        configuration.setURLSchemeHandler(schemeHandler, forURLScheme: "fs")
+        self.webView = WKWebView(frame: CGRect(origin: .zero, size: size), configuration: configuration)
+        self.onReady = onReady
+        super.init()
+        self.webView.navigationDelegate = self
+        self.webView.loadHTMLString(html, baseURL: baseURL)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        webView.callAsyncJavaScript(
+            "await document.fonts.ready; await Promise.all(Array.from(document.images, (image) => image.decode().catch(() => {})))",
+            arguments: [:], in: nil, in: .page
+        ) { [weak self] _ in
+            guard let onReady = self?.onReady else { return }
+            self?.onReady = nil
+            onReady(webView)
         }
     }
 }
