@@ -285,6 +285,10 @@ for (let i = 0; i < 64; i++) {
     UNBASE64[BASE64URL.charCodeAt(i)] = i;
 }
 
+function unbase64(unit: number) {
+    return unit > 0xff ? 64 : UNBASE64[unit];
+}
+
 // 12 bits to their two characters, as they lie in memory in a Uint16Array,
 // made on first use (only engines without toBase64 need them)
 let base64Pairs: Uint16Array;
@@ -356,8 +360,8 @@ export function base64ByteLength(string: string) {
 
 // Node's lenient decoder (nbytes Base64Decode): characters outside both
 // alphabets are skipped, a `=` stops decoding, a trailing partial group
-// gives what its bits hold. A unit is read as its low byte, as nbytes casts
-// the UTF-16 units to uint8_t ("Ł", U+0141, reads as "A").
+// gives what its bits hold. A unit above 0xff is outside both too (nbytes
+// 0.1.5, Node 24.24: before it, "Ł", U+0141, read as its low byte, "A").
 export function base64Write(
     buf: Uint8Array,
     string: string,
@@ -371,10 +375,10 @@ export function base64Write(
     for (;;) {
         // whole groups of four valid characters
         while (i + 4 <= length && k + 3 <= end) {
-            const a = UNBASE64[string.charCodeAt(i) & 0xff];
-            const b = UNBASE64[string.charCodeAt(i + 1) & 0xff];
-            const c = UNBASE64[string.charCodeAt(i + 2) & 0xff];
-            const d = UNBASE64[string.charCodeAt(i + 3) & 0xff];
+            const a = unbase64(string.charCodeAt(i));
+            const b = unbase64(string.charCodeAt(i + 1));
+            const c = unbase64(string.charCodeAt(i + 2));
+            const d = unbase64(string.charCodeAt(i + 3));
             if ((a | b | c | d) & 64) break;
             buf[k] = (a << 2) | (b >>> 4);
             buf[k + 1] = (b << 4) | (c >>> 2);
@@ -389,8 +393,8 @@ export function base64Write(
         for (let n = 0; n < 4; n++) {
             let lo: number;
             for (;;) {
-                const c = string.charCodeAt(i++) & 0xff;
-                lo = UNBASE64[c];
+                const c = string.charCodeAt(i++);
+                lo = unbase64(c);
                 if (lo < 64) break;
                 if (c === 0x3d || i >= length) return k - offset;
             }

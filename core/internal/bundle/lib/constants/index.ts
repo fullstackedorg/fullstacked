@@ -1,4 +1,5 @@
-// Node's require("constants") on macOS, generated once (improvements/shim/plan.md 5.4):
+// Node's require("constants") on macOS, generated once (improvements/shim/plan.md 5.4), from
+// the Node of the CLI archives (platform/node/build-cli.ts NODE_VERSION, v24.24.0, OpenSSL 3.5.10):
 // the merged fs, os.signals, os.errno, os.priority, dlopen and crypto
 // tables of the deprecated `constants` module, without defaultCipherList
 // (it depends on the OpenSSL of the Node it is read from). Regenerate with:
@@ -183,7 +184,7 @@ export const UV_FS_COPYFILE_FICLONE = 2;
 export const COPYFILE_FICLONE = 2;
 export const UV_FS_COPYFILE_FICLONE_FORCE = 4;
 export const COPYFILE_FICLONE_FORCE = 4;
-export const OPENSSL_VERSION_NUMBER = 810549392;
+export const OPENSSL_VERSION_NUMBER = 810549408;
 export const SSL_OP_ALL = 2147485776;
 export const SSL_OP_ALLOW_NO_DHE_KEX = 1024;
 export const SSL_OP_ALLOW_UNSAFE_LEGACY_RENEGOTIATION = 262144;
