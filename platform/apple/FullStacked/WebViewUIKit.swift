@@ -148,21 +148,66 @@ class WebViewExtended: WKWebView, WKUIDelegate  {
         UIApplication.shared.open(URL(string: "shareddocuments://" + downloadDirectory)!)
     }
 
+    // the job name of a print: the page's title
+    var printJobName: String {
+        self.title.flatMap { $0.isEmpty ? nil : $0 } ?? "FullStacked"
+    }
+
+    // the print sheet is up (one print at a time, for every window)
+    private static var printing = false
+
     // window.print(): the system's print sheet
     func printPage() {
+        presentPrint(jobName: self.printJobName) { controller in
+            controller.printFormatter = self.viewPrintFormatter()
+        }
+    }
+
+    // printPdf(): the system's print sheet for a PDF, every page at its
+    // own size (no scaling), on the printer's paper nearest the first page's
+    func printPdf(_ data: Data, title: String) {
+        guard UIPrintInteractionController.canPrint(data),
+              let provider = CGDataProvider(data: data as CFData),
+              let document = CGPDFDocument(provider),
+              let page = document.page(at: 1) else { return }
+        var size = page.getBoxRect(.mediaBox).size
+        if page.rotationAngle % 180 != 0 { size = CGSize(width: size.height, height: size.width) }
+        presentPrint(jobName: title) { controller in
+            controller.printPageRenderer = PdfPageRenderer(document: document)
+            controller.delegate = PdfPaper(size: size)
+        }
+    }
+
+    private func presentPrint(jobName: String, content: (UIPrintInteractionController) -> Void) {
+        guard !Self.printing else { return }
         let controller = UIPrintInteractionController.shared
         let printInfo = UIPrintInfo.printInfo()
         printInfo.outputType = .general
-        printInfo.jobName = self.title.flatMap { $0.isEmpty ? nil : $0 } ?? "FullStacked"
+        printInfo.jobName = jobName
         controller.printInfo = printInfo
-        controller.printFormatter = self.viewPrintFormatter()
+        // the shared controller keeps what the last print set
+        controller.printFormatter = nil
+        controller.printPageRenderer = nil
+        controller.printingItem = nil
+        controller.printingItems = nil
+        controller.delegate = nil
+        content(controller)
+        Self.printing = true
+        // the controller holds its delegate weakly: kept until the sheet closes
+        let delegate = controller.delegate
+        let done: UIPrintInteractionController.CompletionHandler = { _, _, _ in
+            Self.printing = false
+            _ = delegate
+        }
+        let shown: Bool
         if UIDevice.current.userInterfaceIdiom == .pad {
             // a popover on iPad, from the top of the page
             let anchor = CGRect(x: self.bounds.midX, y: self.bounds.minY, width: 1, height: 1)
-            controller.present(from: anchor, in: self, animated: true)
+            shown = controller.present(from: anchor, in: self, animated: true, completionHandler: done)
         } else {
-            controller.present(animated: true)
+            shown = controller.present(animated: true, completionHandler: done)
         }
+        if !shown { Self.printing = false }
     }
 }
 
@@ -492,5 +537,42 @@ extension Color {
         let hexInt = (r << 16) | (g << 8) | b
         
         return hexInt
+    }
+}
+
+// the paper of a PDF's print: the printer's paper nearest the PDF's first page
+private class PdfPaper: NSObject, UIPrintInteractionControllerDelegate {
+    let size: CGSize
+    init(size: CGSize) { self.size = size }
+    func printInteractionController(_ controller: UIPrintInteractionController, choosePaper paperList: [UIPrintPaper]) -> UIPrintPaper {
+        UIPrintPaper.bestPaper(forPageSize: size, withPapersFrom: paperList)
+    }
+}
+
+// the pages of a PDF at their own size, centred on the paper: a page larger
+// than the paper is cut, as with the Mac's pageScaleNone
+private class PdfPageRenderer: UIPrintPageRenderer {
+    let document: CGPDFDocument
+    init(document: CGPDFDocument) {
+        self.document = document
+        super.init()
+    }
+    override var numberOfPages: Int { document.numberOfPages }
+    override func drawPage(at pageIndex: Int, in printableRect: CGRect) {
+        guard let page = document.page(at: pageIndex + 1),
+              let context = UIGraphicsGetCurrentContext() else { return }
+        let paper = self.paperRect
+        var size = page.getBoxRect(.mediaBox).size
+        if page.rotationAngle % 180 != 0 { size = CGSize(width: size.height, height: size.width) }
+        context.saveGState()
+        // PDF space has its y axis up, UIKit's down
+        context.translateBy(x: 0, y: paper.height)
+        context.scaleBy(x: 1, y: -1)
+        let target = CGRect(x: (paper.width - size.width) / 2, y: (paper.height - size.height) / 2,
+                            width: size.width, height: size.height)
+        // at this size the transform only moves and rotates the page
+        context.concatenate(page.getDrawingTransform(.mediaBox, rect: target, rotate: 0, preserveAspectRatio: true))
+        context.drawPDFPage(page)
+        context.restoreGState()
     }
 }

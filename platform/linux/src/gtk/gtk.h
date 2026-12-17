@@ -27,6 +27,10 @@ class WebkitGTKWindow : public Window {
 
         static void onAuthMessage(WebKitUserContentManager *manager,
                                   JSCValue *value, gpointer userData);
+        // printPdf(data, { title }) of the page: { pdf: base64, title }
+        static void onPrintMessage(WebKitUserContentManager *manager,
+                                   JSCValue *value, gpointer userData);
+        void printPdf(const std::string &data, const std::string &title);
         static void onCloseMessage(WebKitUserContentManager *manager,
                                    JSCValue *value, gpointer userData);
         static gboolean navigationDecidePolicy(

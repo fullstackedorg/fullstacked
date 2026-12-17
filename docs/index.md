@@ -16,6 +16,7 @@ It works without shipping Node or a JavaScript engine. The project runs in the p
 - [Pin a project](pin-a-project.md) (experimental): a project's own icon on your phone or computer.
 - [Links and params](links.md): the open link, and how a project reads its params.
 - [Running projects](running-projects.md): `ps`, `focus`, `reload`, `kill`.
+- [Print a PDF](printing.md): print a PDF the page made, every page at its own size.
 
 ## How it works
 

@@ -120,9 +120,21 @@ class WebView: WebViewExtended, WKNavigationDelegate, WKDownloadDelegate, Codabl
         }
         userContentController.addScriptMessageHandler(CallHandler(self.requestHandler), contentWorld: .page, name: "call")
         // window.print() opens the system's print dialog, as in a browser:
-        // WebKit leaves it to the app (printPage, WebViewAppKit/UIKit)
+        // WebKit leaves it to the app (printPage, WebViewAppKit/UIKit).
+        // printPdf(data, { title }) prints a PDF the page made, at its own
+        // page size (printPdf), see docs/printing.md
         userContentController.addUserScript(WKUserScript(
-            source: "window.print = function print() { window.webkit.messageHandlers.print.postMessage(null) }",
+            source: """
+            window.print = function print() { window.webkit.messageHandlers.print.postMessage(null) };
+            window.printPdf = async function printPdf(data, options) {
+                const bytes = new Uint8Array(data instanceof Blob ? await data.arrayBuffer()
+                    : ArrayBuffer.isView(data) ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) : data);
+                if (String.fromCharCode(...bytes.subarray(0, 5)) !== "%PDF-") throw new TypeError("printPdf: the data is not a PDF");
+                let binary = "";
+                for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+                window.webkit.messageHandlers.print.postMessage({ pdf: btoa(binary), title: String(options?.title ?? "") });
+            };
+            """,
             injectionTime: .atDocumentStart,
             forMainFrameOnly: true
         ))
@@ -339,7 +351,13 @@ class WebView: WebViewExtended, WKNavigationDelegate, WKDownloadDelegate, Codabl
 // window.print() of the page
 extension WebView: WKScriptMessageHandler {
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        if message.name == "print" {
+        guard message.name == "print" else { return }
+        // printPdf: { pdf: base64, title }, window.print(): null
+        if let body = message.body as? [String: Any], let base64 = body["pdf"] as? String {
+            guard let data = Data(base64Encoded: base64) else { return }
+            let title = (body["title"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            self.printPdf(data, title: title ?? self.printJobName)
+        } else {
             self.printPage()
         }
     }

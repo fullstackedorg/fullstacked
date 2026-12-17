@@ -123,6 +123,10 @@ void QtBridge::request(QWebEngineUrlRequestJob *job, const QString &path) {
     }
 }
 
+void QtBridge::printPdf(const QString &pdfBase64, const QString &title) {
+    if (onPrintPdf) onPrintPdf(QByteArray::fromBase64(pdfBase64.toLatin1()), title);
+}
+
 QString QtBridge::postMessage(const QString &message) {
     std::string decoded = base64_decode(message.toStdString());
     std::vector<uint8_t> payload(decoded.begin(), decoded.end());

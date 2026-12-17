@@ -13,7 +13,11 @@
 #include <QIcon>
 #include <QKeyEvent>
 #include <QKeySequence>
+#include <QPageLayout>
+#include <QPageSize>
+#include <QPainter>
 #include <QPalette>
+#include <QPdfDocument>
 #include <QProcess>
 #include <QPointer>
 #include <QPrintDialog>
@@ -639,6 +643,30 @@ void QtWindow::init() {
                      [this](bool) { printer.reset(); });
 
     bridge = new QtBridge(ctx, page);
+    // printPdf(data, { title }) prints a PDF the page made, every page at its
+    // own size (docs/printing.md): the main frame only, as window.print()
+    QWebEngineScript printScript;
+    printScript.setSourceCode(QStringLiteral(R"JS(
+window.printPdf = async function printPdf(data, options) {
+    const bytes = new Uint8Array(data instanceof Blob ? await data.arrayBuffer()
+        : ArrayBuffer.isView(data) ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) : data);
+    if (String.fromCharCode(...bytes.subarray(0, 5)) !== "%PDF-") throw new TypeError("printPdf: the data is not a PDF");
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    // the channel's bridge replaces the shim of qwebchannel.js once it is up
+    while (!window.bridge.printPdf) await new Promise((resolve) => setTimeout(resolve, 5));
+    window.bridge.printPdf(btoa(binary), String(options?.title ?? ""));
+};
+)JS"));
+    printScript.setName("print_pdf.js");
+    printScript.setWorldId(QWebEngineScript::MainWorld);
+    printScript.setInjectionPoint(QWebEngineScript::DocumentCreation);
+    printScript.setRunsOnSubFrames(false);
+    page->scripts().insert(printScript);
+    bridge->onPrintPdf = [this](const QByteArray &data, const QString &title) {
+        // out of the channel's call: the dialog runs its own event loop
+        QTimer::singleShot(0, windowQt, [this, data, title]() { printPdf(data, title); });
+    };
 
     QObject::connect(windowQt, &QMainWindow::destroyed, [this]() { close(); });
 
@@ -890,26 +918,97 @@ void QtWindow::resize(const std::string &sizeVal) {
     }
 }
 
+bool QtWindow::printDialog(int pageCount) {
+    QPointer<QMainWindow> window = windowQt;
+    // on the heap: a window that closes while it is up deletes it
+    auto *dialog = new QPrintDialog(printer.get(), windowQt);
+    if (pageCount > 0) {
+        dialog->setMinMax(1, pageCount);
+        dialog->setOption(QAbstractPrintDialog::PrintPageRange);
+    }
+    int result = dialog->exec();
+    // the window closed while the dialog was up (this window is gone)
+    if (!window) return false;
+    delete dialog;
+    if (result != QDialog::Accepted) {
+        printer.reset();
+        return false;
+    }
+    return true;
+}
+
+QString QtWindow::printJobName(const QString &title) {
+    if (!title.isEmpty()) return title;
+    return webEngineView->title().isEmpty() ? QStringLiteral("FullStacked")
+                                            : webEngineView->title();
+}
+
 void QtWindow::print() {
     // one print at a time
     if (printer || !webEngineView) return;
     printer = std::make_unique<QPrinter>(QPrinter::HighResolution);
-    printer->setDocName(webEngineView->title().isEmpty()
-                            ? QStringLiteral("FullStacked")
-                            : webEngineView->title());
-    QPointer<QMainWindow> window = windowQt;
-    // on the heap: a window that closes while it is up deletes it
-    auto *dialog = new QPrintDialog(printer.get(), windowQt);
-    int result = dialog->exec();
-    // the window closed while the dialog was up (this window is gone)
-    if (!window) return;
-    delete dialog;
-    if (result != QDialog::Accepted) {
-        printer.reset();
-        return;
-    }
+    printer->setDocName(printJobName(QString()));
+    if (!printDialog(0)) return;
     // printFinished releases the printer
     webEngineView->print(printer.get());
+}
+
+void QtWindow::printPdf(const QByteArray &data, const QString &title) {
+    if (printer || !webEngineView) return;
+    QBuffer buffer;
+    buffer.setData(data);
+    buffer.open(QIODevice::ReadOnly);
+    QPdfDocument document;
+    document.load(&buffer);
+    int pageCount = document.pageCount();
+    if (document.status() != QPdfDocument::Status::Ready || pageCount == 0) return;
+
+    // each page at its own size (points), no margins
+    auto layoutOf = [&](int page) {
+        QSizeF size = document.pagePointSize(page);
+        bool landscape = size.width() > size.height();
+        return QPageLayout(
+            QPageSize(landscape ? size.transposed() : size, QPageSize::Point,
+                      QString(), QPageSize::ExactMatch),
+            landscape ? QPageLayout::Landscape : QPageLayout::Portrait,
+            QMarginsF(0, 0, 0, 0));
+    };
+    printer = std::make_unique<QPrinter>(QPrinter::HighResolution);
+    printer->setDocName(printJobName(title));
+    printer->setFullPage(true);
+    printer->setPageLayout(layoutOf(0));
+    if (!printDialog(pageCount)) return;
+    // the dialog's printer gives its own paper: back to the pages' sizes
+    printer->setFullPage(true);
+
+    int from = printer->fromPage() > 0 ? printer->fromPage() - 1 : 0;
+    int to = printer->toPage() > 0 ? std::min(printer->toPage(), pageCount) - 1
+                                    : pageCount - 1;
+    // the pages are images: at most 300 dpi, enough for labels and slips
+    int dpi = std::min(printer->resolution(), 300);
+    qreal scale = printer->resolution() / 72.0;
+    printer->setPageLayout(layoutOf(from));
+    QPainter painter;
+    if (painter.begin(printer.get())) {
+        for (int page = from; page <= to; page++) {
+            QSizeF points = document.pagePointSize(page);
+            if (page > from) {
+                // a page of another size than the one before gets its own paper
+                if (points != document.pagePointSize(page - 1))
+                    printer->setPageLayout(layoutOf(page));
+                printer->newPage();
+            }
+            QImage image = document.render(
+                page, QSize(qRound(points.width() * dpi / 72),
+                            qRound(points.height() * dpi / 72)));
+            // at the page's own size on the paper: no scaling
+            painter.drawImage(QRectF(0, 0, points.width() * scale,
+                                     points.height() * scale),
+                              image);
+        }
+        painter.end();
+    }
+    printer.reset();
 }
 
 void QtWindow::close() {

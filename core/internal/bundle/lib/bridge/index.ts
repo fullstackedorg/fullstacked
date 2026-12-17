@@ -26,6 +26,14 @@ declare global {
     // set by a project: the system back action calls it (Android), see
     // docs/architecture.md#back-navigation
     var back: (() => void) | undefined;
+    // set by the apps, not by browsers: prints a PDF the page made, every
+    // page at its own size, see docs/printing.md
+    var printPdf:
+        | ((
+              data: Uint8Array | ArrayBuffer | ArrayBufferView | Blob,
+              options?: { title?: string },
+          ) => Promise<void>)
+        | undefined;
 }
 
 type FullStacked = {

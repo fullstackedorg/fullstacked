@@ -1,4 +1,5 @@
 import SwiftUI
+import PDFKit
 @preconcurrency import WebKit
 
 // MacOS
@@ -266,6 +267,11 @@ class WebViewExtended: WKWebView, WKUIDelegate {
         NSWorkspace.shared.open(URL(fileURLWithPath: downloadDirectory))
     }
 
+    // the job name of a print: the page's title
+    var printJobName: String {
+        self.title.flatMap { $0.isEmpty ? nil : $0 } ?? "FullStacked"
+    }
+
     // window.print(): the print panel, as a sheet of the window
     func printPage() {
         guard let window = self.window, window.attachedSheet == nil else { return }
@@ -273,11 +279,34 @@ class WebViewExtended: WKWebView, WKUIDelegate {
         printInfo.horizontalPagination = .fit
         printInfo.verticalPagination = .automatic
         let operation = self.printOperation(with: printInfo)
-        operation.jobTitle = self.title.flatMap { $0.isEmpty ? nil : $0 } ?? "FullStacked"
+        operation.jobTitle = self.printJobName
         operation.showsPrintPanel = true
         operation.showsProgressPanel = true
         // without a frame WebKit prints blank pages
         operation.view?.frame = self.bounds
+        operation.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
+    }
+
+    // printPdf(): every page of the PDF at its own size, no scaling. The
+    // paper starts at the size of the first page, the panel can change it
+    func printPdf(_ data: Data, title: String) {
+        guard let window = self.window, window.attachedSheet == nil,
+              let document = PDFDocument(data: data), document.pageCount > 0 else { return }
+        let printInfo = NSPrintInfo.shared.copy() as! NSPrintInfo
+        if let page = document.page(at: 0) {
+            var size = page.bounds(for: .mediaBox).size
+            if page.rotation % 180 != 0 { size = NSSize(width: size.height, height: size.width) }
+            printInfo.paperSize = size
+            printInfo.orientation = size.width > size.height ? .landscape : .portrait
+        }
+        printInfo.topMargin = 0
+        printInfo.bottomMargin = 0
+        printInfo.leftMargin = 0
+        printInfo.rightMargin = 0
+        guard let operation = document.printOperation(for: printInfo, scalingMode: .pageScaleNone, autoRotate: true) else { return }
+        operation.jobTitle = title
+        operation.showsPrintPanel = true
+        operation.showsProgressPanel = true
         operation.runModal(for: window, delegate: nil, didRun: nil, contextInfo: nil)
     }
     

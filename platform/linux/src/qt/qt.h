@@ -89,6 +89,13 @@ class QtWindow : public Window {
         // the printer of window.print(), until the page is printed
         std::unique_ptr<QPrinter> printer;
         void print();
+        // printPdf(): every page of the PDF at its own size
+        void printPdf(const QByteArray &data, const QString &title);
+        // the print dialog of window.print() and printPdf(), false when the
+        // window closed while it was up or the print was cancelled
+        bool printDialog(int pageCount);
+        // the page's title, or the title the page gave
+        QString printJobName(const QString &title);
 
         void init();
         // the app id (Wayland) of the pin this window opens, see setPin

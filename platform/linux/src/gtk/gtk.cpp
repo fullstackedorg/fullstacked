@@ -4,6 +4,9 @@
 #include "../core.h"
 #include "../utils.h"
 #include <gio/gio.h>
+#include <glib/gstdio.h>
+#include <gtk/gtkunixprint.h>
+#include <unistd.h>
 #include <gobject/gsignal.h>
 #include <gtk/gtkwidget.h>
 #include <gtkmm/eventcontrollerkey.h>
@@ -111,6 +114,108 @@ void WebkitGTKWindow::onAuthMessage(WebKitUserContentManager *manager,
         win->authResolved = true;
         win->closeAuthWindow(false);
     }
+}
+
+void WebkitGTKWindow::onPrintMessage(WebKitUserContentManager *manager,
+                                     JSCValue *value, gpointer userData) {
+    auto *win = static_cast<WebkitGTKWindow *>(userData);
+    if (!jsc_value_is_object(value)) return;
+    auto property = [value](const char *name) {
+        JSCValue *property = jsc_value_object_get_property(value, name);
+        char *text = jsc_value_to_string(property);
+        std::string result(text ? text : "");
+        g_free(text);
+        g_object_unref(property);
+        return result;
+    };
+    gsize size = 0;
+    guchar *pdf = g_base64_decode(property("pdf").c_str(), &size);
+    std::string data(reinterpret_cast<char *>(pdf), size);
+    g_free(pdf);
+    win->printPdf(data, property("title"));
+}
+
+// a printPdf() in progress: its PDF, in a file for the print job
+struct PdfPrint {
+    std::string path;
+    std::string jobName;
+};
+// the print dialog is up (one print at a time, for every window)
+static bool printingPdf = false;
+
+void WebkitGTKWindow::printPdf(const std::string &data,
+                               const std::string &title) {
+    if (printingPdf || !windowGTK || data.empty()) return;
+    // the printer reads the PDF as it is: every page at its own size
+    gchar *path = nullptr;
+    int fd = g_file_open_tmp("fullstacked-print-XXXXXX.pdf", &path, nullptr);
+    if (fd < 0) return;
+    bool written = ::write(fd, data.data(), data.size()) == (ssize_t)data.size();
+    ::close(fd);
+    auto *print = new PdfPrint{path, title};
+    g_free(path);
+    if (!written) {
+        g_unlink(print->path.c_str());
+        delete print;
+        return;
+    }
+    if (print->jobName.empty()) {
+        const char *pageTitle = webkit_web_view_get_title(webview);
+        print->jobName = pageTitle && *pageTitle ? pageTitle : "FullStacked";
+    }
+
+    printingPdf = true;
+    GtkWidget *dialog = gtk_print_unix_dialog_new(
+        nullptr, GTK_WINDOW(windowGTK->gobj()));
+    GtkPrintSettings *settings = gtk_print_settings_new();
+    gtk_print_settings_set(settings, GTK_PRINT_SETTINGS_OUTPUT_BASENAME,
+                           print->jobName.c_str());
+    gtk_print_settings_set(settings, GTK_PRINT_SETTINGS_OUTPUT_FILE_FORMAT,
+                           "pdf");
+    gtk_print_unix_dialog_set_settings(GTK_PRINT_UNIX_DIALOG(dialog), settings);
+    g_object_unref(settings);
+    gtk_window_set_modal(GTK_WINDOW(dialog), true);
+    g_signal_connect(
+        dialog, "response",
+        G_CALLBACK(+[](GtkDialog *dialog, int response, gpointer data) {
+            auto *print = static_cast<PdfPrint *>(data);
+            auto *unixDialog = GTK_PRINT_UNIX_DIALOG(dialog);
+            GtkPrinter *printer =
+                gtk_print_unix_dialog_get_selected_printer(unixDialog);
+            if (response == GTK_RESPONSE_OK && printer &&
+                gtk_printer_accepts_pdf(printer)) {
+                GtkPrintSettings *settings =
+                    gtk_print_unix_dialog_get_settings(unixDialog);
+                GtkPrintJob *job = gtk_print_job_new(
+                    print->jobName.c_str(), printer, settings,
+                    gtk_print_unix_dialog_get_page_setup(unixDialog));
+                g_object_unref(settings);
+                if (gtk_print_job_set_source_file(job, print->path.c_str(),
+                                                  nullptr)) {
+                    // the file goes once the job is sent
+                    gtk_print_job_send(
+                        job,
+                        +[](GtkPrintJob *, gpointer data, const GError *) {},
+                        print, +[](gpointer data) {
+                            auto *print = static_cast<PdfPrint *>(data);
+                            g_unlink(print->path.c_str());
+                            delete print;
+                        });
+                    g_object_unref(job);
+                    print = nullptr;
+                } else {
+                    g_object_unref(job);
+                }
+            }
+            if (print) {
+                g_unlink(print->path.c_str());
+                delete print;
+            }
+            printingPdf = false;
+            gtk_window_destroy(GTK_WINDOW(dialog));
+        }),
+        print);
+    gtk_window_present(GTK_WINDOW(dialog));
 }
 
 void WebkitGTKWindow::onCloseMessage(WebKitUserContentManager *manager,
@@ -435,6 +540,28 @@ void WebkitGTKWindow::initWindow() {
 
     WebKitUserContentManager *ucm =
         webkit_web_view_get_user_content_manager(webview);
+
+    // printPdf(data, { title }) prints a PDF the page made, every page at
+    // its own size (docs/printing.md). window.print() is WebKitGTK's own
+    webkit_user_content_manager_register_script_message_handler(ucm, "print",
+                                                                NULL);
+    g_signal_connect(ucm, "script-message-received::print",
+                     G_CALLBACK(WebkitGTKWindow::onPrintMessage), this);
+    WebKitUserScript *printScript = webkit_user_script_new(
+        R"JS(
+window.printPdf = async function printPdf(data, options) {
+    const bytes = new Uint8Array(data instanceof Blob ? await data.arrayBuffer()
+        : ArrayBuffer.isView(data) ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) : data);
+    if (String.fromCharCode(...bytes.subarray(0, 5)) !== "%PDF-") throw new TypeError("printPdf: the data is not a PDF");
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    window.webkit.messageHandlers.print.postMessage({ pdf: btoa(binary), title: String(options?.title ?? "") });
+};
+)JS",
+        WEBKIT_USER_CONTENT_INJECT_TOP_FRAME,
+        WEBKIT_USER_SCRIPT_INJECT_AT_DOCUMENT_START, nullptr, nullptr);
+    webkit_user_content_manager_add_script(ucm, printScript);
+    webkit_user_script_unref(printScript);
 
     g_signal_connect(webviewWidget, "decide-policy",
                      G_CALLBACK(WebkitGTKWindow::navigationDecidePolicy), this);

@@ -47,7 +47,7 @@ execute_process(
 
 set(CMAKE_CXX_STANDARD 20)
 
-find_package(Qt6 COMPONENTS Core Widgets Network PrintSupport WebEngineWidgets WebEngineCore WebChannel REQUIRED)
+find_package(Qt6 COMPONENTS Core Widgets Network PrintSupport Pdf WebEngineWidgets WebEngineCore WebChannel REQUIRED)
 
 qt_add_executable(${PROJECT_NAME} 
     src/main.cpp 
@@ -63,6 +63,7 @@ target_link_libraries(${PROJECT_NAME} PUBLIC
     Qt6::Core Qt6::Widgets 
     Qt6::Network
     Qt6::PrintSupport
+    Qt6::Pdf
     Qt6::WebEngineWidgets
     Qt6::WebEngineCore 
     Qt6::WebChannel

@@ -238,6 +238,136 @@ namespace FullStacked
             };
         }
 
+        // printPdf(data, { title }) prints a PDF the page made (docs/printing.md): the PDF
+        // viewer of WebView2 prints it with Edge's print dialog, from a frame the page
+        // doesn't see. window.print() is WebView2's own
+        private const string PrintPdfScript = """
+            if (window === window.top) {
+                let printFrame = null;
+                let printing = false;
+                window.printPdf = async function printPdf(data, options) {
+                    let bytes = new Uint8Array(data instanceof Blob ? await data.arrayBuffer()
+                        : ArrayBuffer.isView(data) ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) : data);
+                    if (String.fromCharCode(...bytes.subarray(0, 5)) !== "%PDF-") throw new TypeError("printPdf: the data is not a PDF");
+                    // one print at a time
+                    if (printing) return;
+                    printing = true;
+                    try {
+                        bytes = await forPrinting(bytes, String(options?.title || document.title || "FullStacked"));
+                    } catch {}
+                    printFrame?.remove();
+                    const frame = printFrame = document.createElement("iframe");
+                    frame.style.cssText = "position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none";
+                    frame.onload = () => setTimeout(() => {
+                        // Edge's print dialog is a window of its own: the page loses
+                        // the focus while it is up and gets it back once it closes
+                        // (print() returns at once, no afterprint comes)
+                        let open = !document.hasFocus();
+                        const done = () => {
+                            printing = false;
+                            clearTimeout(noDialog);
+                            window.removeEventListener("blur", opened);
+                            window.removeEventListener("focus", closed);
+                        };
+                        const opened = () => {
+                            open = true;
+                            clearTimeout(noDialog);
+                        };
+                        const closed = () => open && done();
+                        const noDialog = setTimeout(done, 10000);
+                        window.addEventListener("blur", opened);
+                        window.addEventListener("focus", closed);
+                        frame.contentWindow?.print();
+                    }, 250);
+                    frame.src = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+                    document.documentElement.append(frame);
+                };
+
+                // PDFium, the PDF viewer of WebView2, prints a PDF at actual size when its
+                // viewer preferences say /PrintScaling /None, and names the job after its
+                // title when they say /DisplayDocTitle true: an incremental update at the end
+                // of the file writes the catalog (or its viewer preferences) again with them,
+                // and a document information with the title. A PDF whose catalog it cannot
+                // read (encrypted, unusual structure) prints as it is
+                async function forPrinting(bytes, title) {
+                    const latin1 = (b) => {
+                        let text = "";
+                        for (let i = 0; i < b.length; i += 0x8000) text += String.fromCharCode(...b.subarray(i, i + 0x8000));
+                        return text;
+                    };
+                    const last = (text, regex) => [...text.matchAll(regex)].at(-1);
+                    const text = latin1(bytes);
+                    const root = last(text, /\/Root\s+(\d+)\s+(\d+)\s+R/g);
+                    const size = last(text, /\/Size\s+(\d+)/g);
+                    const startxref = last(text, /startxref\s+(\d+)/g);
+                    if (!root || !size || !startxref || /\/Encrypt\b/.test(text)) return bytes;
+
+                    // the dictionary of an object: a plain one, else one in an object stream
+                    async function dictionary(num, gen) {
+                        const plain = last(text, new RegExp(`(?:^|\\s)${num}\\s+${gen}\\s+obj\\s*(<<[\\s\\S]*?>>)\\s*endobj`, "g"));
+                        if (plain) return plain[1];
+                        if (gen !== "0") return null;
+                        let found = null;
+                        for (const stream of text.matchAll(/\d+\s+\d+\s+obj\s*(<<[\s\S]*?>>)\s*stream\r?\n/g)) {
+                            const dict = stream[1];
+                            const length = dict.match(/\/Length\s+(\d+)(?!\s+\d+\s+R)/)?.[1];
+                            const first = Number(dict.match(/\/First\s+(\d+)/)?.[1]);
+                            if (!/\/Type\s*\/ObjStm/.test(dict) || !length || !first || /\/DecodeParms/.test(dict)) continue;
+                            const start = stream.index + stream[0].length;
+                            let data = bytes.subarray(start, start + Number(length));
+                            if (/\/Filter\s*\/FlateDecode/.test(dict)) {
+                                const inflated = new Blob([data]).stream().pipeThrough(new DecompressionStream("deflate"));
+                                data = new Uint8Array(await new Response(inflated).arrayBuffer());
+                            } else if (/\/Filter/.test(dict)) continue;
+                            const header = latin1(data.subarray(0, first)).trim().split(/\s+/).map(Number);
+                            for (let i = 0; i < header.length; i += 2) {
+                                if (header[i] !== Number(num)) continue;
+                                const end = i + 3 < header.length ? header[i + 3] : data.length - first;
+                                found = latin1(data.subarray(first + header[i + 1], first + end)).trim();
+                            }
+                        }
+                        return found?.startsWith("<<") ? found : null;
+                    }
+
+                    let [, num, gen] = root;
+                    let dict = await dictionary(num, gen);
+                    if (!dict) return bytes;
+                    const preferences = dict.match(/\/ViewerPreferences\s+(\d+)\s+(\d+)\s+R/);
+                    if (preferences) {
+                        [, num, gen] = preferences;
+                        dict = await dictionary(num, gen);
+                        if (!dict) return bytes;
+                        dict = "<< /PrintScaling /None /DisplayDocTitle true" + dict.slice(2);
+                    } else if (/\/ViewerPreferences\s*<</.test(dict)) {
+                        dict = dict.replace(/\/ViewerPreferences\s*<</, "/ViewerPreferences << /PrintScaling /None /DisplayDocTitle true");
+                    } else {
+                        dict = "<< /ViewerPreferences << /PrintScaling /None /DisplayDocTitle true >>" + dict.slice(2);
+                    }
+                    // the new entries win over the ones the PDF had
+                    dict = dict.replace(/(\/DisplayDocTitle true[\s\S]*?)\/PrintScaling\s*\/\w+/, "$1")
+                        .replace(/(\/DisplayDocTitle true[\s\S]*?)\/DisplayDocTitle\s*\w+/, "$1");
+
+                    // the print job is named after the document's title
+                    let hex = "";
+                    for (let i = 0; i < title.length; i++) hex += title.charCodeAt(i).toString(16).padStart(4, "0");
+                    const info = `\n${size[1]} 0 obj\n<< /Title <FEFF${hex}> >>\nendobj\n`;
+
+                    const object = `\n${num} ${gen} obj\n${dict}\nendobj\n`;
+                    const offset = (n) => String(n).padStart(10, "0");
+                    const xref = bytes.length + object.length + info.length;
+                    const update = object + info +
+                        `xref\n${num} 1\n${offset(bytes.length + 1)} ${gen.padStart(5, "0")} n \n` +
+                        `${size[1]} 1\n${offset(bytes.length + object.length + 1)} 00000 n \n` +
+                        `trailer\n<< /Size ${Number(size[1]) + 1} /Root ${root[1]} ${root[2]} R /Info ${size[1]} 0 R /Prev ${startxref[1]} >>\n` +
+                        `startxref\n${xref}\n%%EOF\n`;
+                    const result = new Uint8Array(bytes.length + update.length);
+                    result.set(bytes);
+                    result.set(Uint8Array.from(update, (c) => c.charCodeAt(0)), bytes.length);
+                    return result;
+                }
+            }
+            """;
+
         async public void InitWebView()
         {
             try
@@ -484,6 +614,8 @@ namespace FullStacked
 
                 _ = Windows.System.Launcher.LaunchUriAsync(url);
             };
+
+            await coreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(PrintPdfScript);
 
             coreWebView2.Navigate("http://localhost");
         }

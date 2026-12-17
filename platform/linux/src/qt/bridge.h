@@ -6,6 +6,7 @@
 #include <QThreadPool>
 #include <QWebEnginePage>
 #include <QWebEngineUrlRequestJob>
+#include <functional>
 #include <map>
 #include <mutex>
 #include <string>
@@ -33,10 +34,15 @@ class QtBridge : public QObject {
         // any thread
         void onStreamData(uint32_t streamId, const std::vector<uint8_t> &data);
 
+        // printPdf() of the page: the PDF and the job name (see QtWindow)
+        std::function<void(const QByteArray &, const QString &)> onPrintPdf;
+
     public slots:
         // the reply: the response in base64, empty when the core put a large
         // one on the frame stream or for a sync call (see request /sync/{id})
         QString postMessage(const QString &message);
+        // printPdf(data, { title }) of the page, the PDF in base64
+        void printPdf(const QString &pdfBase64, const QString &title);
 
     private:
         uint8_t ctx;

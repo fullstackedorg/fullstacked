@@ -4,10 +4,18 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
 import android.net.Uri
+import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelFileDescriptor
+import android.graphics.pdf.PdfRenderer
+import android.print.PageRange
+import android.print.PrintDocumentAdapter
+import android.print.PrintDocumentInfo
 import android.print.PrintAttributes
 import android.print.PrintManager
+import android.util.Base64
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.GeolocationPermissions
@@ -18,6 +26,8 @@ import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import java.io.ByteArrayInputStream
+import java.io.File
+import java.io.FileOutputStream
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.webkit.WebViewCompat
@@ -216,31 +226,155 @@ fun createWebView(delegate: FullStackedWebView): WebView {
 }
 
 // window.print() opens Android's print dialog, as in a browser: WebView does
-// nothing on it, the page's print goes to the app
+// nothing on it, the page's print goes to the app. printPdf(data, { title })
+// prints a PDF the page made, every page at its own size (docs/printing.md)
 class WebPrint(private val delegate: FullStackedWebView) {
     companion object {
+        // the print dialog is up (one print at a time, for every window)
+        private var printing = false
+
         fun attach(webView: WebView, delegate: FullStackedWebView) {
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
             webView.addJavascriptInterface(WebPrint(delegate), "fullstackedPrint")
-            WebViewCompat.addDocumentStartJavaScript(
-                webView,
-                "if (window === window.top) window.print = function print() { fullstackedPrint.print() }",
-                setOf("http://localhost")
+            WebViewCompat.addDocumentStartJavaScript(webView, PAGE_SCRIPT, setOf("http://localhost"))
+        }
+
+        private val PAGE_SCRIPT = """
+            if (window === window.top) {
+                window.print = function print() { fullstackedPrint.print() };
+                window.printPdf = async function printPdf(data, options) {
+                    const bytes = new Uint8Array(data instanceof Blob ? await data.arrayBuffer()
+                        : ArrayBuffer.isView(data) ? data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength) : data);
+                    if (String.fromCharCode(...bytes.subarray(0, 5)) !== "%PDF-") throw new TypeError("printPdf: the data is not a PDF");
+                    let binary = "";
+                    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+                    fullstackedPrint.printPdf(btoa(binary), String(options?.title ?? ""));
+                };
+            }
+        """.trimIndent()
+
+        // the media sizes a PDF page can match, else a size of its own
+        private val MEDIA_SIZES = listOf(
+            PrintAttributes.MediaSize.NA_LETTER, PrintAttributes.MediaSize.NA_LEGAL,
+            PrintAttributes.MediaSize.NA_INDEX_4X6, PrintAttributes.MediaSize.NA_INDEX_5X8,
+            PrintAttributes.MediaSize.ISO_A4, PrintAttributes.MediaSize.ISO_A5, PrintAttributes.MediaSize.ISO_A6
+        )
+
+        // widths and heights in points (1/72 in), MediaSize in mils (1/1000 in)
+        private fun mediaSizeOf(width: Int, height: Int): PrintAttributes.MediaSize {
+            val w = width * 1000 / 72
+            val h = height * 1000 / 72
+            val portrait = MEDIA_SIZES.firstOrNull {
+                Math.abs(it.widthMils - minOf(w, h)) <= 20 && Math.abs(it.heightMils - maxOf(w, h)) <= 20
+            } ?: PrintAttributes.MediaSize("fullstacked-pdf", "${width} x ${height} pt", minOf(w, h), maxOf(w, h))
+            return if (w > h) portrait.asLandscape() else portrait.asPortrait()
+        }
+    }
+
+    private val printManager get() = delegate.ctx.getSystemService(Context.PRINT_SERVICE) as PrintManager
+    private val pageTitle get() = delegate.webView.title?.ifEmpty { null } ?: "FullStacked"
+
+    @JavascriptInterface
+    fun print() {
+        Handler(Looper.getMainLooper()).post {
+            if (printing) return@post
+            printing = true
+            val jobName = pageTitle
+            printManager.print(
+                jobName,
+                Finishing(delegate.webView.createPrintDocumentAdapter(jobName)) { printing = false },
+                PrintAttributes.Builder().build()
             )
         }
     }
 
     @JavascriptInterface
-    fun print() {
+    fun printPdf(base64: String, title: String) {
+        val data = try { Base64.decode(base64, Base64.DEFAULT) } catch (e: IllegalArgumentException) { return }
         Handler(Looper.getMainLooper()).post {
-            val webView = delegate.webView
-            val printManager = delegate.ctx.getSystemService(Context.PRINT_SERVICE) as PrintManager
-            val jobName = webView.title?.ifEmpty { null } ?: "FullStacked"
+            if (printing) return@post
+            // the page count and the first page's size, read by Android's PDF renderer
+            val file = File(delegate.ctx.cacheDir, "print.pdf")
+            val (pages, mediaSize) = try {
+                file.writeBytes(data)
+                ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+                    PdfRenderer(fd).use { pdf ->
+                        if (pdf.pageCount == 0) return@post
+                        pdf.openPage(0).use { page -> pdf.pageCount to mediaSizeOf(page.width, page.height) }
+                    }
+                }
+            } catch (e: Exception) {
+                return@post
+            } finally {
+                file.delete()
+            }
+            printing = true
+            val jobName = title.ifEmpty { null } ?: pageTitle
             printManager.print(
                 jobName,
-                webView.createPrintDocumentAdapter(jobName),
-                PrintAttributes.Builder().build()
+                PdfAdapter(jobName, data, pages) { printing = false },
+                PrintAttributes.Builder().setMediaSize(mediaSize).build()
             )
+        }
+    }
+
+    // the PDF as it is: Android's print preview and the printer read its pages
+    private class PdfAdapter(
+        private val name: String,
+        private val data: ByteArray,
+        private val pages: Int,
+        private val finished: () -> Unit
+    ) : PrintDocumentAdapter() {
+        override fun onLayout(
+            oldAttributes: PrintAttributes?, newAttributes: PrintAttributes,
+            cancellationSignal: CancellationSignal?, callback: LayoutResultCallback, extras: Bundle?
+        ) {
+            if (cancellationSignal?.isCanceled == true) {
+                callback.onLayoutCancelled()
+                return
+            }
+            val info = PrintDocumentInfo.Builder(name)
+                .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
+                .setPageCount(pages)
+                .build()
+            // the document is the same for every media
+            callback.onLayoutFinished(info, oldAttributes == null)
+        }
+
+        override fun onWrite(
+            pageRanges: Array<out PageRange>, destination: ParcelFileDescriptor,
+            cancellationSignal: CancellationSignal?, callback: WriteResultCallback
+        ) {
+            try {
+                FileOutputStream(destination.fileDescriptor).use { it.write(data) }
+                callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+            } catch (e: Exception) {
+                callback.onWriteFailed(e.message)
+            }
+        }
+
+        override fun onFinish() = finished()
+    }
+
+    // an adapter that says when its print is over
+    private class Finishing(
+        private val adapter: PrintDocumentAdapter,
+        private val finished: () -> Unit
+    ) : PrintDocumentAdapter() {
+        override fun onStart() = adapter.onStart()
+        override fun onLayout(
+            oldAttributes: PrintAttributes?, newAttributes: PrintAttributes,
+            cancellationSignal: CancellationSignal?, callback: LayoutResultCallback, extras: Bundle?
+        ) = adapter.onLayout(oldAttributes, newAttributes, cancellationSignal, callback, extras)
+
+        override fun onWrite(
+            pageRanges: Array<out PageRange>, destination: ParcelFileDescriptor,
+            cancellationSignal: CancellationSignal?, callback: WriteResultCallback
+        ) = adapter.onWrite(pageRanges, destination, cancellationSignal, callback)
+
+        override fun onFinish() {
+            adapter.onFinish()
+            finished()
         }
     }
 }
