@@ -22,9 +22,11 @@ jobs:
         runs-on: ubuntu-latest
         steps:
             - uses: actions/checkout@v7
-            # The CLI brings its own Node.js. --beta until a stable release ships the CLI archive
-            # (the stable channel falls back to the latest beta meanwhile).
-            - run: curl -fsSL https://files.fullstacked.org/install.sh | bash -s -- --beta --no-modify-path
+            # The CLI brings its own Node.js: the newest release in the release index, whatever the
+            # app channels (release.txt / beta.txt) say.
+            - run: |
+                  version=$(curl -fsSL https://files.fullstacked.org/releases/index.json | jq -r '.releases[0].version')
+                  curl -fsSL https://files.fullstacked.org/install.sh | bash -s -- --version "$version" --no-modify-path
             # Title and description from docs/_config.yml, URL from docs/CNAME, "Edit" links from
             # the GitHub Actions environment.
             - run: ~/.fullstacked/bin/fullstacked docs build docs --out _site
