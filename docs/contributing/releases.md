@@ -22,19 +22,19 @@ flowchart LR
 
 A promoted build drops its `-N`. The promoted commit is tagged `MAJOR.MINOR.PATCH`, with no `v` prefix (`git tag 1.0.0 <commit>`, then `git push origin 1.0.0`), so every stable release can be found and rebuilt from GitHub.
 
-The npm and Linux builds get their version from `getFullVersion` in `version.ts`: the beta version by default, the stable one with `FULLSTACKED_RELEASE=1` (`platform/linux/publish.js --release` sets it). Publishing refuses a beta that isn't on `main`, and a stable release whose commit doesn't carry its `MAJOR.MINOR.PATCH` tag.
+The CLI and Linux builds get their version from `getFullVersion` in `version.ts`: the beta version by default, the stable one with `FULLSTACKED_RELEASE=1` (`--release` on `platform/node/publish-cli.ts` and `platform/linux/publish.js` sets it). Publishing refuses a beta that isn't on `main`, and a stable release whose commit doesn't carry its `MAJOR.MINOR.PATCH` tag.
 
 After a release, the next change bumps the version in `package.json` by its impact on existing projects. MINOR is for changes a project may need to adapt to: new features, changed behavior, removed APIs. PATCH is for fixes and internal changes that leave projects as they are. MAJOR marks a new generation of FullStacked, like v1. Builds after that are betas of the next version (`1.0.1-N` or `1.1.0-N`).
 
 ## Platforms
 
-| Platform   | Beta                                                                                   | Stable                                                                       |
-| ---------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Apple      | [TestFlight](https://testflight.apple.com/join/aZx98BHH)                               | [App Store](https://apps.apple.com/us/app/fullstacked/id6827837091)          |
-| Android    | Google Play test tracks ([join](https://play.google.com/apps/testing/org.fullstacked)) | [Google Play](https://play.google.com/store/apps/details?id=org.fullstacked) |
-| Windows    | Microsoft Store, unlisted app                                                          | Microsoft Store, listed app                                                  |
-| Linux      | `files.fullstacked.org`, pointed to by `beta.txt`                                      | `files.fullstacked.org`, by `release.txt`                                    |
-| Node (npm) | dist-tag `beta`                                                                        | dist-tag `latest`                                                            |
+| Platform | Beta                                                                                   | Stable                                                                       |
+| -------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Apple    | [TestFlight](https://testflight.apple.com/join/aZx98BHH)                               | [App Store](https://apps.apple.com/us/app/fullstacked/id6827837091)          |
+| Android  | Google Play test tracks ([join](https://play.google.com/apps/testing/org.fullstacked)) | [Google Play](https://play.google.com/store/apps/details?id=org.fullstacked) |
+| Windows  | Microsoft Store, unlisted app                                                          | Microsoft Store, listed app                                                  |
+| Linux    | `files.fullstacked.org`, pointed to by `beta.txt`                                      | `files.fullstacked.org`, by `release.txt`                                    |
+| CLI      | `files.fullstacked.org`, `beta` in `releases/index.json`                               | `files.fullstacked.org`, `stable` in `releases/index.json`                   |
 
 ### Apple
 
@@ -69,20 +69,47 @@ Two plain-text files name each channel's current version: `releases/beta.txt` an
 
 dpkg sorts a version without a revision below the same version with one: `1.0.0` comes before `1.0.0-1860`. Moving a beta install to the stable package of the same version is a downgrade for apt.
 
-### Node (npm)
+### CLI
 
-The `fullstacked` package and its six prebuilt cores, `@fullstacked/<platform>-<arch>` (darwin, linux and win32, on arm64 and x64), all get the same version. Betas are published as `MAJOR.MINOR.PATCH-N` with the `beta` dist-tag. Stable releases are published as `MAJOR.MINOR.PATCH` with the `latest` dist-tag. npm can't rename a version, so promoting publishes the tagged commit again, built with `FULLSTACKED_RELEASE=1`.
+The CLI is one archive per platform (darwin, linux and win32, on arm64 and x64), built by `platform/node/build-cli.ts` from the cores of each host. Each holds the official Node.js it runs on (`NODE_VERSION`, unmodified, so it keeps the Node.js project's signature), the CLI with its npm dependencies and core, and the `fullstacked docs` tool (`tools/docs`):
 
-Every version goes through npm's [staged publishing](https://docs.npmjs.com/staged-publishing): `npm stage publish --tag <beta|latest>` uploads it without making it public, then a maintainer approves it with 2FA (`npm stage approve <stage-id>`, or on npmjs.com). The six `@fullstacked/*` packages are approved before `fullstacked`, whose `optionalDependencies` pin them at the same version. Staging needs npm 11.15 and Node 22.14 or later. `npm stage publish` runs the same `prepack` and `postpublish` scripts as `npm publish`.
-
-```bash
-npm install -g fullstacked@beta
+```text
+https://files.fullstacked.org/releases/<version>/fullstacked-cli-<version>-<platform>-<arch>.<tar.gz|tar.xz|zip>
 ```
 
-```bash
-npm install -g fullstacked
+Every archive has its `.sha256` next to it. `platform/node/publish-cli.ts` uploads the six, the two installers (`install.sh` and `install.ps1`, at the bucket root), then `releases/index.json`, which lists every released version, newest first, with its channel, commit, date and archives:
+
+```json
+{
+    "channels": { "beta": "1.0.2-1953", "stable": "1.0.1" },
+    "releases": [
+        {
+            "version": "1.0.2-1953",
+            "channel": "beta",
+            "commit": "<sha>",
+            "date": "<ISO date>",
+            "cli": {
+                "darwin-arm64": {
+                    "tar.xz": { "url": "…", "sha256": "…", "size": 0 }
+                }
+            }
+        }
+    ]
+}
 ```
 
-In semver, `1.0.0-1860` sorts below `1.0.0`, so a range like `^1.0.0` only matches stable releases.
+The index goes up after the archives and before `publish.js` moves `beta.txt` or `release.txt`, so nothing names a version whose files aren't there. The installers read `release.txt` (`beta.txt` with `--beta`) and FullStacked Cloud reads the index to know which runtimes are released. Promoting runs `publish-cli.ts --release` on the tagged commit: it uploads the archives under `releases/MAJOR.MINOR.PATCH/` and sets the `stable` channel.
 
-The six `@fullstacked/*` packages are reproducible: see [Reproducible builds](reproducible-builds.md) to check a published one against its commit.
+```bash
+curl -fsSL https://files.fullstacked.org/install.sh | bash
+```
+
+```powershell
+irm https://files.fullstacked.org/install.ps1 | iex
+```
+
+The archives are reproducible: see [Reproducible builds](reproducible-builds.md) to check one against its commit.
+
+### npm
+
+FullStacked was published to npm up to `1.0.2-1947` (`fullstacked` and its six `@fullstacked/<platform>-<arch>` cores, betas on the `beta` dist-tag, stable releases on `latest`). Those versions stay there; releases since are CLI archives only.

@@ -16,8 +16,7 @@
 </p>
 
 <p align="center">
-  <a href="https://www.npmjs.com/package/fullstacked"><img alt="npm" src="https://img.shields.io/npm/v/fullstacked?label=npm&color=38BDF8"></a>
-  <a href="https://www.npmjs.com/package/fullstacked?activeTab=versions"><img alt="npm beta" src="https://img.shields.io/npm/v/fullstacked/beta?label=npm%20beta&color=38BDF8"></a>
+  <a href="#install-the-cli"><img alt="CLI" src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Ffiles.fullstacked.org%2Freleases%2Findex.json&query=%24.releases%5B0%5D.version&label=cli&color=38BDF8"></a>
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-38BDF8"></a>
   <img alt="Platforms" src="https://img.shields.io/badge/platforms-iOS%20%C2%B7%20Android%20%C2%B7%20macOS%20%C2%B7%20Windows%20%C2%B7%20Linux-0B1328">
 </p>
@@ -49,15 +48,19 @@ Your UI and your logic run in the same JavaScript context, bridged to a native c
 
 ## Get started
 
-From `npm install` to your phone: build locally, push to Git, run it on every device.
+From your editor to your phone: build locally, push to Git, run it on every device.
 
-**1. Install.** Add FullStacked to any JavaScript or TypeScript project.
+**1. Install the CLI.** It brings its own Node.js: nothing else to install. On macOS and Linux:
 
 ```sh
-npm i fullstacked
+curl -fsSL https://files.fullstacked.org/install.sh | bash
 ```
 
-Or `npm i fullstacked@beta` for the latest beta.
+On Windows, in PowerShell:
+
+```powershell
+irm https://files.fullstacked.org/install.ps1 | iex
+```
 
 **2. Write `index.tsx`.** Use Node.js and browser APIs in the same file.
 
@@ -67,8 +70,8 @@ import { createRoot } from "react-dom/client";
 import fs from "node:fs";
 
 function App() {
-  const message = fs.readFileSync("message.txt", "utf8");
-  return <h1>{message}</h1>;
+    const message = fs.readFileSync("message.txt", "utf8");
+    return <h1>{message}</h1>;
 }
 
 const root = document.createElement("div");
@@ -79,7 +82,7 @@ createRoot(root).render(<App />);
 **3. Run it.** Bundle and run with one command.
 
 ```sh
-npx fullstacked
+fullstacked
 ```
 
 **4. Push.** Any Git host works. No CI, no deploy step.
@@ -100,7 +103,7 @@ fullstacked
 
 ### Build with your coding agent
 
-A FullStacked project is a normal JavaScript project, so Claude Code, Cursor or any coding agent works in it as is. Ask for what you want, mention FullStacked and `index.tsx`, then run `npx fullstacked` to see the result. The [docs](https://docs.fullstacked.org) list every Node.js module that's available, so point your agent there before it reaches for one.
+A FullStacked project is a normal JavaScript project, so Claude Code, Cursor or any coding agent works in it as is. Ask for what you want, mention FullStacked and `index.tsx`, then run `fullstacked` to see the result. The [docs](https://docs.fullstacked.org) list every Node.js module that's available, so point your agent there before it reaches for one.
 
 ## When FullStacked isn't the right fit
 
@@ -110,29 +113,50 @@ A FullStacked project is a normal JavaScript project, so Claude Code, Cursor or 
 
 ## Download
 
-Add FullStacked to your projects and get it on every device. It opens on a shell: clone a repository and run it.
+Install the CLI on your computer and get the app on every device. The app opens on a shell: clone a repository and run it.
 
 **Stable** releases are the ones to use.
 
-| Platform | Stable |
-| :--- | :--- |
-| Node.js package (macOS, Windows, Linux · x64, arm64) | `npm i fullstacked` · [npm](https://www.npmjs.com/package/fullstacked) |
-| iPhone, iPad and Mac | [App Store](https://apps.apple.com/us/app/fullstacked/id6827837091) |
-| Windows 10 and 11 | [Microsoft Store](https://apps.microsoft.com/detail/9P1TF0N0VHNC) |
-| Android and ChromeOS | [Google Play](https://play.google.com/store/apps/details?id=org.fullstacked) |
-| Linux (x64, arm64 · GTK or Qt) | [All Linux builds](https://fullstacked.org/download) |
+| Platform                                 | Stable                                                                       |
+| :--------------------------------------- | :--------------------------------------------------------------------------- |
+| CLI (macOS, Linux, Windows · x64, arm64) | [Install the CLI](#install-the-cli)                                          |
+| iPhone, iPad and Mac                     | [App Store](https://apps.apple.com/us/app/fullstacked/id6827837091)          |
+| Windows 10 and 11                        | [Microsoft Store](https://apps.microsoft.com/detail/9P1TF0N0VHNC)            |
+| Android and ChromeOS                     | [Google Play](https://play.google.com/store/apps/details?id=org.fullstacked) |
+| Linux (x64, arm64 · GTK or Qt)           | [All Linux builds](https://fullstacked.org/download)                         |
 
 **Beta** builds ship from every change to `main`, to try what's next before it's released.
 
-| Platform | Beta |
-| :--- | :--- |
-| Node.js package | `npm i fullstacked@beta` · [npm](https://www.npmjs.com/package/fullstacked?activeTab=versions) |
-| iPhone, iPad and Mac | [TestFlight](https://testflight.apple.com/join/aZx98BHH) |
-| Windows 10 and 11 | [Microsoft Store (beta)](https://apps.microsoft.com/detail/9N9BCQSWWZ79) |
+| Platform             | Beta                                                                                                                                                               |
+| :------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CLI                  | [Install the CLI](#install-the-cli) with `--beta`                                                                                                                  |
+| iPhone, iPad and Mac | [TestFlight](https://testflight.apple.com/join/aZx98BHH)                                                                                                           |
+| Windows 10 and 11    | [Microsoft Store (beta)](https://apps.microsoft.com/detail/9N9BCQSWWZ79)                                                                                           |
 | Android and ChromeOS | [Join the tester program](https://play.google.com/apps/testing/org.fullstacked), then [Google Play](https://play.google.com/store/apps/details?id=org.fullstacked) |
-| Linux | [All Linux builds](https://fullstacked.org/download) |
+| Linux                | [All Linux builds](https://fullstacked.org/download)                                                                                                               |
 
 See [Releases](https://docs.fullstacked.org/contributing/releases) for how versions and channels work.
+
+### Install the CLI
+
+```sh
+curl -fsSL https://files.fullstacked.org/install.sh | bash
+```
+
+```powershell
+irm https://files.fullstacked.org/install.ps1 | iex
+```
+
+Each release of the CLI is one archive per platform: the CLI with the official Node.js it runs on and the `fullstacked docs` tool. The installer picks yours, checks its SHA-256, unpacks it in `~/.fullstacked` (`%LOCALAPPDATA%\fullstacked` on Windows) and adds its `bin` to your `PATH`. Run it again to update.
+
+- **Beta:** `curl -fsSL https://files.fullstacked.org/install.sh | bash -s -- --beta`, or `$env:FULLSTACKED_BETA=1` before `irm … | iex`.
+- **A version:** `--version 1.0.2-1953`, or `$env:FULLSTACKED_VERSION`.
+- **Leave your `PATH` alone:** `--no-modify-path`, or `$env:FULLSTACKED_NO_MODIFY_PATH=1`.
+- **By hand:** every archive and its `.sha256` are listed in [releases/index.json](https://files.fullstacked.org/releases/index.json).
+
+On Windows the CLI's own files aren't code-signed yet; the Node.js in it is signed by the OpenJS Foundation. The installer downloads with PowerShell, so the files carry no "downloaded from the internet" mark and SmartScreen doesn't stop them. A `.zip` opened by hand does carry it: unblock it (`Unblock-File`) before you extract it.
+
+FullStacked 1.0.2-1947 is the last version published to npm. `npm i fullstacked` still installs it, and releases since are CLI archives only.
 
 If a project takes over FullStacked, <kbd>Cmd+Shift+T</kbd> (Apple), <kbd>Ctrl+Shift+T</kbd> (Windows, Linux, Android) or holding three fingers on a touch screen for 1.5s restarts it on the shell in [safe mode](https://docs.fullstacked.org/getting-started#safe-mode).
 
@@ -140,15 +164,15 @@ If a project takes over FullStacked, <kbd>Cmd+Shift+T</kbd> (Apple), <kbd>Ctrl+S
 
 Projects import Node's built-in modules as they would in Node (`node:` prefix or not). The runtime serves them from `core/internal/bundle/lib`, TypeScript written for the webview, with no npm shim: what needs the system or heavy computation calls the Go core. Database drivers like `pg`, `ioredis` and `mongodb` work as-is.
 
-| Module | Runs in |
-| --- | --- |
-| `assert`, `buffer`, `console`, `constants`, `diagnostics_channel`, `events`, `perf_hooks`, `querystring`, `stream` (+ `/promises`, `/web`, `/consumers`), `string_decoder`, `timers` (+ `/promises`), `url`, `util` (+ `/types`) | the page, in TypeScript |
-| `fs` (+ `/promises`), `net`, `dgram`, `dns` (+ `/promises`), `os`, `path`, `process` | the core: files, sockets and the system |
-| `crypto` | MD5, SHA-1, SHA-2, HMAC, AES-CTR, ChaCha20 and random bytes in TypeScript; other ciphers (GCM, CBC, ChaCha20-Poly1305, 3DES), keys, signatures, DH/ECDH and the KDFs in the core |
-| `zlib` | the core (deflate, gzip, brotli; the callback forms and streams off the page's thread); `crc32` in TypeScript |
-| `worker_threads`, `readline` (+ `/promises`), `tty` | the page (`worker_threads` over the webview's web workers) |
-| `http`, `https`, `http2`, `tls` | not available (use `fetch`) |
-| `child_process`, `async_hooks`, `module`, `vm`, `v8`, `sqlite` | not available |
+| Module                                                                                                                                                                                                                           | Runs in                                                                                                                                                                          |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `assert`, `buffer`, `console`, `constants`, `diagnostics_channel`, `events`, `perf_hooks`, `querystring`, `stream` (+ `/promises`, `/web`, `/consumers`), `string_decoder`, `timers` (+ `/promises`), `url`, `util` (+ `/types`) | the page, in TypeScript                                                                                                                                                          |
+| `fs` (+ `/promises`), `net`, `dgram`, `dns` (+ `/promises`), `os`, `path`, `process`                                                                                                                                             | the core: files, sockets and the system                                                                                                                                          |
+| `crypto`                                                                                                                                                                                                                         | MD5, SHA-1, SHA-2, HMAC, AES-CTR, ChaCha20 and random bytes in TypeScript; other ciphers (GCM, CBC, ChaCha20-Poly1305, 3DES), keys, signatures, DH/ECDH and the KDFs in the core |
+| `zlib`                                                                                                                                                                                                                           | the core (deflate, gzip, brotli; the callback forms and streams off the page's thread); `crc32` in TypeScript                                                                    |
+| `worker_threads`, `readline` (+ `/promises`), `tty`                                                                                                                                                                              | the page (`worker_threads` over the webview's web workers)                                                                                                                       |
+| `http`, `https`, `http2`, `tls`                                                                                                                                                                                                  | not available (use `fetch`)                                                                                                                                                      |
+| `child_process`, `async_hooks`, `module`, `vm`, `v8`, `sqlite`                                                                                                                                                                   | not available                                                                                                                                                                    |
 
 `fetch` and `WebSocket` go through the core as well, and `DOMParser` is provided in workers, where the webview has none. More in the [docs](https://docs.fullstacked.org).
 
