@@ -2,10 +2,11 @@ package git
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"fullstackedorg/fullstacked/internal/gittest"
 )
 
 func TestSetConfig(t *testing.T) {
@@ -13,18 +14,12 @@ func TestSetConfig(t *testing.T) {
 	work := filepath.Join(o.root, "work")
 	gitConfig := func(args ...string) string {
 		t.Helper()
-		cmd := exec.Command("git", append([]string{"config", "--local"}, args...)...)
-		cmd.Dir = work
-		out, err := cmd.Output()
-		if err != nil {
-			t.Errorf("git config %v: %v", args, err)
-		}
-		return strings.TrimSuffix(string(out), "\n")
+		return gittest.Run(t, work, append([]string{"config", "--local"}, args...)...)
 	}
 
 	// what go-git has no field for, or reads in another way
-	gitCLI(t, work, "config", "remote.origin.pushurl", "https://example.com/push.git")
-	gitCLI(t, work, "config", "--add", "remote.origin.fetch", "+refs/notes/*:refs/notes/*")
+	gittest.Run(t, work, "config", "remote.origin.pushurl", "https://example.com/push.git")
+	gittest.Run(t, work, "config", "--add", "remote.origin.fetch", "+refs/notes/*:refs/notes/*")
 
 	for _, set := range [][2]string{
 		{"remote.origin.url", "https://example.com/a.git"},
@@ -80,7 +75,7 @@ func TestSetConfigRemote(t *testing.T) {
 // a worktree has the config of its repository
 func TestSetConfigWorktree(t *testing.T) {
 	o := newOutsideTest(t)
-	gitCLI(t, filepath.Join(o.root, "work"), "worktree", "add", filepath.Join(o.root, "tree"))
+	gittest.Run(t, filepath.Join(o.root, "work"), "worktree", "add", filepath.Join(o.root, "tree"))
 	o.works("setConfig", SetConfig, "tree", "user.name", "Tree")
 	if config := readTestFile(t, filepath.Join(o.root, "work", ".git", "config")); !strings.Contains(config, "name = Tree") {
 		t.Errorf("config: %s", config)

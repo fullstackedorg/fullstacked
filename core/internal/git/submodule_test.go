@@ -2,30 +2,14 @@ package git
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 
+	"fullstackedorg/fullstacked/internal/gittest"
 	"fullstackedorg/fullstacked/types"
 )
-
-// gitCLI runs the git command line in dir; fixtures with submodules are
-// written by git itself, so the runtime reads what users push
-func gitCLI(t *testing.T, dir string, args ...string) {
-	t.Helper()
-	cmd := exec.Command("git", append([]string{
-		"-c", "protocol.file.allow=always",
-		"-c", "user.name=Test",
-		"-c", "user.email=test@example.com",
-		"-c", "init.defaultBranch=main",
-	}, args...)...)
-	cmd.Dir = dir
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
-	}
-}
 
 // runSubmoduleUpdate runs `git submodule update` and returns its output
 func runSubmoduleUpdate(t *testing.T, ctx *types.Context, stream *types.StoredStream, dir string, init, recursive bool) (string, error) {
@@ -40,19 +24,15 @@ func runSubmoduleUpdate(t *testing.T, ctx *types.Context, stream *types.StoredSt
 // clone, pull and checkout leave submodules alone, like git; submodule update
 // follows `git submodule update [--init] [--recursive]`.
 func TestSubmodules(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not installed")
-	}
-
 	root := t.TempDir()
 	remote := func(name string) string {
 		dir := filepath.Join(root, name+".git")
-		gitCLI(t, root, "init", "--bare", "-b", "main", dir)
+		gittest.Run(t, root, "init", "--bare", "-b", "main", dir)
 		return dir
 	}
 	work := func(name, remoteDir string) string {
 		dir := filepath.Join(root, "work", name)
-		gitCLI(t, root, "clone", remoteDir, dir)
+		gittest.Run(t, root, "clone", remoteDir, dir)
 		return dir
 	}
 	commitPush := func(dir, file, content string) {
@@ -61,9 +41,9 @@ func TestSubmodules(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		gitCLI(t, dir, "add", "-A")
-		gitCLI(t, dir, "commit", "-m", "update")
-		gitCLI(t, dir, "push", "origin", "HEAD:main")
+		gittest.Run(t, dir, "add", "-A")
+		gittest.Run(t, dir, "commit", "-m", "update")
+		gittest.Run(t, dir, "push", "origin", "HEAD:main")
 	}
 
 	// top -> lib/mid (absolute url) -> leaf (relative url)
@@ -71,13 +51,13 @@ func TestSubmodules(t *testing.T) {
 	leaf := work("leaf", leafRemote)
 	commitPush(leaf, "leaf.txt", "v1")
 	mid := work("mid", midRemote)
-	gitCLI(t, mid, "submodule", "add", "../leaf.git", "leaf")
+	gittest.Run(t, mid, "submodule", "add", "../leaf.git", "leaf")
 	commitPush(mid, "", "")
 	top := work("top", topRemote)
-	gitCLI(t, top, "submodule", "add", midRemote, "lib/mid")
+	gittest.Run(t, top, "submodule", "add", midRemote, "lib/mid")
 	commitPush(top, "", "")
-	gitCLI(t, top, "tag", "v1")
-	gitCLI(t, top, "push", "origin", "v1")
+	gittest.Run(t, top, "tag", "v1")
+	gittest.Run(t, top, "push", "origin", "v1")
 
 	localDir := filepath.Join(t.TempDir(), "clone")
 	ctx, stream := mockStreamContext(t, localDir)
@@ -135,9 +115,9 @@ func TestSubmodules(t *testing.T) {
 
 	// every level moves to a new commit; pull leaves submodules behind
 	commitPush(leaf, "leaf.txt", "v2")
-	gitCLI(t, mid, "submodule", "update", "--remote", "leaf")
+	gittest.Run(t, mid, "submodule", "update", "--remote", "leaf")
 	commitPush(mid, "", "")
-	gitCLI(t, top, "submodule", "update", "--remote", "--recursive", "lib/mid")
+	gittest.Run(t, top, "submodule", "update", "--remote", "--recursive", "lib/mid")
 	commitPush(top, "", "")
 
 	s, err = pull(ctx, localDir, "")

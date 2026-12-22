@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"fullstackedorg/fullstacked/internal/gittest"
 )
 
 // Alternates that lead back to a repository they come from: go-git goes around
@@ -24,7 +26,7 @@ func TestAlternatesCycle(t *testing.T) {
 		},
 		"several repositories": func(o *outsideTest, dotGit string) {
 			for _, name := range []string{"b", "c"} {
-				gitCLI(o.t, o.root, "init", "--bare", name+".git")
+				gittest.Run(o.t, o.root, "init", "--bare", name+".git")
 			}
 			next := map[string]string{"work/.git": "b.git", "b.git": "c.git", "c.git": "work/.git"}
 			for from, to := range next {
@@ -68,8 +70,8 @@ func TestAlternatesCycle(t *testing.T) {
 // a repository that is in one included.
 func TestAlternatesStillWork(t *testing.T) {
 	o := newOutsideTest(t)
-	gitCLI(t, o.root, "init", "--bare", "b.git")
-	gitCLI(t, o.root, "init", "project")
+	gittest.Run(t, o.root, "init", "--bare", "b.git")
+	gittest.Run(t, o.root, "init", "project")
 	project := filepath.Join(o.root, "project", ".git")
 	head := readTestFile(t, filepath.Join(o.root, "work", ".git", "refs", "heads", "main"))
 	o.write(filepath.Join(project, "refs", "heads", "main"), head)

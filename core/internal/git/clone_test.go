@@ -8,13 +8,15 @@ import (
 	"path/filepath"
 	"testing"
 
+	"fullstackedorg/fullstacked/internal/gittest"
+
 	"github.com/go-git/go-git/v6/plumbing/transport"
 )
 
 // CloneRepo returns the error of the clone, and leaves nothing of it
 func TestCloneRepoErrors(t *testing.T) {
 	o := newOutsideTest(t)
-	gitCLI(t, o.root, "init", "--bare", "empty.git")
+	gittest.Run(t, o.root, "init", "--bare", "empty.git")
 	status := func(code int) string {
 		server := httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, _ *nethttp.Request) {
 			w.WriteHeader(code)

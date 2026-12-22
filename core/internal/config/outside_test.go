@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"fullstackedorg/fullstacked/internal/gittest"
 	"fullstackedorg/fullstacked/types"
 )
 
@@ -155,36 +156,22 @@ func TestConfigLinkedFolder(t *testing.T) {
 // folder, and are carried over. No project can make such a folder outside, it
 // names the project's own.
 func TestConfigCarriesOver(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not installed")
-	}
-	git := func(dir string, args ...string) string {
-		t.Helper()
-		cmd := exec.Command("git", append([]string{"-c", "protocol.file.allow=always", "-c", "user.name=Test", "-c", "user.email=test@example.com"}, args...)...)
-		cmd.Dir = dir
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			t.Fatalf("git %s: %v\n%s", strings.Join(args, " "), err, out)
-		}
-		return strings.TrimSpace(string(out))
-	}
-
 	for _, kind := range []string{"worktree", "submodule"} {
 		t.Run(kind, func(t *testing.T) {
 			c := newConfigTest(t)
 			os.RemoveAll(c.root)
 			workspace := filepath.Dir(c.root)
 			main := filepath.Join(workspace, "main")
-			git(workspace, "init", main)
-			git(main, "commit", "--allow-empty", "-m", "first")
+			gittest.Run(t, workspace, "init", main)
+			gittest.Run(t, main, "commit", "--allow-empty", "-m", "first")
 			if kind == "worktree" {
-				git(main, "worktree", "add", c.root)
+				gittest.Run(t, main, "worktree", "add", c.root)
 			} else {
-				git(workspace, "init", "top")
-				git(filepath.Join(workspace, "top"), "submodule", "add", main, "app")
+				gittest.Run(t, workspace, "init", "top")
+				gittest.Run(t, filepath.Join(workspace, "top"), "submodule", "add", main, "app")
 				c.root = filepath.Join(workspace, "top", "app")
 			}
-			gitDir := git(c.root, "rev-parse", "--absolute-git-dir")
+			gitDir := gittest.Run(t, c.root, "rev-parse", "--absolute-git-dir")
 			settings := filepath.Join(gitDir, "config.json")
 			c.write(settings, `{"theme":"dark","old":"yes"}`)
 
@@ -200,7 +187,7 @@ func TestConfigCarriesOver(t *testing.T) {
 				t.Errorf("written outside: %s", got)
 			}
 			// git doesn't see them, the CLI and the project see the same
-			if status := git(c.root, "status", "--porcelain"); status != "" {
+			if status := gittest.Run(t, c.root, "status", "--porcelain"); status != "" {
 				t.Errorf("git status: %s", status)
 			}
 			c.expect(true, "new", "yes")

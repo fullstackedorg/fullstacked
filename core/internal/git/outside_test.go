@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"fullstackedorg/fullstacked/internal/gittest"
 	"fullstackedorg/fullstacked/types"
 )
 
@@ -29,20 +30,17 @@ type outsideTest struct {
 // its own app/repo.git and app/work, a clone of it.
 func newOutsideTest(t *testing.T) *outsideTest {
 	t.Helper()
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("git not installed")
-	}
 	workspace := t.TempDir()
 	o := &outsideTest{t: t, root: filepath.Join(workspace, "app"), outside: filepath.Join(workspace, "outside")}
 	for dir, content := range map[string]string{o.root: "OWN", o.outside: "SECRET"} {
 		o.mkdir(filepath.Join(dir, "empty"))
 		bare, work := filepath.Join(dir, "repo.git"), filepath.Join(dir, "work")
-		gitCLI(t, dir, "init", "--bare", "-b", "main", bare)
-		gitCLI(t, dir, "clone", bare, work)
+		gittest.Run(t, dir, "init", "--bare", "-b", "main", bare)
+		gittest.Run(t, dir, "clone", bare, work)
 		o.write(filepath.Join(work, strings.ToLower(content)+".txt"), content)
-		gitCLI(t, work, "add", "-A")
-		gitCLI(t, work, "commit", "-m", content)
-		gitCLI(t, work, "push", "origin", "HEAD:main")
+		gittest.Run(t, work, "add", "-A")
+		gittest.Run(t, work, "commit", "-m", content)
+		gittest.Run(t, work, "push", "origin", "HEAD:main")
 	}
 	o.ctx, o.stream = mockStreamContext(t, o.root)
 	o.ctx.Host = false // a project, not the CLI
@@ -196,7 +194,7 @@ func TestOutsideClone(t *testing.T) {
 	o.refused("clone through a link", Clone, filepath.Join(o.root, "there", "repo.git"), "g")
 	o.write(filepath.Join(o.root, "file", ".git"), "gitdir: "+remote+"\n")
 	o.refused("clone a .git file", Clone, filepath.Join(o.root, "file"), "h")
-	gitCLI(t, o.root, "init", "--bare", "linked.git")
+	gittest.Run(t, o.root, "init", "--bare", "linked.git")
 	os.RemoveAll(filepath.Join(o.root, "linked.git", "objects"))
 	o.link(filepath.Join(remote, "objects"), filepath.Join(o.root, "linked.git", "objects"))
 	o.write(filepath.Join(o.root, "linked.git", "refs", "heads", "main"), readTestFile(t, filepath.Join(remote, "refs", "heads", "main")))
@@ -327,10 +325,10 @@ func TestOutsideAlternates(t *testing.T) {
 func TestOutsideRemote(t *testing.T) {
 	for name, configure := range map[string]func(o *outsideTest){
 		"path": func(o *outsideTest) {
-			gitCLI(o.t, filepath.Join(o.root, "work"), "remote", "set-url", "origin", filepath.Join(o.outside, "repo.git"))
+			gittest.Run(o.t, filepath.Join(o.root, "work"), "remote", "set-url", "origin", filepath.Join(o.outside, "repo.git"))
 		},
 		"insteadOf": func(o *outsideTest) {
-			gitCLI(o.t, filepath.Join(o.root, "work"), "config", "url."+filepath.Join(o.outside, "repo.git")+".insteadOf", filepath.Join(o.root, "repo.git"))
+			gittest.Run(o.t, filepath.Join(o.root, "work"), "config", "url."+filepath.Join(o.outside, "repo.git")+".insteadOf", filepath.Join(o.root, "repo.git"))
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -352,9 +350,9 @@ func TestOutsideRemote(t *testing.T) {
 func TestOutsideSubmodule(t *testing.T) {
 	o := newOutsideTest(t)
 	work := filepath.Join(o.root, "work")
-	gitCLI(t, work, "submodule", "add", filepath.Join(o.outside, "repo.git"), "sub")
-	gitCLI(t, work, "commit", "-m", "submodule")
-	gitCLI(t, work, "push", "origin", "HEAD:main")
+	gittest.Run(t, work, "submodule", "add", filepath.Join(o.outside, "repo.git"), "sub")
+	gittest.Run(t, work, "commit", "-m", "submodule")
+	gittest.Run(t, work, "push", "origin", "HEAD:main")
 	o.unchanged()
 
 	o.works("clone", Clone, filepath.Join(o.root, "repo.git"), "clone")
@@ -383,9 +381,7 @@ func TestOutsideWorktree(t *testing.T) {
 
 	if _, err := o.call(Add, "work", "work/secret.txt"); err == nil {
 		o.works("commit", Commit, "work", "stolen", author)
-		cmd := exec.Command("git", "show", "HEAD:work/secret.txt")
-		cmd.Dir = work
-		if content, _ := cmd.Output(); strings.Contains(string(content), "SECRET") {
+		if content := gittest.Run(t, work, "show", "HEAD:work/secret.txt"); strings.Contains(content, "SECRET") {
 			t.Error("add read through a link")
 		}
 	}
@@ -398,9 +394,9 @@ func TestInsideStillWorks(t *testing.T) {
 	o := newOutsideTest(t)
 	work := filepath.Join(o.root, "work")
 	remote := filepath.Join(o.root, "repo.git")
-	gitCLI(t, work, "submodule", "add", "../repo.git", "sub")
-	gitCLI(t, work, "commit", "-m", "submodule")
-	gitCLI(t, work, "push", "origin", "HEAD:main")
+	gittest.Run(t, work, "submodule", "add", "../repo.git", "sub")
+	gittest.Run(t, work, "commit", "-m", "submodule")
+	gittest.Run(t, work, "push", "origin", "HEAD:main")
 
 	hasOwn := func(name string) {
 		t.Helper()
@@ -429,7 +425,7 @@ func TestInsideStillWorks(t *testing.T) {
 	o.works("branch", Branch, "work")
 
 	// a worktree of a repository of the project
-	gitCLI(t, work, "worktree", "add", filepath.Join(o.root, "tree"))
+	gittest.Run(t, work, "worktree", "add", filepath.Join(o.root, "tree"))
 	o.works("log of a worktree", Log, "tree", 10.0)
 	o.works("status of a worktree", Status, "tree")
 
@@ -465,7 +461,7 @@ func TestOutsideFromTheCLI(t *testing.T) {
 		t.Errorf("secret.txt: %q", got)
 	}
 	o.works("fetch", Fetch, "clone")
-	gitCLI(t, filepath.Join(o.outside, "work"), "worktree", "add", filepath.Join(o.root, "tree"))
+	gittest.Run(t, filepath.Join(o.outside, "work"), "worktree", "add", filepath.Join(o.root, "tree"))
 	o.works("log of a worktree", Log, "tree", 10.0)
 
 	// which a project can't: the worktree's repository is outside
