@@ -1,4 +1,4 @@
-// stream.Writable (lib/internal/streams/writable.js, Node 24): one plain
+// stream.Writable (lib/internal/streams/writable.js, Node 26): one plain
 // state object per stream (`_writableState`: `ending`, `ended`, `finished`,
 // `needDrain`, `length`, `finalCalled`...), deferrals on the microtask queue
 // of ./utils.ts.
@@ -257,6 +257,62 @@ proto.setDefaultEncoding = function (this: any, encoding: any) {
 };
 
 // _write() now, or into the buffer behind the write in progress
+// Writable.writeKnownBuffer(stream, chunk) (Node 26): pipe()'s shortcut
+// for a lone Buffer, _write() straight away when the stream is idle and
+// nothing else can be in the way; undefined when it declines, for the
+// caller to go through write()
+function writeKnownBuffer(stream: any, chunk: any) {
+    const state: WritableState = stream._writableState;
+    if (
+        state == null ||
+        state.length !== 0 ||
+        !(chunk instanceof Buffer) ||
+        stream.write !== proto.write
+    ) {
+        return undefined;
+    }
+    if (
+        !state.constructed ||
+        state.objectMode ||
+        state.destroyed ||
+        state.errored ||
+        state.sync ||
+        state.ending ||
+        state.ended ||
+        state.finished ||
+        state.writing ||
+        state.corked ||
+        state.bufferedRequestCount > 0 ||
+        state.needDrain ||
+        state.writecb !== null ||
+        state.expectWriteCb ||
+        state.bufferProcessing ||
+        state.finalCalled ||
+        state.prefinished ||
+        state.onFinished !== null ||
+        state.errorEmitted
+    ) {
+        return undefined;
+    }
+
+    const len = chunk.length;
+    state.pendingcb++;
+    state.length = len;
+    state.writelen = len;
+    state.writing = state.sync = state.expectWriteCb = true;
+    stream._write(chunk, "buffer", state.onwrite);
+    state.sync = false;
+
+    const ret = state.length < state.highWaterMark || state.length === 0;
+    if (!ret) state.needDrain = true;
+    return ret && !state.destroyed && !state.errored;
+}
+
+Object.defineProperty(Writable, "writeKnownBuffer", {
+    value: writeKnownBuffer,
+    enumerable: false
+});
+
 function writeOrBuffer(
     stream: any,
     state: WritableState,

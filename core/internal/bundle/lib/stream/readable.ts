@@ -1,4 +1,4 @@
-// stream.Readable (lib/internal/streams/readable.js, Node 24): the same
+// stream.Readable (lib/internal/streams/readable.js, Node 26): the same
 // state machine, with one plain state object per stream (`_readableState`,
 // whose fields npm code reads: `ended`, `endEmitted`, `length`, `flowing`,
 // `highWaterMark`...) and every deferral on the microtask queue of ./utils.ts
@@ -423,8 +423,12 @@ function howMuchToRead(n: number, state: ReadableState) {
     if (n <= 0 || (state.length === 0 && state.ended)) return 0;
     if (state.objectMode) return 1;
     if (n !== n) {
-        // NaN: one chunk at a time when flowing, else everything
-        if (state.flowing === true && state.length) {
+        // NaN: one chunk at a time (Node 26: bytes too, not only when
+        // flowing), everything at once only for decoded strings
+        if (
+            state.length &&
+            (state.decoder === null || state.flowing === true)
+        ) {
             return state.buffer[state.bufferIndex].length;
         }
         return state.length;

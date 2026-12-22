@@ -42,7 +42,7 @@ import { environment } from "./utils.ts";
 import { getVersion, getFullVersion } from "../../version.ts";
 
 /** The Node.js every CLI archive ships: an LTS line, bumped for its security releases. */
-export const NODE_VERSION = "v24.24.0";
+export const NODE_VERSION = "v26.15.1";
 
 const currentDirectory = path.dirname(url.fileURLToPath(import.meta.url));
 const rootDirectory = path.resolve(currentDirectory, "..", "..");

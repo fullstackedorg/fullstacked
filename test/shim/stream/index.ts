@@ -557,7 +557,7 @@ suite("shim stream - composition", () => {
     ]);
 });
 
-// Stage 3: the lib's own stream (lib/stream/*.ts) against Node 24
+// Stage 3: the lib's own stream (lib/stream/*.ts) against Node 26
 
 type SubEnv = Env & {
     promises: typeof nodePromises;
