@@ -162,8 +162,9 @@ async function localHarnesses(): Promise<HarnessInfo[]> {
     try {
         return await harnesses();
     } catch (e: any) {
+        if (!String(e?.message).includes("can't run on this device")) throw e;
         throw new Error(
-            `${e?.message ?? e}: they run in the FullStacked CLI on a computer. Reach one from here with \`fullstacked agent connect <url>\``
+            "Agents run in the FullStacked CLI on a computer, not here. Reach one with `fullstacked agent connect <url>`"
         );
     }
 }
