@@ -32,7 +32,7 @@ type swapTest struct {
 	outside   string // same folders and files, with SECRET in them
 
 	mu      sync.Mutex
-	streams map[[2]uint32]chan int // the sizes of what a stream sends
+	streams map[[2]uint32]chan []byte // what a stream sends
 }
 
 func newSwapTest(t *testing.T) *swapTest {
@@ -42,7 +42,7 @@ func newSwapTest(t *testing.T) *swapTest {
 		workspace: workspace,
 		app:       filepath.Join(workspace, "app"),
 		outside:   filepath.Join(workspace, "outside"),
-		streams:   map[[2]uint32]chan int{},
+		streams:   map[[2]uint32]chan []byte{},
 	}
 	s.project("app/on/the/way", "OWN")
 	s.project("outside", "SECRET")
@@ -50,7 +50,10 @@ func newSwapTest(t *testing.T) *swapTest {
 
 	previous := store.OnStreamData
 	store.OnStreamData = func(ctxId uint8, streamId uint32, size int) {
-		s.sizes(ctxId, streamId) <- size
+		// read at once, like the hosts: an error replaces what isn't read yet
+		if chunk, err := store.GetCorePayload(ctxId, types.CoreResponseStream, streamId, size); err == nil {
+			s.chunks(ctxId, streamId) <- chunk
+		}
 	}
 	t.Cleanup(func() { store.OnStreamData = previous })
 	return s
@@ -152,12 +155,12 @@ func (s *swapTest) run(ctxId uint8, directory string, options ...types.Serializa
 	return id, true
 }
 
-func (s *swapTest) sizes(ctxId uint8, streamId uint32) chan int {
+func (s *swapTest) chunks(ctxId uint8, streamId uint32) chan []byte {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	key := [2]uint32{uint32(ctxId), streamId}
 	if s.streams[key] == nil {
-		s.streams[key] = make(chan int, 1024)
+		s.streams[key] = make(chan []byte, 1024)
 	}
 	return s.streams[key]
 }
@@ -189,11 +192,7 @@ func (s *swapTest) open(ctxId uint8, streamId uint32) string {
 	received := ""
 	for {
 		select {
-		case size := <-s.sizes(ctxId, streamId):
-			chunk, err := store.GetCorePayload(ctxId, types.CoreResponseStream, streamId, size)
-			if err != nil {
-				continue // an error took the place of what wasn't read yet
-			}
+		case chunk := <-s.chunks(ctxId, streamId):
 			received += string(chunk[1:])
 			if chunk[0] == 1 || chunk[0] == 2 {
 				return received
