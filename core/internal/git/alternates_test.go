@@ -15,10 +15,10 @@ func TestAlternatesCycle(t *testing.T) {
 		"itself": func(o *outsideTest, dotGit string) {
 			o.write(filepath.Join(dotGit, alternatesFile), "/objects\n")
 		},
-		"itself, absolute": func(o *outsideTest, dotGit string) {
+		"itself absolute": func(o *outsideTest, dotGit string) {
 			o.write(filepath.Join(dotGit, alternatesFile), filepath.Join(dotGit, "objects")+"\n")
 		},
-		"itself, through a link": func(o *outsideTest, dotGit string) {
+		"itself through a link": func(o *outsideTest, dotGit string) {
 			o.link(dotGit, filepath.Join(dotGit, "again"))
 			o.write(filepath.Join(dotGit, alternatesFile), "/again/objects\n/objects\n")
 		},
@@ -34,8 +34,9 @@ func TestAlternatesCycle(t *testing.T) {
 		},
 	} {
 		// the CLI's own git too: it isn't confined, but opens what others made
+		// (no comma in the names: they are in the folder, and split mklink's arguments)
 		for _, host := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s, host %v", name, host), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s host %v", name, host), func(t *testing.T) {
 				o := newOutsideTest(t)
 				o.ctx.Host = host
 				dotGit := filepath.Join(o.root, "work", ".git")

@@ -725,7 +725,11 @@ func clone(
 	exists := fs.ExistsFn(directory)
 
 	if exists {
-		directory = filepath.Join(directory, strings.TrimSuffix(filepath.Base(url.Path), ".git"))
+		name := url.Path
+		if name == "" {
+			name = url.Opaque // C:\repo.git parses as the scheme c
+		}
+		directory = filepath.Join(directory, strings.TrimSuffix(filepath.Base(name), ".git"))
 		// named by the url: it may be .. or a link
 		if err := path.CheckInside(ctx, directory); err != nil {
 			return nil, err
