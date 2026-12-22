@@ -76,9 +76,16 @@ export function staticFileResolve(ctx: number, pathname: string) {
 }
 
 // a window is a browser tab: no pin identity for it (the pin key is ignored)
+let serving = false;
 globalThis.fullstacked.open = (ctx: number) => {
+    serving = true;
     createWebView(ctx);
 };
+
+/** A project was opened: the CLI serves its page. */
+export function isServing() {
+    return serving;
+}
 
 // fullstacked --file: the core bundles the script in memory and serves it
 // once at <file>.fullstacked-<id>.js, next to it (see

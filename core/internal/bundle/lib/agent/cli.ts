@@ -22,6 +22,7 @@ import {
     red,
     terminalOf,
     yellow,
+    type Choice,
     type Terminal
 } from "./terminal.ts";
 import { View } from "./view.ts";
@@ -245,6 +246,14 @@ async function runSetup({ terminal, flags, options }: Context) {
         if (typeof typed !== "string") throw new Error("nothing was changed");
         return typed.trim() || initial;
     };
+    const pick = async (choices: Choice[], selected = 0) => {
+        const picked = await choose(terminal, choices, {
+            selected,
+            signal: options.signal
+        });
+        if (typeof picked !== "number") throw new Error("nothing was changed");
+        return picked;
+    };
     const name = await value("name", "Name of this agent", current.name);
     const folder = await value("folder", "Its projects folder", current.folder);
 
@@ -253,10 +262,7 @@ async function runSetup({ terminal, flags, options }: Context) {
     for (const f of found) {
         if (f.signedIn || !terminal.interactive) continue;
         print(`\nSign in to ${f.harness.name}?`);
-        if (
-            (await choose(terminal, [{ label: "Yes" }, { label: "Later" }])) ===
-            0
-        ) {
+        if ((await pick([{ label: "Yes" }, { label: "Later" }])) === 0) {
             f.signedIn = await signIn(terminal, f.harness, options.signal);
         }
     }
@@ -271,14 +277,11 @@ async function runSetup({ terminal, flags, options }: Context) {
         harness = ready[Math.max(selected, 0)].id;
         if (ready.length > 1 && terminal.interactive) {
             print("\nNew conversations take:");
-            const picked = await choose(
-                terminal,
+            const picked = await pick(
                 ready.map((h) => ({ label: h.name, hint: h.subscription })),
-                { selected }
+                selected
             );
-            if (picked !== null && picked !== undefined) {
-                harness = ready[picked].id;
-            }
+            harness = ready[picked].id;
         }
     }
 

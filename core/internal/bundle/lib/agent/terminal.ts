@@ -76,6 +76,7 @@ function processTerminal(): Terminal {
             handler = next;
         },
         release() {
+            if (!interactive) stdin.pause();
             if (!handler) return;
             handler = null;
             stdin.off("data", onData);

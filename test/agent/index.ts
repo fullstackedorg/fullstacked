@@ -80,7 +80,8 @@ function start(home: string, args: string[]) {
     env[pathKey] = [bin, ...system].join(path.delimiter);
     const child = child_process.spawn(
         process.execPath,
-        [cli, "agent", ...args],
+        // the token some start it with, npm start for one
+        [cli, "fullstacked", "agent", ...args],
         { env, cwd: root, stdio: ["pipe", "pipe", "pipe"] }
     );
     running.add(child);
@@ -314,6 +315,35 @@ suite("agent", () => {
         assert.strictEqual(threads.output.trim().split("\n").length, 4);
         assert.match(threads.output, /say hello +opencode, just now/);
         assert.match(threads.output, /folder +opencode in demo/);
+        await server.stop();
+    });
+
+    test("commands end by themselves, their input still open", async () => {
+        const folder = path.join(root, "ends", "projects");
+        useOurHarness("ends");
+        const setup = start("ends", [
+            "setup",
+            "--folder",
+            folder,
+            // a value, not where the command starts
+            "--name",
+            "fullstacked"
+        ]);
+        assert.strictEqual(await setup.exited, 0, setup.output());
+        assert.match(setup.output(), /fullstacked is set up/);
+
+        const list = start("ends", ["list"]);
+        assert.strictEqual(await list.exited, 0, list.output());
+
+        const server = await serveAgent("ends");
+        const connect = start("ends", ["connect", server.url]);
+        connect.child.stdin.write("say hello\n");
+        await until(() => connect.output().includes("hello"));
+        connect.child.stdin.write("/quit\n");
+        assert.strictEqual(await connect.exited, 0, connect.output());
+
+        const threads = start("ends", ["threads", server.url]);
+        assert.strictEqual(await threads.exited, 0, threads.output());
         await server.stop();
     });
 
