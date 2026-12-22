@@ -20,6 +20,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	gogit "github.com/go-git/go-git/v6"
+	"github.com/go-git/go-git/v6/plumbing/object"
 )
 
 // A project runs a folder of its own, then puts a link to another folder in
@@ -64,15 +67,12 @@ func (s *swapTest) project(directory string, contents string) {
 	s.t.Helper()
 	for _, root := range []string{directory + "/sub", directory} {
 		root = filepath.Join(s.workspace, root)
-		git := func(args ...string) {
-			s.t.Helper()
-			args = append([]string{"-C", root, "-c", "user.name=t", "-c", "user.email=t@localhost"}, args...)
-			if output, err := exec.Command("git", args...).CombinedOutput(); err != nil {
-				s.t.Fatalf("git %v: %s", args, output)
-			}
+		// not the git command, which a phone doesn't have
+		repository, err := gogit.PlainInit(root, false)
+		if err != nil {
+			s.t.Fatal(err)
 		}
-		os.MkdirAll(root, 0o755)
-		git("init", "-q")
+		defer repository.Close()
 		for file, text := range map[string]string{
 			"file":             contents,
 			"index.ts":         "console.log('" + contents + "');\nconst n: string = '" + contents + "'; export { n };",
@@ -84,8 +84,17 @@ func (s *swapTest) project(directory string, contents string) {
 				s.t.Fatal(err)
 			}
 		}
-		git("add", "file")
-		git("commit", "-q", "-m", contents)
+		worktree, err := repository.Worktree()
+		if err != nil {
+			s.t.Fatal(err)
+		}
+		if _, err := worktree.Add("file"); err != nil {
+			s.t.Fatal(err)
+		}
+		author := &object.Signature{Name: "t", Email: "t@localhost", When: time.Now()}
+		if _, err := worktree.Commit(contents, &gogit.CommitOptions{Author: author}); err != nil {
+			s.t.Fatal(err)
+		}
 	}
 }
 
