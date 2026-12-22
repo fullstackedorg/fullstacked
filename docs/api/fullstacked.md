@@ -12,7 +12,7 @@ The [CLI](../cli.md) as a function. The npm `fullstacked` command, the app shell
 execute(command: string | string[], opts?: {
     stdio?: any[];         // [stdin, stdout, stderr]: objects with writeln() or write(); default: console
     keepGlobals?: boolean; // for --file: the script owns the process, keep the core WebSocket and window globals
-}): Promise<number>        // exit code: 0 or 1
+}): Promise<number>        // exit code: 0 or 1, or tsc's
 ```
 
 `command` is a full command line. Anything before the first `fullstacked` token is dropped. A string is split on whitespace, with **no quoting**, so pass an array when an argument contains spaces:
@@ -22,7 +22,7 @@ await fullstacked.execute("fullstacked --build ./my-app");
 await fullstacked.execute(["fullstacked", "-e", "API=https://…", "./my-app"]);
 ```
 
-What each flag does is described in the [CLI reference](../cli.md). In short:
+`fullstacked agent …` and `fullstacked tsc …` run those commands with the arguments after them. What each flag does is described in the [CLI reference](../cli.md). In short:
 
 - **Directory mode** registers the `-p` plugins, runs [`bundle`](bundle.md#bundle), prints warnings and errors, and stops there with `-b`. Otherwise it calls [`run`](run.md), then `fullstacked.open(ctx)` (unless `-n`), then the `-l` deep link.
 - **`--file` mode** loads `.env` and `-e` into `process.env`, resolves the file with [`packages.resolve`](packages.md#resolve), runs [`bundleFile`](bundle.md#bundlefile), `import()`s the output with the arguments after the file, verbatim, as `process.argv`, waits for open readline interfaces, and deletes the bundled `.js`.

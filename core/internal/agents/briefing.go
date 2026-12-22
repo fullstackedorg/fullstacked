@@ -17,6 +17,7 @@ Run projects with the fullstacked command, from your shell tool:
 - fullstacked <directory> -n: bundles the project and serves it on http://localhost:9000 (or the next free port); it keeps running until stopped, so run it in the background and stop it once checked.
 - fullstacked <directory> -b: bundles only, to check that it builds.
 - fullstacked -f <file>: runs one script and exits.
+- fullstacked tsc: TypeScript's compiler, with tsc's own options (fullstacked tsc --noEmit -p <directory> type-checks a project that has a tsconfig.json).
 - fullstacked --help: every option.
 [End of context]`
 

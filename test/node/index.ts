@@ -222,7 +222,9 @@ suite("node - a command that is done exits", () => {
         [0, "agent"],
         [0, "agent", "help"],
         [0, "agent", "setup", "--help"],
-        [1, "agent", "nope"]
+        [1, "agent", "nope"],
+        [0, "tsc", "--version"],
+        [1, "tsc", "-p", path.join(folder, "missing")]
     ] as [number, ...string[]][]) {
         test(`fullstacked ${args.join(" ")}`, { timeout: 30_000 }, async () => {
             const runs = starts.map((start) => spawn([...start, ...args]));

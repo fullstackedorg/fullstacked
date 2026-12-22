@@ -1,7 +1,7 @@
 // Package fullstacked is FullStacked's bridge to TypeScript's compiler.
 //
 // TypeScript's Go code lives in internal packages, which only code inside its own
-// module may import. link.mjs copies this file into the TypeScript submodule, at
+// module may import. link.mjs copies these files into the TypeScript submodule, at
 // core/typescript/tsc/cmd/fullstacked, before the core builds; the core then imports
 // it as github.com/microsoft/TypeScript/tsc/cmd/fullstacked (see core/go.mod).
 package fullstacked
@@ -9,6 +9,7 @@ package fullstacked
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"time"
@@ -16,6 +17,8 @@ import (
 	"github.com/microsoft/TypeScript/tsc/internal/bundled"
 	"github.com/microsoft/TypeScript/tsc/internal/core"
 	"github.com/microsoft/TypeScript/tsc/internal/execute"
+	"github.com/microsoft/TypeScript/tsc/internal/execute/tsc"
+	"github.com/microsoft/TypeScript/tsc/internal/tsoptions"
 	"github.com/microsoft/TypeScript/tsc/internal/tspath"
 	"github.com/microsoft/TypeScript/tsc/internal/vfs"
 	"github.com/microsoft/TypeScript/tsc/internal/vfs/osvfs"
@@ -30,6 +33,9 @@ func Version() string {
 type Options struct {
 	// Directory is the working directory: where tsc looks for tsconfig.json.
 	Directory string
+	// Root is the only folder tsc writes in, and reads from unless ReadAbove.
+	Root      string
+	ReadAbove bool
 	Stdout    io.Writer
 	Stderr    io.Writer
 	// TTY turns on tsc's colors and its terminal width.
@@ -41,9 +47,28 @@ type Options struct {
 
 // Tsc runs tsc's command line, as `tsc args...` would in Options.Directory, and
 // returns its exit status.
-func Tsc(ctx context.Context, args []string, options Options) int {
-	result := execute.CommandLine(ctx, newSystem(options), args, nil)
-	return int(result.Status)
+func Tsc(ctx context.Context, args []string, options Options) (status int) {
+	system := newSystem(options)
+	// tsc panics on some command lines (-b with a relative directory): that
+	// ends the command, not the app the core runs in
+	defer func() {
+		if failure := recover(); failure != nil {
+			fmt.Fprintln(system.ErrorWriter(), "tsc failed:", failure)
+			status = int(tsc.ExitStatusNotImplemented)
+		}
+	}()
+	if profiles(system, args) {
+		fmt.Fprintln(system.ErrorWriter(), "--pprofDir is not available in FullStacked")
+		return int(tsc.ExitStatusNotImplemented)
+	}
+	return int(execute.CommandLine(ctx, system, args, nil).Status)
+}
+
+// profiles is whether tsc would write Go profiles (--pprofDir), which it does
+// without going through its file system.
+func profiles(system *system, args []string) bool {
+	command := tsoptions.ParseCommandLine(args, system.fs, system.cwd)
+	return command.CompilerOptions().PprofDir != ""
 }
 
 type system struct {
@@ -66,7 +91,7 @@ func newSystem(options Options) *system {
 	}
 	return &system{
 		options:            options,
-		fs:                 bundled.WrapFS(osvfs.FS()),
+		fs:                 bundled.WrapFS(newFiles(osvfs.FS(), options.Root, options.ReadAbove)),
 		defaultLibraryPath: bundled.LibPath(),
 		cwd:                tspath.RootedDirectoryPathFromAbsolute(options.Directory),
 		start:              time.Now(),

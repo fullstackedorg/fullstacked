@@ -97,6 +97,18 @@ The file can also be a package's module, resolved from the current directory.
 
 `fullstacked docs [path]` opens a folder's Markdown documents (default `.`) in the browser, with GitHub alerts, highlighted code, Mermaid diagrams, KaTeX formulas and live UI snippets, re-rendered as you edit. `fullstacked docs build [path]` writes a static site of them for GitHub Pages or any static host (`--out <dir>`, default `_site`); [docs.fullstacked.org](https://docs.fullstacked.org) is built with it. `fullstacked docs --help` lists the options. It is the docs tool of [fullstackedorg/docs](https://github.com/fullstackedorg/docs), shipped inside the CLI: there is no separate `docs` command.
 
+## Type checking: fullstacked tsc
+
+```bash
+fullstacked tsc --noEmit
+```
+
+`fullstacked tsc` is TypeScript's compiler, with [tsc's own options](https://www.typescriptlang.org/docs/handbook/compiler-options.html), output and exit status, `--watch` and `--build` included. It is compiled into the core: neither Node.js nor the `typescript` package is needed. `fullstacked tsc --version` prints its version, the one of the FullStacked release rather than the one in the project's `package.json`. In the app's shell, `tsc` is short for `fullstacked tsc`.
+
+It writes only in the current directory and below: an `--outDir` above it is an error. It does read above it, for the `tsconfig.json` and `node_modules` that a monorepo's packages share; in the app, and from a project, it doesn't. Projects run it with [`fullstacked/typescript`](api/typescript.md).
+
+A folder named `tsc` is still a project: `fullstacked ./tsc`.
+
 ## Coding agents: fullstacked agent
 
 _In development._ `fullstacked agent` runs coding agents (Claude Code, Codex, Antigravity, OpenCode…) on a computer, with your own subscriptions, and reaches them from any other FullStacked: another terminal, or the shell of the app.

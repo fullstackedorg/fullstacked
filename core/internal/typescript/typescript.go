@@ -5,11 +5,16 @@
 package typescript
 
 import (
-	"bytes"
 	"context"
 	"io"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
 
 	"fullstackedorg/fullstacked/internal/path"
+	"fullstackedorg/fullstacked/internal/process"
+	"fullstackedorg/fullstacked/internal/store"
 	"fullstackedorg/fullstacked/types"
 
 	ts "github.com/microsoft/TypeScript/tsc/cmd/fullstacked"
@@ -21,30 +26,57 @@ type TypescriptFn = uint8
 const (
 	// the TypeScript version in the core, e.g. "7.1.2"
 	Version TypescriptFn = 0
-	// run tsc (directory, args): a TscResult
+	// run tsc (directory, terminal columns, args...): "output" events with
+	// what it prints, then "done" with its exit status. With columns (not 0),
+	// the output is a terminal's, with colors. Closing the stream stops it.
 	Tsc TypescriptFn = 1
 )
-
-type TscResult struct {
-	// tsc's exit status: 0 when the project has no errors
-	Status int `json:"status"`
-	// what tsc printed
-	Output string `json:"output"`
-}
 
 // CompilerVersion is the TypeScript version in the core, e.g. "7.1.2".
 func CompilerVersion() string {
 	return ts.Version()
 }
 
-// Run runs `tsc args...` in directory, writing what tsc prints to out, and
-// returns tsc's exit status: 0 when the project has no errors.
-func Run(ctx context.Context, directory string, args []string, out io.Writer) int {
-	return ts.Tsc(ctx, args, ts.Options{
-		Directory: directory,
-		Stdout:    out,
-		Stderr:    out,
+type Options struct {
+	// where tsc runs
+	Directory string
+	// the only folder tsc writes in, and reads from unless ReadAbove
+	Root      string
+	ReadAbove bool
+	// the terminal's width: 0 when the output isn't a terminal's
+	Columns int
+	Out     io.Writer
+}
+
+// Run runs `tsc args...` and returns its exit status: 0 when the project has
+// no errors. With --watch, it runs until ctx is done.
+func Run(ctx context.Context, args []string, options Options) int {
+	rooted := make([]string, len(args))
+	for i, arg := range args {
+		rooted[i] = fromRoot(options.Root, arg)
+	}
+	return ts.Tsc(ctx, rooted, ts.Options{
+		Directory: options.Directory,
+		Root:      options.Root,
+		ReadAbove: options.ReadAbove,
+		Stdout:    options.Out,
+		Stderr:    options.Out,
+		TTY:       options.Columns > 0,
+		Width:     options.Columns,
 	})
+}
+
+// fromRoot is an argument as tsc takes it: "/app" is a folder of the context's
+// root, as everywhere in the runtime, unless it is a path under it already.
+func fromRoot(root string, arg string) string {
+	if !strings.HasPrefix(arg, "/") {
+		return arg
+	}
+	relative, err := filepath.Rel(root, arg)
+	if err == nil && filepath.IsLocal(relative) {
+		return arg
+	}
+	return filepath.Join(root, arg)
 }
 
 func Switch(
@@ -53,28 +85,89 @@ func Switch(
 	data []types.DeserializedData,
 	response *types.CoreCallResponse,
 ) error {
-	response.Type = types.CoreResponseData
-
 	switch header.Fn {
 	case Version:
+		response.Type = types.CoreResponseData
 		response.Data = CompilerVersion()
 	case Tsc:
-		directory := ctx.Directories.Root
-		if len(data) > 0 {
-			if d, ok := data[0].Data.(string); ok && d != "" {
-				directory = path.ResolveWithContext(ctx, d)
-			}
+		response.Type = types.CoreResponseStream
+		response.Stream = tscStream(ctx, data)
+	}
+	return nil
+}
+
+func tscStream(ctx *types.Context, data []types.DeserializedData) *types.ResponseStream {
+	directory := "."
+	if len(data) > 0 {
+		if d, ok := data[0].Data.(string); ok && d != "" {
+			directory = d
 		}
-		args := []string{}
-		for i := 1; i < len(data); i++ {
-			if s, ok := data[i].Data.(string); ok {
-				args = append(args, s)
-			}
+	}
+	columns := 0.0
+	if len(data) > 1 {
+		columns, _ = data[1].Data.(float64)
+	}
+	args := []string{}
+	for i := 2; i < len(data); i++ {
+		if arg, ok := data[i].Data.(string); ok {
+			args = append(args, arg)
 		}
-		out := &bytes.Buffer{}
-		status := Run(context.Background(), directory, args, out)
-		response.Data = TscResult{Status: status, Output: out.String()}
 	}
 
-	return nil
+	running, stop := context.WithCancel(context.Background())
+	return &types.ResponseStream{
+		Open: func(ctx *types.Context, streamId uint32) {
+			go func() {
+				defer stop()
+				out := &output{send: func(text string) {
+					store.StreamEvent(ctx, streamId, "output", []types.SerializableData{text}, false)
+				}}
+				status := Run(running, args, Options{
+					Directory: path.ResolveWithContext(ctx, directory),
+					Root:      ctx.Directories.Root,
+					// the CLI itself, not a project it runs nor an app
+					ReadAbove: ctx.Host && !process.Packaged,
+					Columns:   int(columns),
+					Out:       out,
+				})
+				out.flush()
+				if running.Err() == nil {
+					store.StreamEvent(ctx, streamId, "done", []types.SerializableData{status}, true)
+				}
+			}()
+		},
+		Close: func(ctx *types.Context, streamId uint32) {
+			stop()
+		},
+	}
+}
+
+// output sends what tsc prints, many small writes, a few milliseconds of it at
+// a time.
+type output struct {
+	mutex   sync.Mutex
+	text    strings.Builder
+	waiting bool
+	send    func(text string)
+}
+
+func (o *output) Write(p []byte) (int, error) {
+	o.mutex.Lock()
+	defer o.mutex.Unlock()
+	o.text.Write(p)
+	if !o.waiting {
+		o.waiting = true
+		time.AfterFunc(10*time.Millisecond, o.flush)
+	}
+	return len(p), nil
+}
+
+func (o *output) flush() {
+	o.mutex.Lock()
+	defer o.mutex.Unlock()
+	o.waiting = false
+	if o.text.Len() > 0 {
+		o.send(o.text.String())
+		o.text.Reset()
+	}
 }

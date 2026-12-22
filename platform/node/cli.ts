@@ -20,20 +20,20 @@ const command = ["fullstacked", ...args];
 const { cliArgs } = splitFileArgs(args);
 const matches = (args: string[]) =>
     !!cliArgs.find((arg) => args.find((flag) => arg.startsWith(flag)));
-const runsFile = matches(["-f", "--file"]);
+// these commands have their own options
+const ownOptions = args[0] === "agent" || args[0] === "tsc";
+const runsFile = !ownOptions && matches(["-f", "--file"]);
 
 // -n, --no-open on Node serves without opening the browser (see
 // src/webview.ts): the page is still served
 const noOpenArgs = ["-n", "--no-open"];
-// `fullstacked agent` has its own options
-const runsAgent = args[0] === "agent";
 const argv =
-    runsFile || runsAgent
+    runsFile || ownOptions
         ? command
         : command.filter((arg) => !noOpenArgs.includes(arg));
 
 const code = await fullstacked.execute(argv, {
-    keepGlobals: runsFile && !runsAgent
+    keepGlobals: runsFile
 });
 
 if (typeof code === "number" && code !== 0) {
@@ -41,7 +41,7 @@ if (typeof code === "number" && code !== 0) {
     stop();
 } else if (isServing()) {
     keepRunning();
-} else if (runsFile && !runsAgent) {
+} else if (runsFile) {
     // the script runs until nothing does (timers, open sockets and tunnel
     // sessions...), not only until its module settled
     process.once("beforeExit", stop);

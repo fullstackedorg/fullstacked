@@ -17,6 +17,7 @@ import {
 } from "../readline/interface.ts";
 import WebSocketCore from "../websocket/index.ts";
 import { agentCommand } from "../agent/cli.ts";
+import { tscCommand } from "../typescript/cli.ts";
 
 export interface ExecuteOptions {
     stdio?: any[];
@@ -25,7 +26,7 @@ export interface ExecuteOptions {
     // ran with (the core's WebSocket, window...). Otherwise they are
     // restored once its module settled, for the next command.
     keepGlobals?: boolean;
-    // cancels the command (fullstacked agent)
+    // cancels the command (fullstacked agent, fullstacked tsc)
     signal?: AbortSignal;
 }
 
@@ -634,6 +635,13 @@ export async function execute(
         });
     }
 
+    if (tokens[1] === "tsc") {
+        return tscCommand(tokens.slice(2), {
+            stdio: opts?.stdio,
+            signal: opts?.signal
+        });
+    }
+
     const { cliArgs: args, scriptArgs } = splitFileArgs(tokens.slice(1));
 
     // 2. Option & Action Parsing
@@ -654,6 +662,8 @@ Usage:
   fullstacked [options] [directory]
   fullstacked agent         Work with coding agents, on this computer or
                             another one (fullstacked agent help)
+  fullstacked tsc           Type-check with TypeScript, with tsc's own options
+                            (fullstacked tsc --help)
   fullstacked docs [path]   Read a folder's Markdown docs in the browser, or
                             build a site of them (the CLI, not the apps:
                             fullstacked docs --help)

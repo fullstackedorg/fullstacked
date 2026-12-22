@@ -2,7 +2,8 @@
 // with TypeScript's compiler in it (CLI2-9).
 //
 // TypeScript's Go code is in internal packages, which only its own module may
-// import, so fullstacked.go is copied to core/typescript/tsc/cmd/fullstacked.
+// import, so fullstacked.go and files.go are copied to
+// core/typescript/tsc/cmd/fullstacked.
 // Run it before any Go build or test of the core:
 //
 //     node core/build/typescript/link.mjs
@@ -71,10 +72,12 @@ function link() {
 
     const outDir = path.join(tsc, "cmd", "fullstacked");
     fs.mkdirSync(outDir, { recursive: true });
-    const source = fs.readFileSync(path.join(here, "fullstacked.go"));
-    const out = path.join(outDir, "fullstacked.go");
-    if (!fs.existsSync(out) || !source.equals(fs.readFileSync(out))) {
-        fs.writeFileSync(out, source);
+    for (const name of ["fullstacked.go", "files.go"]) {
+        const source = fs.readFileSync(path.join(here, name));
+        const out = path.join(outDir, name);
+        if (!fs.existsSync(out) || !source.equals(fs.readFileSync(out))) {
+            fs.writeFileSync(out, source);
+        }
     }
 }
 

@@ -41,6 +41,7 @@ let tests = [
     "./contexts/index.ts",
     "./pin/index.ts",
     "./agent/index.ts",
+    "./typescript/index.ts",
     ...pluginTests(),
     ...shellTests()
 ];
