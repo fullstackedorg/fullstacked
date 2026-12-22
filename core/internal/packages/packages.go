@@ -48,6 +48,21 @@ type Progress struct {
 
 type ProgressCallback func(Progress)
 
+// projectDirectory is the directory of a project to manage: nothing is read or
+// installed through links that lead outside of the context's root.
+func projectDirectory(ctx *types.Context, directory string) (string, error) {
+	directory, err := fspath.Follow(ctx, directory)
+	if err != nil {
+		return "", err
+	}
+	for _, name := range []string{"package.json", "package-lock.json", "node_modules"} {
+		if err := fspath.CheckLinks(ctx, filepath.Join(directory, name)); err != nil {
+			return "", err
+		}
+	}
+	return directory, nil
+}
+
 func Switch(
 	ctx *types.Context,
 	header types.CoreCallHeader,
@@ -63,7 +78,10 @@ func Switch(
 		if !ok {
 			return errors.New("directory must be a string")
 		}
-		directory = fspath.ResolveWithContext(ctx, directory)
+		directory, err := projectDirectory(ctx, directory)
+		if err != nil {
+			return err
+		}
 
 		saveDev := false
 		packagesStartIndex := 1
@@ -108,7 +126,10 @@ func Switch(
 		if !ok {
 			return errors.New("directory must be a string")
 		}
-		directory = fspath.ResolveWithContext(ctx, directory)
+		directory, err := projectDirectory(ctx, directory)
+		if err != nil {
+			return err
+		}
 
 		packagesName := []string{}
 		if len(data) > 1 {
@@ -143,7 +164,10 @@ func Switch(
 		if !ok {
 			return errors.New("directory must be a string")
 		}
-		directory = fspath.ResolveWithContext(ctx, directory)
+		directory, err := projectDirectory(ctx, directory)
+		if err != nil {
+			return err
+		}
 
 		report, err := audit(directory)
 		if err != nil {
@@ -167,7 +191,10 @@ func Switch(
 				startDir = s
 			}
 		}
-		startDir = fspath.ResolveWithContext(ctx, startDir)
+		startDir, err := fspath.Follow(ctx, startDir)
+		if err != nil {
+			return err
+		}
 
 		resolvedPath, err := resolveModule(ctx, moduleName, startDir)
 		if err != nil {

@@ -40,11 +40,16 @@ func Switch(
 ) error {
 	switch header.Fn {
 	case Exists:
+		filePath, err := path.Follow(ctx, data[0].Data.(string))
 		response.Type = types.CoreResponseData
-		response.Data = ExistsFn(path.ResolveWithContext(ctx, data[0].Data.(string)))
+		response.Data = err == nil && ExistsFn(filePath)
 		return nil
 	case Stats:
-		stats, err := StatsFn(path.ResolveWithContext(ctx, data[0].Data.(string)))
+		filePath, err := path.Follow(ctx, data[0].Data.(string))
+		if err != nil {
+			return err
+		}
+		stats, err := StatsFn(filePath)
 		if err != nil {
 			return err
 		}
@@ -52,7 +57,11 @@ func Switch(
 		response.Data = stats
 		return nil
 	case ReadFile:
-		contents, err := ReadFileFn(path.ResolveWithContext(ctx, data[0].Data.(string)))
+		filePath, err := path.Follow(ctx, data[0].Data.(string))
+		if err != nil {
+			return err
+		}
+		contents, err := ReadFileFn(filePath)
 		if err != nil {
 			return err
 		}
@@ -60,13 +69,16 @@ func Switch(
 		response.Data = contents
 		return nil
 	case ReadDir:
+		filePath, err := path.Follow(ctx, data[0].Data.(string))
+		if err != nil {
+			return err
+		}
 		recursive := data[1].Data.(bool)
 		items := (any)(nil)
-		err := (error)(nil)
 		if recursive {
-			items, err = ReadDirFnRecursive(path.ResolveWithContext(ctx, data[0].Data.(string)))
+			items, err = ReadDirFnRecursive(filePath)
 		} else {
-			items, err = ReadDirFn(path.ResolveWithContext(ctx, data[0].Data.(string)))
+			items, err = ReadDirFn(filePath)
 		}
 		if err != nil {
 			return err
@@ -75,12 +87,24 @@ func Switch(
 		response.Type = types.CoreResponseData
 		return nil
 	case Mkdir:
+		filePath, err := path.Follow(ctx, data[0].Data.(string))
+		if err != nil {
+			return err
+		}
 		response.Type = types.CoreResponseData
-		return MkdirFn(path.ResolveWithContext(ctx, data[0].Data.(string)))
+		return MkdirFn(filePath)
 	case Rm:
+		filePath, err := path.FollowParent(ctx, data[0].Data.(string))
+		if err != nil {
+			return err
+		}
 		response.Type = types.CoreResponseData
-		return RmFn(path.ResolveWithContext(ctx, data[0].Data.(string)))
+		return RmFn(filePath)
 	case WriteFile:
+		filePath, err := path.Follow(ctx, data[0].Data.(string))
+		if err != nil {
+			return err
+		}
 		response.Type = types.CoreResponseData
 
 		var contents []byte
@@ -91,8 +115,12 @@ func Switch(
 			contents = data[1].Data.([]byte)
 		}
 
-		return WriteFileFn(path.ResolveWithContext(ctx, data[0].Data.(string)), contents)
+		return WriteFileFn(filePath, contents)
 	case AppendFile:
+		filePath, err := path.Follow(ctx, data[0].Data.(string))
+		if err != nil {
+			return err
+		}
 		response.Type = types.CoreResponseData
 
 		var contents []byte
@@ -103,24 +131,43 @@ func Switch(
 			contents = data[1].Data.([]byte)
 		}
 
-		return AppendFileFn(path.ResolveWithContext(ctx, data[0].Data.(string)), contents)
+		return AppendFileFn(filePath, contents)
 	case Rename:
+		from, err := path.FollowParent(ctx, data[0].Data.(string))
+		if err != nil {
+			return err
+		}
+		to, err := path.FollowParent(ctx, data[1].Data.(string))
+		if err != nil {
+			return err
+		}
 		response.Type = types.CoreResponseData
-		return RenameFn(path.ResolveWithContext(ctx, data[0].Data.(string)), path.ResolveWithContext(ctx, data[1].Data.(string)))
+		return RenameFn(from, to)
 	case Copy:
+		from, err := path.Follow(ctx, data[0].Data.(string))
+		if err != nil {
+			return err
+		}
+		to, err := path.Follow(ctx, data[1].Data.(string))
+		if err != nil {
+			return err
+		}
 		response.Type = types.CoreResponseData
-		return CopyFn(path.ResolveWithContext(ctx, data[0].Data.(string)), path.ResolveWithContext(ctx, data[1].Data.(string)))
+		return CopyFn(from, to, func(p string) error { return path.CheckLinks(ctx, p) })
 	case CreateWriteStream:
-		filePath := path.ResolveWithContext(ctx, data[0].Data.(string))
+		filePath, openErr := path.Follow(ctx, data[0].Data.(string))
 
 		var file *os.File
-		var openErr error
 		openedChan := make(chan struct{})
 
 		response.Type = types.CoreResponseStream
 		response.Stream = &types.ResponseStream{
 			Open: func(ctx *types.Context, streamId uint32) {
 				defer close(openedChan)
+				if openErr != nil {
+					store.StreamEvent(ctx, streamId, "error", []types.SerializableData{openErr.Error()}, true)
+					return
+				}
 				dir := filepath.Dir(filePath)
 				if !ExistsFn(dir) {
 					MkdirFn(dir)
@@ -160,7 +207,10 @@ func Switch(
 		if len(data) < 4 {
 			return errors.New("createReadStream requires path, start, end and chunk size")
 		}
-		filePath := path.ResolveWithContext(ctx, data[0].Data.(string))
+		filePath, err := path.Follow(ctx, data[0].Data.(string))
+		if err != nil {
+			return err
+		}
 		start := int64(data[1].Data.(float64))
 		end := int64(data[2].Data.(float64))
 		chunkSize := int(data[3].Data.(float64))
@@ -385,7 +435,16 @@ func CreateFn(p string) (*os.File, error) {
 func RenameFn(p string, p2 string) error {
 	return os.Rename(p, p2)
 }
-func CopyFn(src string, dst string) error {
+
+// CopyFn copies what links lead to, at any depth: follow refuses the ones the
+// caller may not read or write through.
+func CopyFn(src string, dst string, follow func(string) error) error {
+	for _, p := range []string{src, dst} {
+		if err := follow(p); err != nil {
+			return err
+		}
+	}
+
 	srcStat, err := os.Stat(src)
 	if err != nil {
 		return err
@@ -409,7 +468,7 @@ func CopyFn(src string, dst string) error {
 		srcPath := filepath.Join(src, entry.Name())
 		dstPath := filepath.Join(dst, entry.Name())
 
-		err = CopyFn(srcPath, dstPath)
+		err = CopyFn(srcPath, dstPath, follow)
 		if err != nil {
 			return err
 		}

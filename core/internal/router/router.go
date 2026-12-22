@@ -237,6 +237,9 @@ func Switch(
 		if !ok {
 			return errors.New("run: " + directory + " is outside the context's root")
 		}
+		if err := path.CheckLinks(ctx, root); err != nil {
+			return err
+		}
 
 		safe := false
 		if len(data) > 2 && data[2].Type == types.BOOLEAN {

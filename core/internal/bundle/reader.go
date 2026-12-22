@@ -2,11 +2,13 @@ package bundle
 
 import (
 	"errors"
-	"fullstackedorg/fullstacked/internal/process"
+	"fullstackedorg/fullstacked/internal/fs"
+	"fullstackedorg/fullstacked/internal/path"
 	"fullstackedorg/fullstacked/types"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 
@@ -14,8 +16,9 @@ import (
 )
 
 // A reader is what a build may read, for the context that asked for it: the
-// files of its root, as for fs, links included. The packages of the folders
-// above are the project's too, as for Node: a workspace hoists them there.
+// files of its root, as for fs. The packages of the folders above are the
+// project's too, as for Node: a workspace hoists them there. So are the ones
+// npm links in a node_modules folder; no other link is followed outside.
 //
 // esbuild resolves an import to its real path. The path of a linked package
 // alone doesn't tell the project has it: the reader keeps what was imported,
@@ -35,7 +38,7 @@ type reader struct {
 }
 
 func readerFor(ctx *types.Context) *reader {
-	if ctx.Host && !process.Packaged {
+	if path.ReadsAbove(ctx) {
 		return &reader{everywhere: true}
 	}
 	return readerOf(ctx.Directories.Root)
@@ -56,6 +59,12 @@ func (r *reader) reads(file string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.knows(file) || r.linked(file)
+}
+
+// readsAt is reads for a file as the project names it, through its links
+func (r *reader) readsAt(name string) bool {
+	r.imported(name, "")
+	return r.reads(canonicalRoot(name))
 }
 
 // r.mu held
@@ -79,8 +88,8 @@ func (r *reader) knows(file string) bool {
 	return false
 }
 
-// whether a link of the project leads to file: its folder is read from then
-// on. r.mu held.
+// whether file is in a package npm linked: its folder is read from then on.
+// r.mu held.
 func (r *reader) linked(file string) bool {
 	for imported := range r.imports {
 		target := ""
@@ -92,7 +101,9 @@ func (r *reader) linked(file string) bool {
 			if r.knows(real) {
 				break
 			}
-			target = real
+			if isLinkedPackage(name, real) {
+				target = real
+			}
 		}
 		if target == "" {
 			continue
@@ -103,6 +114,15 @@ func (r *reader) linked(file string) bool {
 		}
 	}
 	return false
+}
+
+// npm link and workspaces link folders of packages in node_modules, which may
+// be a link itself (shared by the worktrees of a repository)
+func isLinkedPackage(name string, real string) bool {
+	if !slices.Contains(strings.Split(filepath.ToSlash(name), "/"), "node_modules") {
+		return false
+	}
+	return filepath.Base(real) == "node_modules" || fs.ExistsFn(filepath.Join(real, "package.json"))
 }
 
 func (r *reader) imported(specifier string, dir string) {

@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -180,8 +181,8 @@ func TestBundleReadsThePackagesAbove(t *testing.T) {
 	}
 }
 
-// a link in the project is part of it, as for fs: npm link, a shared folder
-func TestBundleFollowsTheLinksOfTheProject(t *testing.T) {
+// npm links packages in node_modules, no other link leads outside
+func TestBundleFollowsTheLinksOfNpmOnly(t *testing.T) {
 	workspace := writeWorkspace(t, map[string]string{
 		"elsewhere/pkg/package.json":                  `{"name":"pkg","main":"lib/index.js"}`,
 		"elsewhere/pkg/lib/index.js":                  `module.exports = require("../value") + require("own");`,
@@ -204,18 +205,28 @@ func TestBundleFollowsTheLinksOfTheProject(t *testing.T) {
 	if !strings.Contains(contents, "LINKED") || !strings.Contains(contents, "OWN") {
 		t.Errorf("linked package: %s", errs)
 	}
-	if contents, errs := bundled(t, projectCtx(root), "folder.ts"); !strings.Contains(contents, "FOLDER") {
-		t.Errorf("linked folder: %s", errs)
+	link(t, filepath.Join(workspace, "elsewhere", "folder"), filepath.Join(root, "node_modules", "folder"))
+	link(t, filepath.Join(root, "src"), filepath.Join(root, "inside"))
+	writeIn(t, root, "src/v.ts", `export default "SRC";`)
+	writeIn(t, root, "inner.ts", `import v from "./inside/v"; console.log(v);`)
+	writeIn(t, root, "notPackage.ts", `import f from "folder/c"; console.log(f);`)
+	if contents, errs := bundled(t, projectCtx(root), "inner.ts"); !strings.Contains(contents, "SRC") {
+		t.Errorf("a link inside the project: %s", errs)
 	}
-	if _, errs := bundled(t, projectCtx(root), "up.ts"); !strings.Contains(errs, outsideText) {
-		t.Errorf("reads above a linked folder: %s", errs)
+	for _, file := range []string{"folder.ts", "up.ts", "notPackage.ts", "shared/c.ts"} {
+		contents, errs := bundled(t, projectCtx(root), file)
+		if !strings.Contains(errs, "outside of the project") || strings.Contains(contents+errs, "FOLDER") {
+			t.Errorf("%s follows a link outside: %s", file, errs)
+		}
+		if _, errs := bundled(t, cliCtx(root), file); errs != "" {
+			t.Errorf("%s: the CLI follows it: %s", file, errs)
+		}
 	}
 
 	// the project itself reached through a link (/tmp on macOS)
 	linkedRoot := filepath.Join(workspace, "app-link")
 	link(t, root, linkedRoot)
 	writeIn(t, root, "own.ts", `import v from "./src/v"; console.log(v);`)
-	writeIn(t, root, "src/v.ts", `export default "SRC";`)
 	if contents, errs := bundled(t, projectCtx(linkedRoot), "own.ts"); !strings.Contains(contents, "SRC") {
 		t.Errorf("a linked project: %s", errs)
 	}
@@ -264,6 +275,51 @@ func TestTransformSourceMapsStayInTheProject(t *testing.T) {
 	}
 	if !strings.Contains(mapOf("own.js"), "OWN") {
 		t.Error("the source map next to a module isn't read")
+	}
+}
+
+// what the page asks for by path, rather than by import
+func TestTransformPageFollowsTheLinksOfNpmOnly(t *testing.T) {
+	workspace := writeWorkspace(t, map[string]string{
+		"outside/secret.json":        `{"v":"SECRET"}`,
+		"outside/secret.js":          `export default "SECRET";`,
+		"outside/secret.css":         `.SECRET {}`,
+		"outside/font.png":         `SECRET`,
+		"elsewhere/pkg/package.json": `{"name":"pkg","main":"index.js"}`,
+		"elsewhere/pkg/index.js":     `import "./css/a.css"; export default "LINKED";`,
+		"elsewhere/pkg/css/a.css":    `.a { background: url("../font.png") }`,
+		"elsewhere/pkg/font.png":   `font`,
+		"app/package.json":           `{"name":"app","private":true}`,
+		"app/index.ts":               `import pkg from "pkg"; console.log(pkg);`,
+	})
+	root := filepath.Join(workspace, "app")
+	link(t, filepath.Join(workspace, "elsewhere", "pkg"), filepath.Join(root, "node_modules", "pkg"))
+	link(t, filepath.Join(workspace, "outside"), filepath.Join(root, "there"))
+	link(t, filepath.Join(workspace, "outside"), filepath.Join(root, "node_modules", "there"))
+	prepareOK(t, root)
+
+	for _, dir := range []string{"/there", "/node_modules/there"} {
+		for _, pathname := range []string{"/@import" + dir + "/secret.json", "/@css" + dir + "/secret.css", dir + "/secret.js", dir + "/font.png"} {
+			if _, contents, _ := ServeTransform(transformCtx(root), pathname); strings.Contains(string(contents), "SECRET") {
+				t.Errorf("%s is served: %s", pathname, contents)
+			}
+		}
+	}
+
+	page := serve(t, root, "/")
+	_, sheet, _ := strings.Cut(page, `href="/@deps/`)
+	sheet, _, _ = strings.Cut(sheet, `"`)
+	_, font, found := strings.Cut(serve(t, root, "/@deps/"+sheet), "url(")
+	font, _, _ = strings.Cut(font, ")")
+	if !found {
+		t.Fatalf("no stylesheet of the linked package: %s", page)
+	}
+	font = strings.Trim(font, `"`)
+	if !strings.HasPrefix(font, "/") {
+		font = path.Join("/@deps", path.Dir(sheet), font)
+	}
+	if contents := serve(t, root, font); contents != "font" {
+		t.Errorf("the image of a linked package: %s: %q", font, contents)
 	}
 }
 

@@ -447,7 +447,11 @@ func ServeTransform(ctx *types.Context, pathname string) (mimeType string, conte
 		state.mu.Lock()
 		pageURL, _ := urlOf(root, file)
 		inStyle := state.cssSources[pageURL]
+		reader := state.page
 		state.mu.Unlock()
+		if !reader.readsAt(file) {
+			return "", nil, false
+		}
 		if inStyle {
 			return "text/javascript", []byte("export default " + jsString(pageURL) + ";\n"), true
 		}

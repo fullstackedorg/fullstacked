@@ -145,17 +145,26 @@ func Switch(
 	data []types.DeserializedData,
 	response *types.CoreCallResponse,
 ) error {
+	directoryIndex := 0
+	if header.Fn == Clone {
+		directoryIndex = 1
+	}
+	directory, err := path.Follow(ctx, data[directoryIndex].Data.(string))
+	if err != nil {
+		return err
+	}
+
 	switch header.Fn {
 	case HasGit:
 		response.Type = types.CoreResponseData
-		response.Data = HasGitFn(path.ResolveWithContext(ctx, data[0].Data.(string)))
+		response.Data = HasGitFn(directory)
 		return nil
 	case Init:
 		response.Type = types.CoreResponseData
-		return initFn(path.ResolveWithContext(ctx, data[0].Data.(string)), data[1].Data.(string))
+		return initFn(directory, data[1].Data.(string))
 	case Head:
 		response.Type = types.CoreResponseData
-		head, err := HeadFn(path.ResolveWithContext(ctx, data[0].Data.(string)))
+		head, err := HeadFn(directory)
 		if err != nil {
 			return err
 		}
@@ -164,7 +173,7 @@ func Switch(
 	case Status:
 		response.Type = types.CoreResponseData
 
-		s, err := status(path.ResolveWithContext(ctx, data[0].Data.(string)))
+		s, err := status(directory)
 		if err != nil {
 			return err
 		}
@@ -173,10 +182,10 @@ func Switch(
 		return nil
 	case Add:
 		response.Type = types.CoreResponseData
-		return add(path.ResolveWithContext(ctx, data[0].Data.(string)), data[1].Data.(string))
+		return add(directory, data[1].Data.(string))
 	case Log:
 		response.Type = types.CoreResponseData
-		logs, err := log(path.ResolveWithContext(ctx, data[0].Data.(string)), int(data[1].Data.(float64)))
+		logs, err := log(directory, int(data[1].Data.(float64)))
 		if err != nil {
 			return err
 		}
@@ -190,7 +199,7 @@ func Switch(
 
 		json.Unmarshal(data[2].Data.(types.DeserializedRawObject).Data, &author)
 
-		hash, err := commit(path.ResolveWithContext(ctx, data[0].Data.(string)), data[1].Data.(string), author)
+		hash, err := commit(directory, data[1].Data.(string), author)
 		if err != nil {
 			return err
 		}
@@ -216,7 +225,7 @@ func Switch(
 
 		stream, err := clone(
 			data[0].Data.(string),
-			path.ResolveWithContext(ctx, data[1].Data.(string)),
+			directory,
 			tunnel,
 			proxy,
 		)
@@ -231,7 +240,7 @@ func Switch(
 		if len(data) > 1 && data[1].Type == types.STRING {
 			tunnel = data[1].Data.(string)
 		}
-		stream, err := pull(path.ResolveWithContext(ctx, data[0].Data.(string)), tunnel)
+		stream, err := pull(directory, tunnel)
 		if err != nil {
 			return err
 		}
@@ -243,7 +252,7 @@ func Switch(
 		if len(data) > 1 && data[1].Type == types.STRING {
 			tunnel = data[1].Data.(string)
 		}
-		stream, err := push(path.ResolveWithContext(ctx, data[0].Data.(string)), tunnel)
+		stream, err := push(directory, tunnel)
 		if err != nil {
 			return err
 		}
@@ -263,13 +272,13 @@ func Switch(
 			}
 		}
 
-		return reset(ctx, path.ResolveWithContext(ctx, data[0].Data.(string)), hard, files)
+		return reset(ctx, directory, hard, files)
 	case Branch:
 		response.Type = types.CoreResponseStream
 
 		response.Stream = &types.ResponseStream{
 			Open: func(ctx *types.Context, streamId uint32) {
-				branches, err := branch(ctx, path.ResolveWithContext(ctx, data[0].Data.(string)))
+				branches, err := branch(ctx, directory)
 				if err != nil {
 					store.StreamError(ctx, streamId, err)
 					return
@@ -285,7 +294,7 @@ func Switch(
 
 		response.Stream = &types.ResponseStream{
 			Open: func(ctx *types.Context, streamId uint32) {
-				tags, err := tags(ctx, path.ResolveWithContext(ctx, data[0].Data.(string)))
+				tags, err := tags(ctx, directory)
 				if err != nil {
 					store.StreamError(ctx, streamId, err)
 					return
@@ -307,7 +316,7 @@ func Switch(
 			tunnel = data[3].Data.(string)
 		}
 		stream, err := checkout(
-			path.ResolveWithContext(ctx, data[0].Data.(string)),
+			directory,
 			data[1].Data.(string),
 			create,
 			tunnel,
@@ -319,7 +328,7 @@ func Switch(
 		return nil
 	case Merge:
 		response.Type = types.CoreResponseData
-		return merge(ctx, path.ResolveWithContext(ctx, data[0].Data.(string)), data[1].Data.(string))
+		return merge(ctx, directory, data[1].Data.(string))
 	case Restore:
 		response.Type = types.CoreResponseData
 		files := []string{}
@@ -328,14 +337,14 @@ func Switch(
 				files = append(files, f.Data.(string))
 			}
 		}
-		return restore(ctx, path.ResolveWithContext(ctx, data[0].Data.(string)), files)
+		return restore(ctx, directory, files)
 	case Fetch:
 		response.Type = types.CoreResponseStream
 		tunnel := ""
 		if len(data) > 1 && data[1].Type == types.STRING {
 			tunnel = data[1].Data.(string)
 		}
-		response.Stream = fetch(path.ResolveWithContext(ctx, data[0].Data.(string)), tunnel)
+		response.Stream = fetch(directory, tunnel)
 		return nil
 	case SubmoduleUpdate:
 		response.Type = types.CoreResponseStream
@@ -349,11 +358,11 @@ func Switch(
 		if len(data) > 3 && data[3].Type == types.STRING {
 			tunnel = data[3].Data.(string)
 		}
-		response.Stream = submoduleUpdate(path.ResolveWithContext(ctx, data[0].Data.(string)), init, recursive, tunnel)
+		response.Stream = submoduleUpdate(directory, init, recursive, tunnel)
 		return nil
 	case LFSFiles:
 		response.Type = types.CoreResponseData
-		files, err := lfsFiles(path.ResolveWithContext(ctx, data[0].Data.(string)))
+		files, err := lfsFiles(directory)
 		if err != nil {
 			return err
 		}
@@ -362,7 +371,7 @@ func Switch(
 	case SetConfig:
 		response.Type = types.CoreResponseData
 		return setConfig(
-			path.ResolveWithContext(ctx, data[0].Data.(string)),
+			directory,
 			data[1].Data.(string),
 			data[2].Data.(string),
 		)

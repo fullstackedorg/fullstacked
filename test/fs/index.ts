@@ -3,6 +3,7 @@ import assert from "node:assert";
 import * as fs from "../../core/internal/bundle/lib/fs/index.ts";
 import * as nodeFs from "node:fs";
 import process from "../../core/internal/bundle/lib/process/index.ts";
+import "./links.ts";
 
 suite("fs - e2e", () => {
     test("existsSync", () => {

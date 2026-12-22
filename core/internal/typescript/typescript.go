@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"fullstackedorg/fullstacked/internal/path"
-	"fullstackedorg/fullstacked/internal/process"
 	"fullstackedorg/fullstacked/internal/store"
 	"fullstackedorg/fullstacked/types"
 
@@ -43,6 +42,8 @@ type Options struct {
 	// the only folder tsc writes in, and reads from unless ReadAbove
 	Root      string
 	ReadAbove bool
+	// an error for a path of Root whose links lead outside of it
+	CheckLinks func(path string) error
 	// the terminal's width: 0 when the output isn't a terminal's
 	Columns int
 	Out     io.Writer
@@ -56,13 +57,14 @@ func Run(ctx context.Context, args []string, options Options) int {
 		rooted[i] = fromRoot(options.Root, arg)
 	}
 	return ts.Tsc(ctx, rooted, ts.Options{
-		Directory: options.Directory,
-		Root:      options.Root,
-		ReadAbove: options.ReadAbove,
-		Stdout:    options.Out,
-		Stderr:    options.Out,
-		TTY:       options.Columns > 0,
-		Width:     options.Columns,
+		Directory:  options.Directory,
+		Root:       options.Root,
+		ReadAbove:  options.ReadAbove,
+		CheckLinks: options.CheckLinks,
+		Stdout:     options.Out,
+		Stderr:     options.Out,
+		TTY:        options.Columns > 0,
+		Width:      options.Columns,
 	})
 }
 
@@ -126,9 +128,10 @@ func tscStream(ctx *types.Context, data []types.DeserializedData) *types.Respons
 					Directory: path.ResolveWithContext(ctx, directory),
 					Root:      ctx.Directories.Root,
 					// the CLI itself, not a project it runs nor an app
-					ReadAbove: ctx.Host && !process.Packaged,
-					Columns:   int(columns),
-					Out:       out,
+					ReadAbove:  path.ReadsAbove(ctx),
+					CheckLinks: func(p string) error { return path.CheckLinks(ctx, filepath.FromSlash(p)) },
+					Columns:    int(columns),
+					Out:        out,
 				})
 				out.flush()
 				if running.Err() == nil {

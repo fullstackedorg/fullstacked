@@ -12,8 +12,17 @@ Every path goes through the core's `ResolveWithContext`, which resolves it again
 - A relative path is relative to the project root joined with `process.cwd()`.
 - A path that resolves outside the root (`../../etc/passwd`) is clamped to the root itself.
 - The `build:` prefix (`build:/index.js`) addresses the context's build directory instead of the project root. The runtime's own modules use it. Projects normally don't need it.
+- A [symbolic link](#links) is followed inside the root only.
 
 A project can't read or write outside its own directory through `fs`, and [`bundle`](../api/bundle.md#what-a-build-reads) includes nothing from outside but packages. Every platform host and the CLI apply the same rule, because the core does the resolving.
+
+### Links
+
+A project may have symbolic links, and a cloned repository brings its own. A link that leads inside the project works as anywhere. One that leads outside is an error, `it leads outside of the project`, for whatever goes through it: `fs`, `git`, `packages`, `run`, and what `bundle` and `typescript` read and write. The page gets a 404. `exists` answers `false`, and `cp` of a folder that holds such a link fails. `rm`, `unlink` and `rename` still act on the link itself.
+
+It doesn't matter who made the link: a folder you link by hand in a project isn't readable by that project either. Copy it in the project, or make it a package: the packages that `npm link` and workspaces link in `node_modules` [are bundled](../api/bundle.md#what-a-build-reads).
+
+The [CLI](../cli.md) itself (`fullstacked ./app`, a `--file` script, the shell in a terminal) follows every link, with the rights of the user who runs it.
 
 ## fs
 

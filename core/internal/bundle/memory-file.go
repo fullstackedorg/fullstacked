@@ -27,7 +27,7 @@ var memoryFileLifetime = 5 * time.Minute
 const memoryFileMarker = ".fullstacked-"
 
 func BundleFileInMemoryFn(ctx *types.Context, entryPoint string) EsbuildResult {
-	buildOptions, err := prepareBundleOptions(entryPoint)
+	buildOptions, err := prepareBundleOptions(ctx, entryPoint)
 	if err != nil {
 		return errorResult(err)
 	}

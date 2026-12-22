@@ -54,7 +54,7 @@ With `inMemory`, nothing is written: the bundle is served once at the path in `O
 A build reads the files of the calling context's root, as [`fs`](../node/system.md#the-project-sandbox) does: an import that leads above it (`../other-project/data.json`) is an error, `it is outside of the project`. Two things above the project are part of it:
 
 - **Packages**, in the `node_modules` of the folders above, where an npm workspace hoists them.
-- **What a link in the project, or in these `node_modules`, points to**: a package linked by `npm link` or by a workspace, a shared folder.
+- **Linked packages**: a link in a `node_modules` folder, made by `npm link` or by a workspace, to a folder with a `package.json`. Any other [link that leads outside](../node/system.md#links) is an error.
 
 The [CLI](../cli.md) itself (`fullstacked ./app`, a `--file` script) reads above the folder it runs in, so a monorepo's projects can share sources. A project it runs doesn't, when it calls `bundle` or `bundleFile`.
 

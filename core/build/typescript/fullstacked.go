@@ -36,8 +36,10 @@ type Options struct {
 	// Root is the only folder tsc writes in, and reads from unless ReadAbove.
 	Root      string
 	ReadAbove bool
-	Stdout    io.Writer
-	Stderr    io.Writer
+	// CheckLinks is an error for a path of Root whose links lead outside of it.
+	CheckLinks func(path string) error
+	Stdout     io.Writer
+	Stderr     io.Writer
 	// TTY turns on tsc's colors and its terminal width.
 	TTY   bool
 	Width int
@@ -91,7 +93,7 @@ func newSystem(options Options) *system {
 	}
 	return &system{
 		options:            options,
-		fs:                 bundled.WrapFS(newFiles(osvfs.FS(), options.Root, options.ReadAbove)),
+		fs:                 bundled.WrapFS(newFiles(osvfs.FS(), options.Root, options.ReadAbove, options.CheckLinks)),
 		defaultLibraryPath: bundled.LibPath(),
 		cwd:                tspath.RootedDirectoryPathFromAbsolute(options.Directory),
 		start:              time.Now(),

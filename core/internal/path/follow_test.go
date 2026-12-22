@@ -1,0 +1,127 @@
+package path
+
+import (
+	"fullstackedorg/fullstacked/internal/process"
+	"fullstackedorg/fullstacked/types"
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+)
+
+func link(t *testing.T, target string, name string) {
+	t.Helper()
+	if err := os.Symlink(filepath.FromSlash(target), name); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skip("no right to create links: " + err.Error())
+		}
+		t.Fatal(err)
+	}
+}
+
+// a workspace with an app, its directory and the context of the project
+func app(t *testing.T) (string, string, *types.Context) {
+	t.Helper()
+	workspace := t.TempDir()
+	root := filepath.Join(workspace, "app")
+	for _, dir := range []string{"app/a/b", "app/out", "app-2", "outside"} {
+		if err := os.MkdirAll(filepath.Join(workspace, dir), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, file := range []string{"secret", "app/own", "app-2/secret", "outside/secret"} {
+		if err := os.WriteFile(filepath.Join(workspace, file), []byte("x"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := &types.Context{Directories: types.ContextDirectories{Root: root, Build: filepath.Join(root, "out")}}
+	return workspace, root, ctx
+}
+
+func TestFollow(t *testing.T) {
+	workspace, root, ctx := app(t)
+	for name, target := range map[string]string{
+		"relative":      "../secret",
+		"absolute":      filepath.Join(workspace, "secret"),
+		"folder":        "../outside",
+		"up":            "..",
+		"missing":       "../not-yet",
+		"sibling":       "../app-2/secret", // its path starts like the root's
+		"a/b/top":       "../..",
+		"chain":         "relative",
+		"chainFolder":   "a/b/top/../secret", // a/b/top/.. is above the root
+		"loop":          "loop",
+		"in":            "own",
+		"inAbsolute":    filepath.Join(root, "own"),
+		"inFolder":      "a/b",
+		"inMissing":     "a/not-yet",
+		"outAndBack":    "../app/own",
+		"a/b/inFromSub": "../../own",
+	} {
+		link(t, target, filepath.Join(root, name))
+	}
+
+	outside := []string{"relative", "absolute", "folder", "folder/secret", "folder/new/file", "up", "up/secret",
+		"missing", "sibling", "chain", "chainFolder", "a/b/top/relative", "/relative"}
+	for _, name := range outside {
+		if _, err := Follow(ctx, name); err == nil {
+			t.Errorf("%s leads outside", name)
+		}
+	}
+	for _, name := range []string{".", "own", "new/file", "in", "inAbsolute", "inFolder", "inFolder/new",
+		"inMissing", "outAndBack", "a/b/inFromSub", "a/b/top/own", "up/../own", "loop"} {
+		if _, err := Follow(ctx, name); err != nil {
+			t.Errorf("%s stays inside: %s", name, err)
+		}
+	}
+
+	// a link is removed and renamed itself, not what it leads to
+	for _, name := range []string{"relative", "folder", "up"} {
+		if _, err := FollowParent(ctx, name); err != nil {
+			t.Errorf("%s itself: %s", name, err)
+		}
+	}
+	if _, err := FollowParent(ctx, "folder/secret"); err == nil {
+		t.Error("a file through a link is outside")
+	}
+
+	// the CLI itself goes where the user who runs it can, an app doesn't
+	ctx.Host = true
+	if _, err := Follow(ctx, "relative"); err != nil {
+		t.Errorf("the CLI: %s", err)
+	}
+	process.Packaged = true
+	defer func() { process.Packaged = false }()
+	if _, err := Follow(ctx, "relative"); err == nil {
+		t.Error("an app's shell leaves its folder")
+	}
+}
+
+func TestFollowRoots(t *testing.T) {
+	workspace, root, ctx := app(t)
+
+	// the root may be a link itself
+	linked := filepath.Join(workspace, "linked")
+	link(t, "app", linked)
+	link(t, filepath.Join(root, "own"), filepath.Join(root, "in"))
+	link(t, "../secret", filepath.Join(root, "relative"))
+	throughLink := &types.Context{Directories: types.ContextDirectories{Root: linked}}
+	if _, err := Follow(throughLink, "in"); err != nil {
+		t.Errorf("a linked root: %s", err)
+	}
+	if _, err := Follow(throughLink, "relative"); err == nil {
+		t.Error("a linked root doesn't open what is above")
+	}
+
+	// a build directory of the project's own is no way out
+	os.Remove(filepath.Join(root, "out"))
+	link(t, "../outside", filepath.Join(root, "out"))
+	if _, err := Follow(ctx, "build:/secret"); err == nil {
+		t.Error("out leads outside")
+	}
+	// one the host chose elsewhere is read
+	ctx.Directories.Build = filepath.Join(workspace, "outside")
+	if _, err := Follow(ctx, "build:/secret"); err != nil {
+		t.Errorf("a build directory elsewhere: %s", err)
+	}
+}

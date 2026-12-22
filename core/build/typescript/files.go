@@ -1,6 +1,7 @@
 package fullstacked
 
 import (
+	"strings"
 	"time"
 
 	"github.com/microsoft/TypeScript/tsc/internal/tspath"
@@ -16,9 +17,11 @@ type files struct {
 	// uses both
 	roots     []tspath.RootedDirectoryPath
 	readAbove bool
+	// an error for a path of the root whose links lead outside of it
+	checkLinks func(path string) error
 }
 
-func newFiles(disk vfs.FS, root string, readAbove bool) *files {
+func newFiles(disk vfs.FS, root string, readAbove bool, checkLinks func(path string) error) *files {
 	directory := tspath.RootedDirectoryPathFromAbsolute(root)
 	return &files{
 		FS: disk,
@@ -26,7 +29,8 @@ func newFiles(disk vfs.FS, root string, readAbove bool) *files {
 			directory,
 			tspath.RootedDirectoryPathFromPath(disk.Realpath(directory.AsPath())),
 		},
-		readAbove: readAbove,
+		readAbove:  readAbove,
+		checkLinks: checkLinks,
 	}
 }
 
@@ -40,7 +44,19 @@ func (f *files) inside(path tspath.RootedPath) bool {
 }
 
 func (f *files) readable(path tspath.RootedPath) bool {
-	return f.readAbove || f.inside(path)
+	if f.readAbove {
+		return true
+	}
+	// a package npm linked stays readable
+	return f.inside(path) && (strings.Contains(string(path), "/node_modules/") || f.follows(path))
+}
+
+func (f *files) follows(path tspath.RootedPath) bool {
+	return f.checkLinks == nil || f.checkLinks(string(path)) == nil
+}
+
+func (f *files) writable(path tspath.RootedPath) bool {
+	return f.inside(path) && f.follows(path)
 }
 
 func (f *files) FileExists(path tspath.RootedFilePath) bool {
@@ -82,28 +98,28 @@ func (f *files) Realpath(path tspath.RootedPath) tspath.RootedPath {
 }
 
 func (f *files) WriteFile(path tspath.RootedFilePath, data string) error {
-	if !f.inside(tspath.RootedPath(path)) {
+	if !f.writable(tspath.RootedPath(path)) {
 		return vfs.ErrPermission
 	}
 	return f.FS.WriteFile(path, data)
 }
 
 func (f *files) AppendFile(path tspath.RootedFilePath, data string) error {
-	if !f.inside(tspath.RootedPath(path)) {
+	if !f.writable(tspath.RootedPath(path)) {
 		return vfs.ErrPermission
 	}
 	return f.FS.AppendFile(path, data)
 }
 
 func (f *files) Remove(path tspath.RootedPath) error {
-	if !f.inside(path) {
+	if !f.writable(path) {
 		return vfs.ErrPermission
 	}
 	return f.FS.Remove(path)
 }
 
 func (f *files) Chtimes(path tspath.RootedPath, accessed time.Time, modified time.Time) error {
-	if !f.inside(path) {
+	if !f.writable(path) {
 		return vfs.ErrPermission
 	}
 	return f.FS.Chtimes(path, accessed, modified)

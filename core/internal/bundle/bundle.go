@@ -123,7 +123,11 @@ func Switch(
 	case BundleDir:
 		entryPoint := ctx.Directories.Root
 		if len(data) >= 1 {
-			entryPoint = fspath.ResolveWithContext(ctx, data[0].Data.(string))
+			var err error
+			entryPoint, err = fspath.Follow(ctx, data[0].Data.(string))
+			if err != nil {
+				return err
+			}
 		}
 		production := false
 		if len(data) >= 2 {
@@ -141,7 +145,11 @@ func Switch(
 	case BundleFile:
 		entryPoint := ctx.Directories.Root
 		if len(data) >= 1 {
-			entryPoint = fspath.ResolveWithContext(ctx, data[0].Data.(string))
+			var err error
+			entryPoint, err = fspath.Follow(ctx, data[0].Data.(string))
+			if err != nil {
+				return err
+			}
 		}
 
 		// in memory: served once at a path next to the file, nothing written
@@ -160,7 +168,11 @@ func Switch(
 	case PrepareTransform:
 		entryPoint := ctx.Directories.Root
 		if len(data) >= 1 {
-			entryPoint = fspath.ResolveWithContext(ctx, data[0].Data.(string))
+			var err error
+			entryPoint, err = fspath.Follow(ctx, data[0].Data.(string))
+			if err != nil {
+				return err
+			}
 		}
 
 		response.Type = types.CoreResponseStream
@@ -217,7 +229,7 @@ type EsbuildResult struct {
 
 var bundleBase = []byte("import \"fullstacked\";\n")
 
-func prepareBundleStdin(entryPoint string) (esbuild.StdinOptions, error) {
+func prepareBundleStdin(ctx *types.Context, entryPoint string) (esbuild.StdinOptions, error) {
 	stdin := esbuild.StdinOptions{}
 
 	// check if passed entry exists
@@ -239,6 +251,10 @@ func prepareBundleStdin(entryPoint string) (esbuild.StdinOptions, error) {
 			return stdin, err
 		}
 		entryPoint = foundEntrypoint
+	}
+
+	if err := fspath.CheckLinks(ctx, entryPoint); err != nil {
+		return stdin, err
 	}
 
 	// read the entry point
@@ -273,7 +289,7 @@ func prepareBundleStdin(entryPoint string) (esbuild.StdinOptions, error) {
 	return stdin, nil
 }
 
-func prepareBundleOptions(entryPoint string) (esbuild.BuildOptions, error) {
+func prepareBundleOptions(ctx *types.Context, entryPoint string) (esbuild.BuildOptions, error) {
 	// common options
 	esbuildBuildOptions := esbuild.BuildOptions{
 		Format:    esbuild.FormatESModule,
@@ -283,7 +299,7 @@ func prepareBundleOptions(entryPoint string) (esbuild.BuildOptions, error) {
 		Plugins:   esbuildPluginsLib,
 	}
 
-	stdin, err := prepareBundleStdin(entryPoint)
+	stdin, err := prepareBundleStdin(ctx, entryPoint)
 	if err != nil {
 		return esbuildBuildOptions, err
 	}
@@ -336,7 +352,7 @@ type BuildPluginOutputFile struct {
 //	-> /out/index.html
 //	-> /out/image-xyz.png
 func BundleDirFn(ctx *types.Context, entryPoint string, production bool) EsbuildResult {
-	buildOptions, err := prepareBundleOptions(entryPoint)
+	buildOptions, err := prepareBundleOptions(ctx, entryPoint)
 	if production {
 		productionOptions(&buildOptions)
 	}
@@ -484,7 +500,7 @@ func BundleDirFn(ctx *types.Context, entryPoint string, production bool) Esbuild
 // bundle a file into a single bundled file
 // ie. index.ts -> index.ts.js
 func BundleFileFn(ctx *types.Context, entryPoint string) EsbuildResult {
-	buildOptions, err := prepareBundleOptions(entryPoint)
+	buildOptions, err := prepareBundleOptions(ctx, entryPoint)
 	if err != nil {
 		return EsbuildResult{
 			Errors: []esbuild.Message{
@@ -496,6 +512,11 @@ func BundleFileFn(ctx *types.Context, entryPoint string) EsbuildResult {
 	}
 
 	buildOptions.Outfile = buildOptions.Stdin.Sourcefile + ".js"
+	for _, output := range []string{buildOptions.Outfile, buildOptions.Stdin.Sourcefile + ".css"} {
+		if err := fspath.CheckLinks(ctx, output); err != nil {
+			return errorResult(err)
+		}
+	}
 
 	result := readerFor(ctx).build(buildOptions)
 

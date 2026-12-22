@@ -50,7 +50,7 @@ A context sees and acts on the contexts of its root and below only, the same rul
 
 ### The sandbox
 
-Every path a project passes to the core is resolved inside its context's root: `/` is the project directory, and a path that climbs above it is clamped to it. A project can read and write its own files and nothing else on the device through `fs`, `git`, `packages` or `bundle` (a build also reads the [packages above the project](api/bundle.md#what-a-build-reads)). [`run`](api/run.md) follows the same rule without clamping: a context only starts contexts in its root or a directory under it, and the core refuses any other directory. The app's shell is the context whose root is the app's projects directory, which is how it manages every project.
+Every path a project passes to the core is resolved inside its context's root: `/` is the project directory, and a path that climbs above it is clamped to it. A project can read and write its own files and nothing else on the device through `fs`, `git`, `packages` or `bundle` (a build also reads the [packages above the project](api/bundle.md#what-a-build-reads)). A [link](node/system.md#links) that leads outside is refused. [`run`](api/run.md) follows the same rule without clamping: a context only starts contexts in its root or a directory under it, and the core refuses any other directory. The app's shell is the context whose root is the app's projects directory, which is how it manages every project.
 
 A call runs in the context of the page or worker that made it. The host passes its web view's context with each call, and the core refuses a call that names another context, so a project cannot borrow the shell's root.
 

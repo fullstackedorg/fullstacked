@@ -3,6 +3,8 @@ package typescript
 import (
 	"bytes"
 	"context"
+	"fullstackedorg/fullstacked/internal/path"
+	"fullstackedorg/fullstacked/types"
 	"os"
 	"path/filepath"
 	"strings"
@@ -166,5 +168,39 @@ func TestTscWatchStops(t *testing.T) {
 	case <-done:
 	case <-time.After(10 * time.Second):
 		t.Fatal("still watching once stopped")
+	}
+}
+
+// tsc neither reads nor writes through a link that leads outside, packages
+// linked in node_modules aside
+func TestTscFollowsNoLinkOutside(t *testing.T) {
+	above := t.TempDir()
+	root := filepath.Join(above, "root")
+	writeFiles(t, above, map[string]string{
+		"outside/secret.ts":        "export const secret: number = 1;",
+		"linked/package.json":      `{"name":"linked","types":"index.d.ts"}`,
+		"linked/index.d.ts":        "export const linked: number;",
+		"root/tsconfig.json":       `{"compilerOptions":{"lib":["ES2022"],"types":[],"module":"esnext","moduleResolution":"bundler"},"files":["index.ts"]}`,
+		"root/index.ts":            `import { secret } from "./there/secret"; import { linked } from "linked"; export const s: string = secret; export const l: string = linked;`,
+		"root/app/tsconfig.json":   `{"compilerOptions":{"lib":["ES2022"],"types":[]},"files":["index.ts"]}`,
+		"root/app/index.ts":        `export const app = 1;`,
+		"root/node_modules/.empty": "",
+	})
+	for target, name := range map[string]string{"outside": "there", "linked": "node_modules/linked"} {
+		if err := os.Symlink(filepath.Join(above, target), filepath.Join(root, name)); err != nil {
+			t.Skip("no right to create links: " + err.Error())
+		}
+	}
+	ctx := &types.Context{Directories: types.ContextDirectories{Root: root}}
+	out := &bytes.Buffer{}
+	options := Options{Directory: root, Root: root, Out: out, CheckLinks: func(p string) error { return path.CheckLinks(ctx, p) }}
+
+	Run(context.Background(), []string{"--noEmit"}, options)
+	if !strings.Contains(out.String(), "TS2307") || strings.Count(out.String(), "TS2322") != 1 {
+		t.Errorf("only the linked package is read, got:\n%s", out)
+	}
+	Run(context.Background(), []string{"-p", "app", "--outDir", "there/stolen"}, options)
+	if _, err := os.Stat(filepath.Join(above, "outside", "stolen")); err == nil {
+		t.Errorf("wrote through a link:\n%s", out)
 	}
 }
