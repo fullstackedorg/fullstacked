@@ -35,6 +35,7 @@ import (
 type CustomFS struct {
 	ctx     *types.Context // whose directories it stays in, nil for anywhere
 	baseDir string
+	parent  *CustomFS // the one it was opened from (Chroot), if any
 }
 
 // NewCustomFS creates a new CustomFS filesystem rooted at baseDir, an error
@@ -102,7 +103,33 @@ func (fsys *CustomFS) OpenFile(filename string, flag int, perm fs.FileMode) (bil
 	if err != nil {
 		return nil, err
 	}
+	if filepath.Clean(filename) == alternatesFile && fsys.followsAlternates(f) {
+		_ = f.Close()
+		return nil, &os.PathError{Op: "open", Path: filename, Err: os.ErrNotExist}
+	}
 	return &customFile{File: f, name: filename}, nil
+}
+
+// alternatesFile lists other folders of objects, each of which may have its own
+var alternatesFile = filepath.Join("objects", "info", "alternates")
+
+// followsAlternates tells whether f, the alternates of this repository, is what
+// led here. go-git opens a repository's alternates from it (Chroot), then theirs,
+// without an end when they lead back to one of them: the stack overflow ends the
+// whole app. Such a repository has no alternates the second time, like in git,
+// and nothing is lost: they are searched from the first.
+func (fsys *CustomFS) followsAlternates(f *os.File) bool {
+	info, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	for parent := fsys.parent; parent != nil; parent = parent.parent {
+		parentInfo, err := parent.Stat(alternatesFile)
+		if err == nil && os.SameFile(info, parentInfo) {
+			return true
+		}
+	}
+	return false
 }
 
 func (fsys *CustomFS) Stat(filename string) (fs.FileInfo, error) {
@@ -217,7 +244,11 @@ func (fsys *CustomFS) Readlink(link string) (string, error) {
 // Chroot interface implementation
 
 func (fsys *CustomFS) Chroot(name string) (billy.Filesystem, error) {
-	return NewCustomFS(fsys.ctx, fsys.locate(name))
+	baseDir := fsys.locate(name)
+	if err := path.CheckInside(fsys.ctx, baseDir); err != nil {
+		return nil, err
+	}
+	return &CustomFS{ctx: fsys.ctx, baseDir: baseDir, parent: fsys}, nil
 }
 
 func (fsys *CustomFS) Root() string {
@@ -267,12 +298,9 @@ func (fsys *CustomFS) Chtimes(name string, atime time.Time, mtime time.Time) err
 // localRemotes is the option of every request to a remote: one with a local
 // path (or a file:// url) opens in the context's directories only. It goes by
 // what go-git ends up opening, whatever the config says (url.<base>.insteadOf).
+// The CLI's go anywhere, but through a CustomFS too: see followsAlternates.
 func localRemotes(ctx *types.Context) client.Option {
-	var loader transport.Loader // go-git's own when nil
-	if !path.ReadsAbove(ctx) {
-		loader = transport.NewFilesystemLoader(disk{ctx: ctx}, false)
-	}
-	return client.WithLoader(loader)
+	return client.WithLoader(transport.NewFilesystemLoader(disk{ctx: ctx}, false))
 }
 
 // disk is the whole disk, of which only ctx's directories open: the loader of
