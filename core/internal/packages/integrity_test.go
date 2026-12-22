@@ -52,7 +52,7 @@ func TestIntegrity_Verified(t *testing.T) {
 		"sri options": integrityOf(tb) + "?foo",
 	} {
 		dest := t.TempDir()
-		if err := downloadAndExtract(url, dest, "p", integrity, nil); err != nil {
+		if err := downloadAndExtract(nil, url, dest, "p", integrity, nil); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 		if b, _ := os.ReadFile(filepath.Join(dest, "index.js")); string(b) != "ok" {
@@ -67,7 +67,7 @@ func TestIntegrity_MismatchRemovesThePackage(t *testing.T) {
 	other := integrityOf(mustTarball(map[string]string{"package/index.js": "original"}))
 
 	dest := filepath.Join(t.TempDir(), "p")
-	err := downloadAndExtract(url, dest, "p", other, nil)
+	err := downloadAndExtract(nil, url, dest, "p", other, nil)
 	if err == nil || !strings.Contains(err.Error(), "integrity") {
 		t.Fatalf("got %v", err)
 	}
@@ -75,7 +75,7 @@ func TestIntegrity_MismatchRemovesThePackage(t *testing.T) {
 		t.Fatal("the tampered package stays on disk")
 	}
 
-	if err := downloadAndExtract(url, t.TempDir(), "p", "md5-AAAA", nil); err == nil {
+	if err := downloadAndExtract(nil, url, t.TempDir(), "p", "md5-AAAA", nil); err == nil {
 		t.Fatal("an integrity that can't be checked passed")
 	}
 }
@@ -104,7 +104,7 @@ func TestExtract_KeepsExecutables(t *testing.T) {
 	}
 	url := serveTarball(t, tb)
 	dest := t.TempDir()
-	if err := downloadAndExtract(url, dest, "p", integrityOf(tb), nil); err != nil {
+	if err := downloadAndExtract(nil, url, dest, "p", integrityOf(tb), nil); err != nil {
 		t.Fatal(err)
 	}
 	tool, _ := os.Stat(filepath.Join(dest, "bin", "tool"))

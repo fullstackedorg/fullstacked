@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"fullstackedorg/fullstacked/internal/path"
 	"fullstackedorg/fullstacked/types"
 	"path/filepath"
 	"sort"
@@ -20,20 +21,25 @@ import (
 // context it points at: a link whose serial is not the one of the context
 // now holding the id is stale, and never reaches it.
 
-// NewChildContext runs a context for parent, recorded as its child
-func NewChildContext(parent *types.Context, root string, safe bool) uint8 {
-	id := NewContext(root, root, safe)
+// NewChildContext runs a context for parent, recorded as its child: an error
+// when root isn't in the directories of parent
+func NewChildContext(parent *types.Context, root string, safe bool) (uint8, error) {
+	directories, err := path.DirectoriesInside(parent, root)
+	if err != nil {
+		return 0, err
+	}
+	id := newContext(directories, safe, false)
 
 	ctxMutex.Lock()
 	defer ctxMutex.Unlock()
 
 	child, ok := Contexts[id]
 	if !ok || parent == nil || Contexts[parent.Id] != parent {
-		return id
+		return id, nil
 	}
 	child.Parent = &types.ContextRef{Id: parent.Id, Serial: parent.Serial}
 	parent.Children[id] = child.Serial
-	return id
+	return id, nil
 }
 
 // getContextRef reads the context of ref, unless its id went to another one
@@ -184,7 +190,7 @@ func ListContexts(caller *types.Context) []ContextInfo {
 // never match, nor caller itself. A transform run and a bundle run of the
 // same directory are the same project.
 func FindContexts(caller *types.Context, directory string) ([]ContextInfo, error) {
-	root, ok := joinUnderRoot(caller.Directories.Root, directory)
+	root, ok := path.JoinUnderRoot(caller.Directories.Root, directory)
 	if !ok {
 		return nil, errors.New(directory + " is outside the context's root")
 	}
@@ -199,16 +205,6 @@ func FindContexts(caller *types.Context, directory string) ([]ContextInfo, error
 		}
 	}
 	return found, nil
-}
-
-// joinUnderRoot is path.JoinUnderRoot (store can't import package path)
-func joinUnderRoot(root string, p string) (string, bool) {
-	root = filepath.Clean(root)
-	resolved := filepath.Clean(filepath.Join(root, p))
-	if _, ok := relativeDirectory(root, resolved); !ok {
-		return "", false
-	}
-	return resolved, true
 }
 
 // ContextFor is the context id of caller's root or under it, the context

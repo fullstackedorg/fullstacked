@@ -109,7 +109,7 @@ func joinInside(dir string, pathname string) (string, bool) {
 }
 
 func resolveFile(ctx *types.Context, pathname string) (string, []byte, error) {
-	if err := path.CheckLinks(ctx, pathname); err != nil {
+	if err := path.CheckInside(ctx, pathname); err != nil {
 		return "", nil, err
 	}
 

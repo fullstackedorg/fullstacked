@@ -237,9 +237,6 @@ func Switch(
 		if !ok {
 			return errors.New("run: " + directory + " is outside the context's root")
 		}
-		if err := path.CheckLinks(ctx, root); err != nil {
-			return err
-		}
 
 		safe := false
 		if len(data) > 2 && data[2].Type == types.BOOLEAN {
@@ -247,7 +244,10 @@ func Switch(
 		}
 
 		// recorded as a child of the caller (store/registry.go)
-		id := store.NewChildContext(ctx, root, safe)
+		id, err := store.NewChildContext(ctx, root, safe)
+		if err != nil {
+			return err
+		}
 		response.Data = id
 
 		// transform mode: the page is served from the sources (bundle/transform.go).

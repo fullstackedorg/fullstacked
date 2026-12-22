@@ -34,21 +34,29 @@ func newFiles(disk vfs.FS, root string, readAbove bool, checkLinks func(path str
 	}
 }
 
-func (f *files) inside(path tspath.RootedPath) bool {
+// inside is the path under the root, false when it isn't
+func (f *files) inside(path tspath.RootedPath) (string, bool) {
 	for _, root := range f.roots {
 		if f.CaseSensitivity().ContainsPath(root, path) {
-			return true
+			return string(path)[len(strings.TrimSuffix(string(root), "/")):], true
 		}
 	}
-	return false
+	return "", false
 }
 
 func (f *files) readable(path tspath.RootedPath) bool {
 	if f.readAbove {
 		return true
 	}
-	// a package npm linked stays readable
-	return f.inside(path) && (strings.Contains(string(path), "/node_modules/") || f.follows(path))
+	name, inside := f.inside(path)
+	if !inside {
+		return false
+	}
+	// a package npm linked stays readable, in a folder of the project
+	if i := strings.Index(name, "/node_modules/"); i != -1 {
+		path = path[:len(path)-len(name)+i]
+	}
+	return f.follows(path)
 }
 
 func (f *files) follows(path tspath.RootedPath) bool {
@@ -56,7 +64,8 @@ func (f *files) follows(path tspath.RootedPath) bool {
 }
 
 func (f *files) writable(path tspath.RootedPath) bool {
-	return f.inside(path) && f.follows(path)
+	_, inside := f.inside(path)
+	return inside && f.follows(path)
 }
 
 func (f *files) FileExists(path tspath.RootedFilePath) bool {

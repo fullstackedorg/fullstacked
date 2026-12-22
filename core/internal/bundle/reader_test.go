@@ -232,6 +232,54 @@ func TestBundleFollowsTheLinksOfNpmOnly(t *testing.T) {
 	}
 }
 
+// A plugin of the project names its outputs.
+func TestBuildOutputsStayInTheProject(t *testing.T) {
+	workspace := writeWorkspace(t, map[string]string{
+		"outside/file":     "SECRET",
+		"app/out/index.js": "",
+	})
+	root := filepath.Join(workspace, "app")
+	link(t, filepath.Join(workspace, "outside"), filepath.Join(root, "out", "there"))
+	for name, inside := range map[string]bool{
+		"style.css":          true,
+		"../../outside/file": false,
+		"there/file":         false,
+		"there/new":          false,
+	} {
+		err := writeOutput(projectCtx(root), filepath.Join(root, "out", name), []byte("OWN"))
+		if (err == nil) != inside {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if contents, _ := os.ReadFile(filepath.Join(workspace, "outside", "file")); string(contents) != "SECRET" {
+		t.Errorf("the file outside changed: %q", contents)
+	}
+}
+
+// A project in a node_modules folder that becomes a link to another package:
+// npm made none of it.
+func TestBundleInASwappedFolder(t *testing.T) {
+	workspace := writeWorkspace(t, map[string]string{
+		"outside/package.json":          `{"name":"outside"}`,
+		"outside/index.ts":              `console.log("SECRET");`,
+		"node_modules/app/package.json": `{"name":"app"}`,
+		"node_modules/app/index.ts":     `console.log("OWN");`,
+	})
+	root := filepath.Join(workspace, "node_modules", "app")
+	reader := readerOf(root, canonicalRoot(root))
+	entry := filepath.Join(root, "index.ts")
+	if !reader.readsAt(entry) {
+		t.Error("its own file")
+	}
+	if err := os.Rename(root, root+"-away"); err != nil {
+		t.Fatal(err)
+	}
+	link(t, filepath.Join(workspace, "outside"), root)
+	if reader.readsAt(entry) {
+		t.Error("reads through the link")
+	}
+}
+
 // esbuild reads a module's source map by itself
 func TestTransformSourceMapsStayInTheProject(t *testing.T) {
 	sourceMap := func(source string) string {

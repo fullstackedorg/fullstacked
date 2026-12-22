@@ -58,6 +58,8 @@ A build reads the files of the calling context's root, as [`fs`](../node/system.
 
 The [CLI](../cli.md) itself (`fullstacked ./app`, a `--file` script) reads above the folder it runs in, so a monorepo's projects can share sources. A project it runs doesn't, when it calls `bundle` or `bundleFile`.
 
+The outputs stay in the project too: one that a build plugin names outside of it (`../../file`) is an error.
+
 ## esbuildVersion
 
 ```ts

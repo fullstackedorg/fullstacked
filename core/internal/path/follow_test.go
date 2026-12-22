@@ -126,6 +126,86 @@ func TestFollowRoots(t *testing.T) {
 	}
 }
 
+// A context keeps the places of its directories: a link put there since, or in
+// place of a folder above, leads elsewhere.
+func TestCheckInsideAfterASwap(t *testing.T) {
+	workspace, root, _ := app(t)
+	build := filepath.Join(workspace, "app-2")
+	ctx := &types.Context{Directories: NewDirectories(root, build)}
+	inside := func(name string, want bool) {
+		t.Helper()
+		if _, err := Follow(ctx, name); (err == nil) != want {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	swap := func(folder string) {
+		t.Helper()
+		if err := os.Rename(folder, folder+"-away"); err != nil {
+			t.Fatal(err)
+		}
+		link(t, filepath.Join(workspace, "outside"), folder)
+	}
+	inside("own", true)
+	inside("build:/secret", true)
+
+	swap(build)
+	inside("own", true)
+	inside("build:/secret", false)
+	swap(root)
+	for _, name := range []string{"/", "own", "not-yet", "a/b"} {
+		inside(name, false)
+	}
+	if _, err := FollowParent(ctx, "own"); err == nil {
+		t.Error("removes a file through the link")
+	}
+
+	// a folder again, a new one: a build or a checkout made it
+	if err := os.Remove(root); err != nil {
+		t.Fatal(err)
+	}
+	inside("own", true)
+	if err := os.Mkdir(root, 0755); err != nil {
+		t.Fatal(err)
+	}
+	inside("own", true)
+}
+
+func TestDirectoriesInside(t *testing.T) {
+	workspace, root, _ := app(t)
+	link(t, "../outside", filepath.Join(root, "there"))
+	link(t, "a/b", filepath.Join(root, "in"))
+	link(t, "app", filepath.Join(workspace, "alias"))
+	for _, root := range []string{root, filepath.Join(workspace, "alias")} {
+		ctx := &types.Context{Directories: NewDirectories(root, root)}
+		for name, inside := range map[string]bool{".": true, "a": true, "in": true, "not-yet": true, "there": false, "..": false} {
+			directories, err := DirectoriesInside(ctx, filepath.Join(root, name))
+			if (err == nil) != inside {
+				t.Errorf("%s: %v", name, err)
+			}
+			child := &types.Context{Directories: directories}
+			if err := CheckInside(child, filepath.Join(root, "a")); inside && name == "in" && err == nil {
+				t.Error("a context of a/b reaches a")
+			}
+		}
+	}
+}
+
+func BenchmarkFollow(b *testing.B) {
+	root, err := filepath.EvalSymlinks(b.TempDir())
+	if err != nil {
+		b.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "src", "lib"), 0755); err != nil {
+		b.Fatal(err)
+	}
+	ctx := &types.Context{Directories: NewDirectories(root, root)}
+	for b.Loop() {
+		if _, err := Follow(ctx, "src/lib/file.ts"); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 // CheckInside is for the paths a project's files name: nothing clamped them
 func TestCheckInside(t *testing.T) {
 	workspace, root, ctx := app(t)

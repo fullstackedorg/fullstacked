@@ -34,7 +34,7 @@ func TestCloneRepoErrors(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			target := filepath.Join(t.TempDir(), "clone")
-			if err := CloneRepo(o.ctx, test.url, target, nil); !errors.Is(err, test.want) {
+			if err := CloneRepo(o.ctx, test.url, nil, target, nil); !errors.Is(err, test.want) {
 				t.Errorf("error: %v, want %v", err, test.want)
 			}
 			if _, err := os.Stat(target); err == nil {
@@ -44,10 +44,26 @@ func TestCloneRepoErrors(t *testing.T) {
 	}
 
 	target := filepath.Join(t.TempDir(), "clone")
-	if err := CloneRepo(o.ctx, filepath.Join(o.root, "repo.git"), target, nil); err != nil {
+	if err := CloneRepo(o.ctx, filepath.Join(o.root, "repo.git"), nil, target, nil); err != nil {
 		t.Error(err)
 	}
 	if got := readTestFile(t, filepath.Join(target, "own.txt")); got != "OWN" {
 		t.Errorf("own.txt: %q", got)
+	}
+}
+
+// A package in node_modules, whose folder became a link that leads outside.
+func TestCloneRepoStaysInTheProject(t *testing.T) {
+	o := newOutsideTest(t)
+	o.link(filepath.Join(o.outside, "empty"), filepath.Join(o.root, "node_modules", "swapped"))
+	url := filepath.Join(o.root, "repo.git")
+	for name, inside := range map[string]bool{"package": true, "swapped": false, "swapped/new": false} {
+		err := CloneRepo(o.ctx, url, o.ctx, filepath.Join(o.root, "node_modules", name), nil)
+		if (err == nil) != inside {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	if entries, err := os.ReadDir(filepath.Join(o.outside, "empty")); err != nil || len(entries) != 0 {
+		t.Errorf("the folder outside changed: %v %v", entries, err)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"io"
 	"sync"
 
+	"fullstackedorg/fullstacked/internal/path"
 	"fullstackedorg/fullstacked/internal/process"
 	"fullstackedorg/fullstacked/internal/store"
 	"fullstackedorg/fullstacked/types"
@@ -227,6 +228,9 @@ func Switch(
 		}
 		spec, err := Command(e)
 		if err != nil {
+			return err
+		}
+		if err := path.CheckInside(ctx, ctx.Directories.Root); err != nil {
 			return err
 		}
 		s, err := StartSession(Options{

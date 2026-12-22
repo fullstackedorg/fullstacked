@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	corefs "fullstackedorg/fullstacked/internal/fs"
 	"fullstackedorg/fullstacked/internal/path"
 	"fullstackedorg/fullstacked/types"
 
@@ -66,7 +67,7 @@ func (fsys *CustomFS) resolveEntry(name string) (string, error) {
 	if resolved == fsys.baseDir {
 		return resolved, nil // checked when it opened
 	}
-	return resolved, path.CheckInside(fsys.ctx, filepath.Dir(resolved))
+	return resolved, path.CheckParentInside(fsys.ctx, resolved)
 }
 
 // customFile wraps an *os.File to implement the billy.File interface.
@@ -528,9 +529,9 @@ func CustomCloneContext(cloneCtx context.Context, ctx *types.Context, path strin
 			_ = s.Close()
 		}
 		if dirPreexisted {
-			_ = os.RemoveAll(filepath.Join(path, git.GitDirName))
+			_ = corefs.RmInside(ctx, filepath.Join(path, git.GitDirName))
 		} else {
-			_ = os.RemoveAll(path)
+			_ = corefs.RmInside(ctx, path)
 		}
 		return nil, err
 	}

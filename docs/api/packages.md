@@ -47,6 +47,7 @@ type Progress = {
 ### Behavior
 
 - **Registry**: `https://registry.npmjs.org/`. Up to 10 downloads at a time. Metadata is cached for the run.
+- **Nothing outside the project** is written or removed: a lockfile or a package name that leads outside (`../other`), or a [link](../node/system.md#links) that does, ends the install with an error.
 - **Lockfiles**: `package-lock.json` is written after every install. The hidden lockfile `node_modules/.package-lock.json` is written last, and it is trusted only if it's the newest entry in `node_modules`, as npm does.
 - **Reify**: a package already in `node_modules` with the same version and integrity is kept. A changed package is moved aside, replaced, and restored if the install fails. An install that was interrupted is repaired on the next run.
 - **Flags**: `dev`, `optional` and `peer` are computed as npm does. Packages whose `os` or `cpu` don't match the device are skipped.

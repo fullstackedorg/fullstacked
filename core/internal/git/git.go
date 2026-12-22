@@ -743,7 +743,7 @@ func clone(
 		}
 
 		if !exists && err != transport.ErrEmptyRemoteRepository {
-			fs.RmFn(directory)
+			fs.RmInside(ctx, directory)
 		}
 
 		if print {
@@ -853,8 +853,9 @@ func saveProxyConfig(r *git.Repository, proxy *GitProxy) {
 }
 
 // CloneRepo clones a package: its url is on GitHub and its directory the
-// core's choice, a temporary one or in node_modules.
-func CloneRepo(ctx *types.Context, urlStr string, directory string, progress io.Writer) error {
+// core's choice. The clone stays in the directories of within: ctx for a folder
+// in node_modules, nil for a temporary one.
+func CloneRepo(ctx *types.Context, urlStr string, within *types.Context, directory string, progress io.Writer) error {
 	err := testHost(ctx, urlStr, "", "", nil)
 
 	if err != nil {
@@ -869,7 +870,7 @@ func CloneRepo(ctx *types.Context, urlStr string, directory string, progress io.
 		}
 
 		if !exists && err != transport.ErrEmptyRemoteRepository {
-			fs.RmFn(directory)
+			fs.RmInside(within, directory)
 		}
 	}
 
@@ -888,7 +889,7 @@ func CloneRepo(ctx *types.Context, urlStr string, directory string, progress io.
 	var cloneErr error
 	var r *git.Repository
 	if USE_CUSTOM_FS {
-		r, cloneErr = CustomCloneContext(context.Background(), nil, directory, &options)
+		r, cloneErr = CustomCloneContext(context.Background(), within, directory, &options)
 	} else {
 		r, cloneErr = git.PlainClone(directory, &options)
 	}
@@ -904,7 +905,7 @@ func CloneRepo(ctx *types.Context, urlStr string, directory string, progress io.
 			if err == nil {
 				options.ClientOptions = clientOpts
 				if USE_CUSTOM_FS {
-					r, cloneErr = CustomCloneContext(context.Background(), nil, directory, &options)
+					r, cloneErr = CustomCloneContext(context.Background(), within, directory, &options)
 				} else {
 					r, cloneErr = git.PlainClone(directory, &options)
 				}

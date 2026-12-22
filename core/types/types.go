@@ -117,6 +117,9 @@ type StoredResponse struct {
 type ContextDirectories struct {
 	Root  string
 	Build string
+	// where they really were when the context started, links followed: see
+	// path.CheckInside
+	Places []string
 }
 
 type PluginType = string

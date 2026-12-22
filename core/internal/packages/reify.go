@@ -24,6 +24,7 @@ import (
 	"errors"
 	"fullstackedorg/fullstacked/internal/fs"
 	"fullstackedorg/fullstacked/internal/git"
+	fspath "fullstackedorg/fullstacked/internal/path"
 	"fullstackedorg/fullstacked/types"
 	"path"
 	"path/filepath"
@@ -240,11 +241,30 @@ func reify(
 		return false
 	}
 
+	// the lockfile names the folders, and it is the project's
+	checkFolders := func() error {
+		if err := checkProject(ctx, directory); err != nil {
+			return err
+		}
+		for loc := range changed {
+			if err := fspath.CheckParentInside(ctx, filepath.Join(directory, loc)); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := checkFolders(); err != nil {
+		return 0, err
+	}
+
 	retired := map[string]string{} // loc -> retired folder
 	var shallowJobs []string
 	var moves []reifyMove
 
 	rollback := func(cause error) (int, error) {
+		if err := checkFolders(); err != nil {
+			return 0, err // what was moved aside is no longer there to put back
+		}
 		for i := len(moves) - 1; i >= 0; i-- {
 			fs.RenameFn(moves[i].to, moves[i].from)
 		}
@@ -309,12 +329,15 @@ func reify(
 			err := fs.MkdirFn(target)
 			if err == nil {
 				if gitUrl, isGit := isGithubRepo(resolved); isGit {
-					err = git.CloneRepo(ctx, gitUrl, target, nil)
+					err = git.CloneRepo(ctx, gitUrl, ctx, target, nil)
+					if err == nil {
+						err = fspath.CheckInside(ctx, target)
+					}
 					if err == nil {
 						packGitCheckout(target)
 					}
 				} else {
-					err = downloadAndExtract(resolved, target, path.Base(loc), dep.Integrity, progress)
+					err = downloadAndExtract(ctx, resolved, target, path.Base(loc), dep.Integrity, progress)
 				}
 			}
 			progress(1)
@@ -330,6 +353,10 @@ func reify(
 	wg.Wait()
 	if extractErr != nil {
 		return rollback(extractErr)
+	}
+
+	if err := checkFolders(); err != nil {
+		return 0, err
 	}
 
 	// 3. Move back the unchanged packages nested in a moved-aside folder (their own files only:
@@ -351,6 +378,9 @@ func reify(
 			}
 			from := filepath.Join(r, filepath.FromSlash(strings.TrimPrefix(loc, parent+"/")))
 			to := filepath.Join(directory, loc)
+			if err := fspath.CheckInside(ctx, to); err != nil {
+				return rollback(err)
+			}
 			if err := fs.MkdirFn(to); err != nil {
 				return rollback(err)
 			}

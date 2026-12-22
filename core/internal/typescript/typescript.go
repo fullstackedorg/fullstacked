@@ -129,7 +129,7 @@ func tscStream(ctx *types.Context, data []types.DeserializedData) *types.Respons
 					Root:      ctx.Directories.Root,
 					// the CLI itself, not a project it runs nor an app
 					ReadAbove:  path.ReadsAbove(ctx),
-					CheckLinks: func(p string) error { return path.CheckLinks(ctx, filepath.FromSlash(p)) },
+					CheckLinks: func(p string) error { return path.CheckInside(ctx, filepath.FromSlash(p)) },
 					Columns:    int(columns),
 					Out:        out,
 				})

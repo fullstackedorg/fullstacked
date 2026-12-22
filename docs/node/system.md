@@ -20,6 +20,8 @@ A project can't read or write outside its own directory through `fs`, and [`bund
 
 A project may have symbolic links, and a cloned repository brings its own. A link that leads inside the project works as anywhere. One that leads outside is an error, `it leads outside of the project`, for whatever goes through it: `fs`, `git`, `packages`, `run`, and what `bundle` and `typescript` read and write. The page gets a 404. `exists` answers `false`, and `cp` of a folder that holds such a link fails. `rm`, `unlink` and `rename` still act on the link itself.
 
+The root of a project is the folder it was when it started. A link put in its place while it runs, or in place of a folder on the way to it, leads outside too, even to another folder of the project that runs it: every call is refused until the project runs again. A folder deleted and made again, by a build or a `git checkout`, is the same root. A project you open through a link of your own is the folder that link led to: point the link elsewhere, and the project has to be opened again.
+
 It doesn't matter who made the link: a folder you link by hand in a project isn't readable by that project either. Copy it in the project, or make it a package: the packages that `npm link` and workspaces link in `node_modules` [are bundled](../api/bundle.md#what-a-build-reads).
 
 The [CLI](../cli.md) itself (`fullstacked ./app`, a `--file` script, the shell in a terminal) follows every link, with the rights of the user who runs it.

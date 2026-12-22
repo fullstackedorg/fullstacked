@@ -94,12 +94,8 @@ func Switch(
 		response.Type = types.CoreResponseData
 		return MkdirFn(filePath)
 	case Rm:
-		filePath, err := path.FollowParent(ctx, data[0].Data.(string))
-		if err != nil {
-			return err
-		}
 		response.Type = types.CoreResponseData
-		return RmFn(filePath)
+		return RmInside(ctx, path.ResolveWithContext(ctx, data[0].Data.(string)))
 	case WriteFile:
 		filePath, err := path.Follow(ctx, data[0].Data.(string))
 		if err != nil {
@@ -153,10 +149,11 @@ func Switch(
 			return err
 		}
 		response.Type = types.CoreResponseData
-		return CopyFn(from, to, func(p string) error { return path.CheckLinks(ctx, p) })
+		return CopyFn(from, to, func(p string) error { return path.CheckInside(ctx, p) })
 	case CreateWriteStream:
-		filePath, openErr := path.Follow(ctx, data[0].Data.(string))
+		name := data[0].Data.(string)
 
+		var openErr error
 		var file *os.File
 		openedChan := make(chan struct{})
 
@@ -164,6 +161,10 @@ func Switch(
 		response.Stream = &types.ResponseStream{
 			Open: func(ctx *types.Context, streamId uint32) {
 				defer close(openedChan)
+				// here: the page opens the stream when it wants, its links may
+				// have changed since the call
+				var filePath string
+				filePath, openErr = path.Follow(ctx, name)
 				if openErr != nil {
 					store.StreamEvent(ctx, streamId, "error", []types.SerializableData{openErr.Error()}, true)
 					return
@@ -377,6 +378,15 @@ func ReadDirFnRecursive(p string) ([]GoFileInfo, error) {
 
 func MkdirFn(p string) error {
 	return os.MkdirAll(p, 0755)
+}
+
+// RmInside is RmFn for a path of a context: a link is removed itself, and
+// nothing is through one that leads outside
+func RmInside(ctx *types.Context, p string) error {
+	if err := path.CheckParentInside(ctx, p); err != nil {
+		return err
+	}
+	return RmFn(p)
 }
 
 func RmFn(p string) error {

@@ -6,12 +6,14 @@ import (
 	"fullstackedorg/fullstacked/types"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
 // A symbolic link in a project may lead outside of it: a cloned repository
-// brings the links it wants. ResolveWithContext only sees the path as written,
-// so whoever opens a path for a context goes through here.
+// brings the links it wants, and a project makes some while it runs, even in
+// place of a folder it runs as another project. ResolveWithContext only sees
+// the path as written, so whoever opens a path for a context goes through here.
 
 var errOutside = errors.New("it leads outside of the project")
 
@@ -19,14 +21,14 @@ var errOutside = errors.New("it leads outside of the project")
 // when its links lead outside of the context's directories.
 func Follow(ctx *types.Context, paths ...string) (string, error) {
 	resolved := ResolveWithContext(ctx, paths...)
-	return resolved, CheckLinks(ctx, resolved)
+	return resolved, CheckInside(ctx, resolved)
 }
 
 // FollowParent is Follow for a path to remove or rename: when it is a link,
 // the link itself is, not what it leads to.
 func FollowParent(ctx *types.Context, paths ...string) (string, error) {
 	resolved := ResolveWithContext(ctx, paths...)
-	return resolved, CheckLinks(ctx, filepath.Dir(resolved))
+	return resolved, CheckParentInside(ctx, resolved)
 }
 
 // ReadsAbove tells whether ctx is the CLI itself, with the rights of the user
@@ -35,76 +37,79 @@ func ReadsAbove(ctx *types.Context) bool {
 	return ctx == nil || (ctx.Host && !process.Packaged)
 }
 
-// CheckLinks is an error when the links of a resolved path lead outside of the
-// context's directories.
-func CheckLinks(ctx *types.Context, resolved string) error {
-	if ReadsAbove(ctx) || ctx.Directories.Root == "" {
-		return nil
-	}
-	roots := directories(ctx)
-	for _, dir := range roots {
-		if !isUnder(dir, resolved) {
-			continue
-		}
-		if !hasLink(dir, resolved) {
-			return nil
-		}
-		real := followLinks(dir, resolved)
-		for _, dir := range roots {
-			if isUnder(realPath(dir), real) || isUnder(realPath(dir), realPath(real)) {
-				return nil
-			}
-		}
-		return outside(RelativeToRoot(ctx, resolved))
-	}
-	// above the root: nothing the context named
-	return nil
-}
-
-// CheckInside is CheckLinks for an absolute path that a file of the project or
-// a url names (the gitdir of a .git file, a local remote), which
-// ResolveWithContext didn't clamp: an error also when the path itself is
-// outside of the context's directories.
+// CheckInside is an error when an absolute path, its links followed, is not in
+// the directories of the context, where they were when it started: a link put
+// in place of one of them, or of a folder above, leads outside too.
 func CheckInside(ctx *types.Context, file string) error {
 	if ReadsAbove(ctx) || ctx.Directories.Root == "" {
 		return nil
 	}
-	file = filepath.Clean(file)
-	roots := directories(ctx)
-	for _, dir := range roots {
-		if isUnder(dir, file) {
-			return CheckLinks(ctx, file)
-		}
+	places := ctx.Directories.Places
+	if places == nil { // a context that didn't start (NewDirectories)
+		places = placesOf(ctx.Directories.Root, ctx.Directories.Build)
 	}
-	// the same folder may have another name: /var is /private/var on a Mac,
-	// and git writes the real one
-	real := followAll(file)
-	for _, dir := range roots {
-		if isUnder(followAll(dir), real) {
-			return nil
-		}
+	place := followLinks(file)
+	// the same folder may have two names on Windows, a short and a long one
+	if isUnderOne(places, place) || isUnderOne(places, realPath(place)) {
+		return nil
 	}
-	return outside(file)
-}
-
-func outside(file string) error {
+	if isUnder(ctx.Directories.Root, file) {
+		file = RelativeToRoot(ctx, file)
+	}
 	return errors.New("Could not open \"" + filepath.ToSlash(file) + "\": " + errOutside.Error())
 }
 
-// directories are the folders of a context: its root, and its build directory
-// when it is elsewhere. In the project, it is as untrusted as the rest of it.
-func directories(ctx *types.Context) []string {
-	root := filepath.Clean(ctx.Directories.Root)
-	roots := []string{root}
-	if build := ctx.Directories.Build; build != "" && !isUnder(root, build) {
-		roots = append(roots, filepath.Clean(build))
+// CheckParentInside is CheckInside for what acts on a link itself.
+func CheckParentInside(ctx *types.Context, file string) error {
+	return CheckInside(ctx, filepath.Dir(file))
+}
+
+// NewDirectories are the directories of a context that starts in root.
+func NewDirectories(root string, build string) types.ContextDirectories {
+	if root == build {
+		build = filepath.Join(root, "out")
 	}
-	return roots
+	return types.ContextDirectories{Root: root, Build: build, Places: placesOf(root, build)}
+}
+
+// DirectoriesInside is NewDirectories for a root that ctx names, an error when
+// it is not in the directories of ctx. What was checked is what the new context
+// keeps: swapping root for a link meanwhile changes nothing.
+func DirectoriesInside(ctx *types.Context, root string) (types.ContextDirectories, error) {
+	directories := NewDirectories(root, root)
+	if err := CheckInside(ctx, root); err != nil {
+		return directories, err
+	}
+	for _, place := range directories.Places {
+		if err := CheckInside(ctx, place); err != nil {
+			return directories, err
+		}
+	}
+	return directories, nil
+}
+
+// placesOf is where a root and its build directory really are. The build
+// directory only counts when it is elsewhere: in the project, it is as
+// untrusted as the rest of it.
+func placesOf(root string, build string) []string {
+	place := followLinks(root)
+	places := []string{place}
+	if real := realPath(place); real != place {
+		places = append(places, real)
+	}
+	if build != "" && !isUnder(root, build) {
+		places = append(places, placesOf(build, "")...)
+	}
+	return places
 }
 
 func isUnder(dir string, file string) bool {
 	rel, err := filepath.Rel(dir, file)
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+func isUnderOne(dirs []string, file string) bool {
+	return slices.ContainsFunc(dirs, func(dir string) bool { return isUnder(dir, file) })
 }
 
 func realPath(file string) string {
@@ -118,33 +123,15 @@ func parts(file string) []string {
 	return strings.FieldsFunc(file, func(r rune) bool { return r < 0x80 && os.IsPathSeparator(uint8(r)) })
 }
 
-// whether there is a link on the way from dir to file
-func hasLink(dir string, file string) bool {
-	rel, _ := filepath.Rel(dir, file)
-	for _, part := range parts(rel) {
-		dir = filepath.Join(dir, part)
-		info, err := os.Lstat(dir)
-		if err != nil {
-			return false // nothing further to follow
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			return true
-		}
-	}
-	return false
-}
-
-// followAll is where an absolute path really is, every link on its way followed
-func followAll(file string) string {
-	return followLinks(filepath.VolumeName(file)+string(filepath.Separator), file)
-}
-
-// followLinks is where file, under dir, really is. Unlike
+// followLinks is where file really is, every link on its way followed. Unlike
 // filepath.EvalSymlinks, it goes on past what doesn't exist: writing to a link
 // creates the file it leads to.
-func followLinks(dir string, file string) string {
-	rel, _ := filepath.Rel(dir, file)
-	current, left := realPath(dir), parts(rel)
+func followLinks(file string) string {
+	if absolute, err := filepath.Abs(file); err == nil {
+		file = absolute
+	}
+	volume := filepath.VolumeName(file)
+	current, left := volume+string(filepath.Separator), parts(file[len(volume):])
 	for links := 0; len(left) > 0; {
 		part := left[0]
 		left = left[1:]
@@ -157,8 +144,8 @@ func followLinks(dir string, file string) string {
 		}
 
 		next := filepath.Join(current, part)
-		target, err := os.Readlink(next)
-		if err != nil { // not a link
+		target, isLink := readLink(next)
+		if !isLink {
 			current = next
 			continue
 		}
@@ -177,4 +164,16 @@ func followLinks(dir string, file string) string {
 		left = append(parts(target), left...)
 	}
 	return current
+}
+
+// readLink is os.Readlink for a path that is rarely a link: on Windows it
+// opens the file, which Lstat doesn't. A junction is irregular there, unless
+// winsymlink=0 (core/go.mod).
+func readLink(file string) (string, bool) {
+	info, err := os.Lstat(file)
+	if err != nil || info.Mode()&(os.ModeSymlink|os.ModeIrregular) == 0 {
+		return "", false
+	}
+	target, err := os.Readlink(file)
+	return target, err == nil
 }

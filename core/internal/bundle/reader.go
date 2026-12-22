@@ -29,7 +29,10 @@ type reader struct {
 	everywhere bool
 
 	mu sync.Mutex
-	// folders read whole: the root, then the ones links led to
+	// the root, as the project names it
+	root string
+	// folders read whole: the root, where it really is, then the ones links
+	// led to
 	folders []string
 	// files outside of them, one by one (see transformState.page)
 	files map[string]bool
@@ -41,12 +44,18 @@ func readerFor(ctx *types.Context) *reader {
 	if path.ReadsAbove(ctx) {
 		return &reader{everywhere: true}
 	}
-	return readerOf(ctx.Directories.Root)
+	return readerOf(ctx.Directories.Root, ctx.Directories.Places...)
 }
 
-func readerOf(root string) *reader {
+// readerOf is the reader of root and where it really is: where it was when
+// its context started, not where a link put in its place leads
+func readerOf(root string, places ...string) *reader {
+	if len(places) == 0 {
+		places = []string{canonicalRoot(root)}
+	}
 	return &reader{
-		folders: []string{filepath.Clean(root), canonicalRoot(root)},
+		root:    filepath.Clean(root),
+		folders: append([]string{filepath.Clean(root)}, places...),
 		files:   map[string]bool{},
 		imports: map[string]bool{},
 	}
@@ -91,6 +100,9 @@ func (r *reader) knows(file string) bool {
 // whether file is in a package npm linked: its folder is read from then on.
 // r.mu held.
 func (r *reader) linked(file string) bool {
+	if !slices.Contains(r.folders[1:], canonicalRoot(r.root)) {
+		return false // the root is a link now, to no package of the project
+	}
 	for imported := range r.imports {
 		target := ""
 		for name := imported; r.knows(name); name = filepath.Dir(name) {

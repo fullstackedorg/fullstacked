@@ -51,16 +51,20 @@ type ProgressCallback func(Progress)
 // projectDirectory is the directory of a project to manage: nothing is read or
 // installed through links that lead outside of the context's root.
 func projectDirectory(ctx *types.Context, directory string) (string, error) {
-	directory, err := fspath.Follow(ctx, directory)
-	if err != nil {
-		return "", err
-	}
-	for _, name := range []string{"package.json", "package-lock.json", "node_modules"} {
-		if err := fspath.CheckLinks(ctx, filepath.Join(directory, name)); err != nil {
-			return "", err
+	directory = fspath.ResolveWithContext(ctx, directory)
+	return directory, checkProject(ctx, directory)
+}
+
+// checkProject is an error when a link leads what an install reads and writes
+// outside. An install takes a while and the project goes on meanwhile: it is
+// checked again before each step.
+func checkProject(ctx *types.Context, directory string) error {
+	for _, name := range []string{"", "package.json", "package-lock.json", "node_modules"} {
+		if err := fspath.CheckInside(ctx, filepath.Join(directory, name)); err != nil {
+			return err
 		}
 	}
-	return directory, nil
+	return nil
 }
 
 func Switch(
@@ -410,6 +414,10 @@ func installOmitting(
 	}
 
 	onProgress(Progress{Stage: "Initialization"})
+	if err := checkProject(ctx, directory); err != nil {
+		onProgress(Progress{Stage: "Error", Error: err.Error()})
+		return
+	}
 
 	// 1. Read package.json
 	packageJsonPath := filepath.Join(directory, "package.json")
@@ -1235,6 +1243,10 @@ func installOmitting(
 
 	// 6. Save Lockfile
 	onProgress(Progress{Stage: "Finalizing"})
+	if err := checkProject(ctx, directory); err != nil {
+		onProgress(Progress{Stage: "Error", Error: err.Error()})
+		return
+	}
 	if f, err := fs.CreateFn(packageLockPath); err == nil {
 		enc := json.NewEncoder(f)
 		enc.SetEscapeHTML(false)
@@ -1263,6 +1275,10 @@ func uninstall(ctx *types.Context, directory string, packagesName []string, onPr
 	onProgress(Progress{Stage: "Uninstalling", Progress: 0.0})
 
 	if len(packagesName) == 0 {
+		return
+	}
+	if err := checkProject(ctx, directory); err != nil {
+		onProgress(Progress{Stage: "Error", Error: err.Error()})
 		return
 	}
 
@@ -1294,7 +1310,12 @@ func uninstall(ctx *types.Context, directory string, packagesName []string, onPr
 		}
 
 		// Explicitly remove the package from disk
-		fs.RmFn(filepath.Join(directory, "node_modules", name))
+		folder := filepath.Join(directory, "node_modules", name)
+		if err := fspath.CheckParentInside(ctx, folder); err != nil {
+			onProgress(Progress{Stage: "Error", Error: err.Error()})
+			return
+		}
+		fs.RmFn(folder)
 	}
 
 	if len(pkgJSON.Dependencies) > 0 {
@@ -1356,7 +1377,7 @@ func fetchGithubPackageMetadata(ctx *types.Context, url string) (PackageMetadata
 	}
 	defer fs.RmFn(tmpDir)
 
-	err = git.CloneRepo(ctx, url, tmpDir, nil)
+	err = git.CloneRepo(ctx, url, nil, tmpDir, nil)
 	if err != nil {
 		return PackageMetadata{}, err
 	}
@@ -1719,7 +1740,7 @@ func extractBundledPackages(tarballURL string, parentPath string, allowedBundled
 // downloadAndExtract extracts a package's tarball into dest, checked against
 // its integrity (SRI, or a hex sha1) when there is one: a mismatch removes
 // dest and fails, as npm does.
-func downloadAndExtract(url string, dest string, packageName string, integrity string, onProgress func(float64)) error {
+func downloadAndExtract(ctx *types.Context, url string, dest string, packageName string, integrity string, onProgress func(float64)) error {
 	check, err := newIntegrityCheck(integrity)
 	if err != nil {
 		return fmt.Errorf("%s: %w", packageName, err)
@@ -1767,7 +1788,7 @@ func downloadAndExtract(url string, dest string, packageName string, integrity s
 	}
 	defer gzipReader.Close()
 
-	if err := extractTar(tar.NewReader(gzipReader), dest); err != nil {
+	if err := extractTar(ctx, tar.NewReader(gzipReader), dest); err != nil {
 		return err
 	}
 
@@ -1776,13 +1797,13 @@ func downloadAndExtract(url string, dest string, packageName string, integrity s
 		return err
 	}
 	if err := check.verify(); err != nil {
-		os.RemoveAll(dest)
+		fs.RmInside(ctx, dest)
 		return fmt.Errorf("%s: %w", packageName, err)
 	}
 	return nil
 }
 
-func extractTar(tarReader *tar.Reader, dest string) error {
+func extractTar(ctx *types.Context, tarReader *tar.Reader, dest string) error {
 	for {
 		header, err := tarReader.Next()
 		if err == io.EOF {
@@ -1813,6 +1834,9 @@ func extractTar(tarReader *tar.Reader, dest string) error {
 		}
 
 		targetPath := filepath.Join(dest, name)
+		if err := fspath.CheckInside(ctx, targetPath); err != nil {
+			return err
+		}
 
 		switch header.Typeflag {
 		case tar.TypeDir:

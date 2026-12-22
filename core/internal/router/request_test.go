@@ -92,7 +92,7 @@ func TestOpenLinkOpensItsOwnMainContext(t *testing.T) {
 	shell := store.NewHostContext(root, root, false)
 	t.Cleanup(func() { store.EndContext(shell) })
 	shellCtx, _ := store.GetContext(shell)
-	project := store.NewChildContext(shellCtx, filepath.Join(root, "demo"), false)
+	project, _ := store.NewChildContext(shellCtx, filepath.Join(root, "demo"), false)
 	t.Cleanup(func() { store.EndContext(project) })
 
 	if got := deepLinkResult(t, project, link); got != -1 {
@@ -120,7 +120,7 @@ func TestCallRunsInItsCallersContext(t *testing.T) {
 	shell := store.NewHostContext(root, root, false)
 	t.Cleanup(func() { store.EndContext(shell) })
 	shellCtx, _ := store.GetContext(shell)
-	project := store.NewChildContext(shellCtx, filepath.Join(root, "demo"), false)
+	project, _ := store.NewChildContext(shellCtx, filepath.Join(root, "demo"), false)
 	t.Cleanup(func() { store.EndContext(project) })
 
 	forged := deepLinkPayload(shell, "fullstacked:///command/ls")
@@ -165,9 +165,9 @@ func TestDirectDeepLinkStaysUnderTheCallersRoot(t *testing.T) {
 	shell := store.NewHostContext(root, root, false)
 	t.Cleanup(func() { store.EndContext(shell) })
 	shellCtx, _ := store.GetContext(shell)
-	demo := store.NewChildContext(shellCtx, filepath.Join(root, "demo"), false)
+	demo, _ := store.NewChildContext(shellCtx, filepath.Join(root, "demo"), false)
 	t.Cleanup(func() { store.EndContext(demo) })
-	other := store.NewChildContext(shellCtx, filepath.Join(root, "other"), false)
+	other, _ := store.NewChildContext(shellCtx, filepath.Join(root, "other"), false)
 	t.Cleanup(func() { store.EndContext(other) })
 
 	const link = "fullstacked:///open/demo?x=1"

@@ -313,11 +313,11 @@ func TestDownloadExtractErrors(t *testing.T) {
 	httpClient = ts.Client()
 	defer func() { httpClient = origClient }()
 
-	if err := downloadAndExtract(ts.URL+"/bad.tgz", t.TempDir(), "", "", nil); err == nil {
+	if err := downloadAndExtract(nil, ts.URL+"/bad.tgz", t.TempDir(), "", "", nil); err == nil {
 		t.Error("Expected error for 500")
 	}
 
-	if err := downloadAndExtract(ts.URL+"/notgzip.tgz", t.TempDir(), "", "", nil); err == nil {
+	if err := downloadAndExtract(nil, ts.URL+"/notgzip.tgz", t.TempDir(), "", "", nil); err == nil {
 		t.Error("Expected error for bad gzip")
 	}
 }
@@ -484,7 +484,7 @@ func TestDownloadExtract_ZipSlip(t *testing.T) {
 	httpClient = ts.Client()
 	defer func() { httpClient = origClient }()
 
-	err := downloadAndExtract(ts.URL, t.TempDir(), "", "", nil)
+	err := downloadAndExtract(nil, ts.URL, t.TempDir(), "", "", nil)
 	if err == nil || err.Error() != "zip slip detected" {
 		t.Errorf("Expected zip slip error, got %v", err)
 	}
@@ -549,7 +549,7 @@ func TestDownloadExtract_WithDir(t *testing.T) {
 	defer func() { httpClient = origClient }()
 
 	tmpDir := t.TempDir()
-	if err := downloadAndExtract(ts.URL, tmpDir, "", "", nil); err != nil {
+	if err := downloadAndExtract(nil, ts.URL, tmpDir, "", "", nil); err != nil {
 		t.Fatalf("Extraction failed: %v", err)
 	}
 
@@ -1643,7 +1643,7 @@ func TestDownloadExtract_Permissions(t *testing.T) {
 	os.Chmod(tmpDir, 0500) // Read/Execute only, no Write
 	defer os.Chmod(tmpDir, 0755)
 
-	err := downloadAndExtract(ts.URL, tmpDir, "", "", nil)
+	err := downloadAndExtract(nil, ts.URL, tmpDir, "", "", nil)
 	if err == nil {
 		if os.Getuid() != 0 {
 			t.Error("Expected error when writing to read-only directory")

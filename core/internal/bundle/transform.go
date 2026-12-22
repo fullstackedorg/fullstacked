@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"fullstackedorg/fullstacked/internal/fs"
+	fspath "fullstackedorg/fullstacked/internal/path"
 	"fullstackedorg/fullstacked/internal/plugin"
 	"fullstackedorg/fullstacked/internal/store"
 	"fullstackedorg/fullstacked/types"
@@ -68,6 +69,7 @@ type transformState struct {
 	mu sync.Mutex
 
 	root  string
+	place string // where root really is
 	entry string // absolute path of the entry point
 
 	// what the page's own builds read (a reload, a module edited since): the
@@ -154,7 +156,8 @@ func transformStateFor(root string) *transformState {
 	if !ok {
 		state = &transformState{
 			root:     root,
-			page:     readerOf(root),
+			place:    key,
+			page:     readerOf(root, key),
 			modules:  map[string]*transformedModule{},
 			inflight: map[string]chan struct{}{},
 		}
@@ -196,6 +199,9 @@ func TransformRoot(entryPoint string) (root string, entry string, err error) {
 // dependencies, runs the build plugins registered in ctx and transforms its
 // modules. Its errors are the ones a bundle would report.
 func PrepareTransformFn(ctx *types.Context, entryPoint string) EsbuildResult {
+	if err := fspath.CheckInside(ctx, entryPoint); err != nil {
+		return errorResult(err)
+	}
 	root, entry, err := TransformRoot(entryPoint)
 	if err != nil {
 		return errorResult(err)
@@ -264,7 +270,7 @@ func (state *transformState) prepare(pluginCtx *types.Context, reader *reader, e
 			outside = append(outside, spec)
 		}
 	}
-	page := readerOf(state.root)
+	page := readerOf(state.root, state.place)
 	page.files = reader.filesOf(state.root, outside)
 	state.page = page
 	step = traceStep("deps", step)
@@ -368,6 +374,9 @@ func (state *transformState) transformAll(deps *depsBuild, filters []pluginFilte
 // the path is not one of transform mode's: the router serves it as a static
 // file of the project.
 func ServeTransform(ctx *types.Context, pathname string) (mimeType string, contents []byte, handled bool) {
+	if fspath.CheckInside(ctx, ctx.Directories.Root) != nil {
+		return "", nil, false
+	}
 	state := transformStateFor(ctx.Directories.Root)
 	root := state.root
 

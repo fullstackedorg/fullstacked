@@ -193,7 +193,7 @@ func TestTscFollowsNoLinkOutside(t *testing.T) {
 	}
 	ctx := &types.Context{Directories: types.ContextDirectories{Root: root}}
 	out := &bytes.Buffer{}
-	options := Options{Directory: root, Root: root, Out: out, CheckLinks: func(p string) error { return path.CheckLinks(ctx, p) }}
+	options := Options{Directory: root, Root: root, Out: out, CheckLinks: func(p string) error { return path.CheckInside(ctx, p) }}
 
 	Run(context.Background(), []string{"--noEmit"}, options)
 	if !strings.Contains(out.String(), "TS2307") || strings.Count(out.String(), "TS2322") != 1 {
@@ -202,5 +202,37 @@ func TestTscFollowsNoLinkOutside(t *testing.T) {
 	Run(context.Background(), []string{"-p", "app", "--outDir", "there/stolen"}, options)
 	if _, err := os.Stat(filepath.Join(above, "outside", "stolen")); err == nil {
 		t.Errorf("wrote through a link:\n%s", out)
+	}
+}
+
+// A project that is in a node_modules folder itself, whose folder becomes a
+// link: what a package linked there may read is not what the project may.
+func TestTscInASwappedFolder(t *testing.T) {
+	above := t.TempDir()
+	root := filepath.Join(above, "node_modules", "app")
+	files := map[string]string{
+		"tsconfig.json": `{"compilerOptions":{"noLib":true,"types":[],"listFiles":true},"files":["index.ts"]}`,
+		"index.ts":      `export const s: string = 1;`,
+	}
+	writeFiles(t, root, files)
+	writeFiles(t, filepath.Join(above, "outside"), files)
+	ctx := &types.Context{Directories: path.NewDirectories(root, root)}
+	run := func() string {
+		out := &bytes.Buffer{}
+		Run(context.Background(), []string{"--noEmit"}, Options{Directory: root, Root: root, Out: out,
+			CheckLinks: func(p string) error { return path.CheckInside(ctx, p) }})
+		return out.String()
+	}
+	if printed := run(); !strings.Contains(printed, "index.ts") {
+		t.Errorf("its own files:\n%s", printed)
+	}
+	if err := os.Rename(root, root+"-away"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(above, "outside"), root); err != nil {
+		t.Skip("no right to create links: " + err.Error())
+	}
+	if printed := run(); strings.Contains(printed, "index.ts") {
+		t.Errorf("reads through the link:\n%s", printed)
 	}
 }

@@ -253,7 +253,7 @@ func prepareBundleStdin(ctx *types.Context, entryPoint string) (esbuild.StdinOpt
 		entryPoint = foundEntrypoint
 	}
 
-	if err := fspath.CheckLinks(ctx, entryPoint); err != nil {
+	if err := fspath.CheckInside(ctx, entryPoint); err != nil {
 		return stdin, err
 	}
 
@@ -343,6 +343,16 @@ type BuildPluginOutputFile struct {
 	Contents   []byte `json:"contents"`
 }
 
+// writeOutput writes a file of a build. A plugin of the project names its
+// outputs, and links may change while it works on them.
+func writeOutput(ctx *types.Context, file string, contents []byte) error {
+	if err := fspath.CheckInside(ctx, file); err != nil {
+		return err
+	}
+	fs.WriteFileFn(file, contents)
+	return nil
+}
+
 // bundle a directory into a bundled html file
 // you can still pass then main entrypoint as param
 // ie.  [ . | index.ts ] 	-> /out/index.ts.js
@@ -406,6 +416,9 @@ func BundleDirFn(ctx *types.Context, entryPoint string, production bool) Esbuild
 	htmlAssets := []string{}
 
 	if len(result.Errors) == 0 {
+		if err := fspath.CheckParentInside(ctx, buildOptions.Outdir); err != nil {
+			return errorResult(err)
+		}
 		if fs.ExistsFn(buildOptions.Outdir) {
 			err := fs.RmFn(buildOptions.Outdir)
 			if err != nil {
@@ -442,7 +455,9 @@ func BundleDirFn(ctx *types.Context, entryPoint string, production bool) Esbuild
 			if strings.HasPrefix(filepath.Base(file.Path), "stdin") {
 				file.Path = filepath.Join(filepath.Dir(file.Path), entrypointBaseName+filepath.Ext(file.Path))
 			}
-			fs.WriteFileFn(file.Path, file.Contents)
+			if err := writeOutput(ctx, file.Path, file.Contents); err != nil {
+				return errorResult(err)
+			}
 
 			// relative to build dir
 			pathRel, _ := filepath.Rel(buildOptions.Outdir, file.Path)
@@ -480,7 +495,9 @@ func BundleDirFn(ctx *types.Context, entryPoint string, production bool) Esbuild
 				contents := response[i+1].Data.([]byte)
 
 				outputFilePath := filepath.Join(buildOptions.Outdir, outputName)
-				fs.WriteFileFn(outputFilePath, contents)
+				if err := writeOutput(ctx, outputFilePath, contents); err != nil {
+					return errorResult(err)
+				}
 
 				htmlAssets = append(htmlAssets, outputName)
 				esbuildResult.OutputFiles = append(esbuildResult.OutputFiles, fspath.RelativeToRoot(ctx, outputFilePath))
@@ -489,7 +506,9 @@ func BundleDirFn(ctx *types.Context, entryPoint string, production bool) Esbuild
 
 		// files must be relative to out directory
 		html, _ := generateIndexHTML(htmlAssets)
-		fs.WriteFileFn(filepath.Join(buildOptions.Outdir, "index.html"), html)
+		if err := writeOutput(ctx, filepath.Join(buildOptions.Outdir, "index.html"), html); err != nil {
+			return errorResult(err)
+		}
 		indexHTMLPathRel := fspath.RelativeToRoot(ctx, path.Join(buildOptions.Outdir, "index.html"))
 		esbuildResult.OutputFiles = append(esbuildResult.OutputFiles, indexHTMLPathRel)
 	}
@@ -512,11 +531,6 @@ func BundleFileFn(ctx *types.Context, entryPoint string) EsbuildResult {
 	}
 
 	buildOptions.Outfile = buildOptions.Stdin.Sourcefile + ".js"
-	for _, output := range []string{buildOptions.Outfile, buildOptions.Stdin.Sourcefile + ".css"} {
-		if err := fspath.CheckLinks(ctx, output); err != nil {
-			return errorResult(err)
-		}
-	}
 
 	result := readerFor(ctx).build(buildOptions)
 
@@ -528,7 +542,9 @@ func BundleFileFn(ctx *types.Context, entryPoint string) EsbuildResult {
 
 	if len(result.Errors) == 0 {
 		for i := range result.OutputFiles {
-			fs.WriteFileFn(result.OutputFiles[i].Path, result.OutputFiles[i].Contents)
+			if err := writeOutput(ctx, result.OutputFiles[i].Path, result.OutputFiles[i].Contents); err != nil {
+				return errorResult(err)
+			}
 			pathRel := fspath.RelativeToCwd(ctx, result.OutputFiles[i].Path)
 			esbuildResult.OutputFiles = append(esbuildResult.OutputFiles, pathRel)
 		}

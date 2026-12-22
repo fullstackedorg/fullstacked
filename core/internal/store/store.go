@@ -11,7 +11,6 @@ import (
 	"math"
 	"path/filepath"
 	"runtime/debug"
-	"strings"
 	"sync"
 	"time"
 )
@@ -40,10 +39,10 @@ var nextSerial uint64 = 0
 const SafeEnv = "SAFE"
 
 func NewContext(root string, build string, safe bool) uint8 {
-	return newContext(root, build, safe, false)
+	return newContext(path.NewDirectories(root, build), safe, false)
 }
 
-func newContext(root string, build string, safe bool, host bool) uint8 {
+func newContext(directories types.ContextDirectories, safe bool, host bool) uint8 {
 	ctxMutex.Lock()
 
 	id := nextCtxId
@@ -58,14 +57,14 @@ func newContext(root string, build string, safe bool, host bool) uint8 {
 
 	ctxMutex.Unlock()
 
-	startContext(id, root, build, safe, host)
+	startContext(id, directories, safe, host)
 	return id
 }
 
 // NewHostContext starts a context for a window of the host's own, a main
 // context (start, startSafe): the shell, or the project of initialDirectory.
 func NewHostContext(root string, build string, safe bool) uint8 {
-	id := newContext(root, build, safe, true)
+	id := newContext(path.NewDirectories(root, build), safe, true)
 	ctxMutex.Lock()
 	if ctx, ok := Contexts[id]; ok {
 		ctx.Unclaimed = true
@@ -150,19 +149,10 @@ func NewContextWithCtxId(
 	build string,
 	safe bool,
 ) {
-	startContext(ctxId, root, build, safe, false)
+	startContext(ctxId, path.NewDirectories(root, build), safe, false)
 }
 
-func startContext(ctxId uint8, root string, build string, safe bool, host bool) {
-	if strings.Compare(root, build) == 0 {
-		build = filepath.Join(root, "out")
-	}
-
-	directories := types.ContextDirectories{
-		Root:  root,
-		Build: build,
-	}
-
+func startContext(ctxId uint8, directories types.ContextDirectories, safe bool, host bool) {
 	ctx := &types.Context{
 		Id:          ctxId,
 		Host:        host,
@@ -216,22 +206,23 @@ func startContext(ctxId uint8, root string, build string, safe bool, host bool) 
 	ctxMutex.Unlock()
 
 	if !safe {
-		if directory := initialDirectory(ctx); directory != filepath.Clean(root) {
-			startContext(ctxId, directory, directory, safe, host)
+		if initial, ok := initialDirectory(ctx); ok {
+			startContext(ctxId, initial, safe, host)
 		}
 	}
 }
 
-// initialDirectory is where a context starts: the directory of its root that
-// its config names, else its root. A project sets its own config: one that
+// initialDirectory is the directory of its root that the config of a context
+// names to start in, false for none. A project sets its own config: one that
 // leads outside of the root is ignored.
-func initialDirectory(ctx *types.Context) string {
+func initialDirectory(ctx *types.Context) (types.ContextDirectories, bool) {
 	root := filepath.Clean(ctx.Directories.Root)
 	directory := filepath.Join(root, config.GetConfig(ctx, "initialDirectory"))
-	if err := path.CheckInside(ctx, directory); err != nil {
-		return root
+	if directory == root {
+		return types.ContextDirectories{}, false
 	}
-	return directory
+	directories, err := path.DirectoriesInside(ctx, directory)
+	return directories, err == nil
 }
 
 // the time a host has to close the window of a context that exits
