@@ -6,6 +6,10 @@ go 1.27
 // 1024 by default (crypto/rsa, used by internal/crypto)
 godebug rsa1024min=0
 
+// Windows: esbuild follows a junction only when Go reports it as a symbolic
+// link, as before Go 1.23. npm links workspaces and linked packages with them.
+godebug winsymlink=0
+
 require (
 	github.com/Masterminds/semver/v3 v3.5.0 // direct
 	github.com/andybalholm/brotli v1.2.6 // direct
