@@ -24,8 +24,8 @@ import (
 //	AGENTS_E2E_OPENCODE="/tools/opencode/2.6.6/opencode acp" \
 //	go test ./internal/agents -run TestHarnesses -v -timeout 30m
 //
-// AGENTS_E2E_<ID>=catalog installs the harness from the catalog into the
-// tools folder (ToolsDir) and runs it from there, as the shell does.
+// AGENTS_E2E_<ID>=catalog runs the harness installed on this computer as the
+// catalog says, through its adapter if it has one, as the CLI does.
 //
 // Every permission is answered "allow once" and every question declined.
 var e2eHarnesses = []struct {
@@ -63,14 +63,12 @@ func TestHarnesses(t *testing.T) {
 					t.Fatal("not in the catalog")
 				}
 				started := time.Now()
-				if err := InstallEntry(entry, nil); err != nil {
-					t.Fatal(err)
-				}
-				t.Logf("installed in %s", time.Since(started).Round(time.Second))
+				useNodeOnPath(t)
 				var err error
 				if spec, err = Command(entry); err != nil {
 					t.Fatal(err)
 				}
+				t.Logf("ready in %s", time.Since(started).Round(time.Second))
 				mode = entry.Mode
 			} else {
 				path, err := exec.LookPath(command[0])

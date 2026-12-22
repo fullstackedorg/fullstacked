@@ -20,10 +20,11 @@ import (
 type AgentsFn = uint8
 
 const (
-	// the catalog's harnesses, installed or not, and those found on the computer
+	// the catalog's harnesses, installed on this computer or not
 	List AgentsFn = 0
-	// install a harness (id): progress events, then the end of the stream
-	Install AgentsFn = 1
+	// fetch what an installed harness (id) needs besides its program: its
+	// adapter, if it has one. Starting it does it too.
+	Prepare AgentsFn = 1
 	// start a session (harness id, owned) in the caller's context root: its
 	// info. Owned, the session ends with the caller's context (the shell's
 	// `agent`).
@@ -71,17 +72,18 @@ const (
 type HarnessInfo struct {
 	Id           string `json:"id"`
 	Name         string `json:"name"`
-	Version      string `json:"version"`
 	Subscription string `json:"subscription"`
 	Mode         string `json:"mode,omitempty"`
-	// it runs on this computer
-	Available bool `json:"available"`
-	// it can be started: on PATH, or in the tools folder
-	Installed bool `json:"installed"`
-	// how the user installs it: its provider's command or page
+	// its provider's page, where the user installs it
 	Install string `json:"install"`
-	// the harness's own CLI found on the computer: its path and version
-	Detected *Detected `json:"detected,omitempty"`
+	// its program is on this computer: its path and version
+	Installed bool   `json:"installed"`
+	Path      string `json:"path,omitempty"`
+	Version   string `json:"version,omitempty"`
+	// the version it needs, when the installed one is older
+	Needs string `json:"needs,omitempty"`
+	// nothing is left to fetch before it starts (see Prepare)
+	Prepared bool `json:"prepared"`
 }
 
 type SessionInfo struct {
@@ -144,6 +146,28 @@ type readerKey struct {
 	stream uint32
 }
 
+func harnessInfo(e Entry) HarnessInfo {
+	h := HarnessInfo{
+		Id:           e.Id,
+		Name:         e.Name,
+		Subscription: e.Subscription,
+		Mode:         e.Mode,
+		Install:      e.Install,
+		Prepared:     true,
+	}
+	h.Path, h.Installed = Find(e)
+	if h.Installed {
+		h.Version = programVersion(h.Path)
+	}
+	if e.tooOld(h.Version) {
+		h.Needs = e.Adapter.Minimum
+	}
+	if e.Adapter != nil {
+		_, h.Prepared = e.Adapter.Script()
+	}
+	return h
+}
+
 func Switch(
 	ctx *types.Context,
 	header types.CoreCallHeader,
@@ -164,29 +188,22 @@ func Switch(
 
 	switch header.Fn {
 	case List:
-		list := []HarnessInfo{}
-		for _, e := range Harnesses() {
-			h := HarnessInfo{
-				Id:           e.Id,
-				Name:         e.Name,
-				Version:      e.Version,
-				Subscription: e.Subscription,
-				Mode:         e.Mode,
-				Available:    e.Available(),
-				Install:      e.Install,
-			}
-			_, err := Command(e)
-			h.Installed = err == nil
-			if d, ok := Detect(e); ok {
-				h.Detected = &d
-			}
-			list = append(list, h)
+		entries := Harnesses()
+		list := make([]HarnessInfo, len(entries))
+		var wg sync.WaitGroup
+		for i, e := range entries {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				list[i] = harnessInfo(e)
+			}()
 		}
+		wg.Wait()
 		response.Type = types.CoreResponseData
 		response.Data = list
 		return nil
 
-	case Install:
+	case Prepare:
 		id, err := argString(data, 0, "a harness id")
 		if err != nil {
 			return err
@@ -195,22 +212,8 @@ func Switch(
 		if !ok {
 			return fmt.Errorf("no harness %s", id)
 		}
-		response.Type = types.CoreResponseStream
-		response.Stream = &types.ResponseStream{
-			Open: func(ctx *types.Context, streamId uint32) {
-				go func() {
-					err := InstallEntry(e, func(p InstallProgress) {
-						store.StreamEvent(ctx, streamId, "progress", []types.SerializableData{p}, false)
-					})
-					if err != nil {
-						store.StreamError(ctx, streamId, err)
-						return
-					}
-					store.StreamEvent(ctx, streamId, "done", nil, true)
-				}()
-			},
-		}
-		return nil
+		_, err = Command(e)
+		return err
 
 	case Start:
 		id, err := argString(data, 0, "a harness id")

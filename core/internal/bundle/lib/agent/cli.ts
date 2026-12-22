@@ -3,6 +3,7 @@ import {
     discover,
     harnesses,
     login,
+    prepare,
     saveSettings,
     serve,
     settings,
@@ -171,36 +172,56 @@ async function localHarnesses(): Promise<HarnessInfo[]> {
 
 type Found = { harness: HarnessInfo; signedIn: boolean };
 
+// lists the harnesses, and fetches what an installed one still needs
 async function look(terminal: Terminal): Promise<Found[]> {
     const all = await localHarnesses();
-    const states = await Promise.all(
-        all.map((h) =>
-            h.installed ? status(h.id).catch((): null => null) : null
-        )
-    );
     const { harness: preferred } = await settings();
+    const states = await Promise.all(all.map((h) => stateOf(terminal, h)));
+
     const found: Found[] = [];
     all.forEach((h, i) => {
-        const name = h.name.padEnd(14);
-        const id = gray(h.id.padEnd(12));
+        const { problem, signedIn } = states[i];
+        const name = `${h.name.padEnd(14)} ${gray(h.id.padEnd(12))}`;
         if (!h.installed) {
-            const its = h.detected
-                ? `${h.detected.command} is here, its agent program isn't: `
-                : "not installed: ";
             terminal.write(
-                `  ${gray("·")} ${name} ${id} ${gray(its + h.install)}\n`
+                `  ${gray("·")} ${name} ${gray("not installed: " + h.install)}\n`
             );
             return;
         }
-        const signedIn = states[i]?.signedIn !== false;
+        if (problem) {
+            terminal.write(`  ${red("✗")} ${name} ${red(problem)}\n`);
+            return;
+        }
         const state = signedIn ? green("ready") : yellow("not signed in");
         const mark = h.id === preferred ? cyan("  default") : "";
         terminal.write(
-            `  ${signedIn ? green("✓") : yellow("!")} ${name} ${id} ${state}${mark}\n`
+            `  ${signedIn ? green("✓") : yellow("!")} ${name} ${state}${mark}\n`
         );
         found.push({ harness: h, signedIn });
     });
     return found;
+}
+
+async function stateOf(
+    terminal: Terminal,
+    h: HarnessInfo
+): Promise<{ problem?: string; signedIn?: boolean }> {
+    if (!h.installed) return {};
+    if (h.needs) {
+        return {
+            problem: `version ${h.version} is too old: update it to ${h.needs} or newer`
+        };
+    }
+    try {
+        if (!h.prepared) {
+            terminal.write(gray(`  Fetching the adapter of ${h.name}…\n`));
+            await prepare(h.id);
+        }
+        // one that can't tell is taken as signed in
+        return { signedIn: (await status(h.id)).signedIn !== false };
+    } catch (e: any) {
+        return { problem: e?.message ?? String(e) };
+    }
 }
 
 async function runList({ terminal }: Context) {

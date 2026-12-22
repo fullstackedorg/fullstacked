@@ -211,3 +211,46 @@ func TestPlatformUsesNodeNames(t *testing.T) {
 		t.Fatal("another platform accepted")
 	}
 }
+
+// InstallInto leaves the optional dependencies out: neither fetched nor locked
+func TestInstallInto_OmitsOptional(t *testing.T) {
+	files := map[string][]byte{}
+	var ts *httptest.Server
+	version := func(name string, dependencies, optional map[string]string) PackageMetadata {
+		files["/"+name+".tgz"] = mustTarball(map[string]string{"package/index.js": name})
+		return PackageMetadata{Name: name, DistTags: map[string]string{"latest": "1.0.0"}, Versions: map[string]PackageVersion{"1.0.0": {
+			Name: name, Version: "1.0.0", Dependencies: dependencies, OptionalDependencies: optional,
+			Dist: PackageDist{Tarball: ts.URL + "/" + name + ".tgz", Integrity: integrityOf(files["/"+name+".tgz"])},
+		}}}
+	}
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/adapter":
+			// as npm publishes them, the optional ones in both
+			json.NewEncoder(w).Encode(version("adapter", map[string]string{"lib": "^1.0.0", "native": "1.0.0"}, map[string]string{"native": "1.0.0"}))
+		case "/lib":
+			json.NewEncoder(w).Encode(version("lib", nil, map[string]string{"native": "1.0.0"}))
+		case "/adapter.tgz", "/lib.tgz":
+			w.Write(files[r.URL.Path])
+		default:
+			t.Errorf("%s was asked for", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+	origUrl, origClient := registryBaseUrl, httpClient
+	registryBaseUrl, httpClient = ts.URL+"/", ts.Client()
+	defer func() { registryBaseUrl, httpClient = origUrl, origClient }()
+
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "package.json"), []byte(`{"name":"app"}`), 0o644)
+	if err := InstallInto(dir, []string{"adapter@1.0.0"}); err != nil {
+		t.Fatal(err)
+	}
+	if readIndex(t, dir, "node_modules/adapter") != "adapter" || readIndex(t, dir, "node_modules/lib") != "lib" {
+		t.Error("a dependency is missing")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "node_modules", "native")); err == nil {
+		t.Error("the optional dependency is installed")
+	}
+}

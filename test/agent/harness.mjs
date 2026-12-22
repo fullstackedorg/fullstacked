@@ -35,6 +35,9 @@ async function prompt({ sessionId, prompt }) {
         case "pid":
             say(String(process.pid));
             break;
+        case "env":
+            say(process.env[rest[0]]);
+            break;
         case "folder":
             say(fs.realpathSync(process.cwd()));
             break;

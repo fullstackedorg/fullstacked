@@ -108,7 +108,7 @@ fullstacked agent setup
 fullstacked agent serve
 ```
 
-`setup` names the agent, picks its projects folder, and signs in the harnesses it finds. FullStacked doesn't install them: it shows each provider's install command or page. `serve` runs the agent at `http://localhost:9000` (or the next free port) until you stop it.
+`setup` names the agent, picks its projects folder, and signs in the harnesses it finds. Install at least one from its provider, nothing else is needed: `setup` shows each provider's page, and fetches the small adapter Claude Code and Codex need to work with FullStacked. `serve` runs the agent at `http://localhost:9000` (or the next free port) until you stop it.
 
 From another terminal, or the app's shell:
 

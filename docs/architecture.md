@@ -112,7 +112,7 @@ A module outside of the project that it imports by path (`../shared/greet.ts`, w
 
 ## Agents
 
-_In development._ The [CLI](cli.md#coding-agents-fullstacked-agent) runs coding agents on a computer, and every terminal and app reaches them through its agent server. FullStacked ships no model and no agent of its own: it starts the **harness** the user installed (the agent's own program), and talks to it over the [Agent Client Protocol](https://agentclientprotocol.com) (ACP): JSON-RPC over the harness's stdin and stdout. Every harness below speaks ACP, so the core has one client for all of them, and another ACP agent is one more catalog entry, not new code.
+_In development._ The [CLI](cli.md#coding-agents-fullstacked-agent) runs coding agents on a computer, and every terminal and app reaches them through its agent server. FullStacked ships no model and no agent of its own: it starts the **harness** the user installed (the agent's own program), and talks to it over the [Agent Client Protocol](https://agentclientprotocol.com) (ACP): JSON-RPC over the harness's stdin and stdout. Every harness below speaks ACP, by itself or through a small adapter, so the core has one client for all of them, and another ACP agent is one more catalog entry, not new code.
 
 An **agent** is a computer that runs the server, with a name and a projects folder. It has **harnesses**, and each harness has **threads**: conversations, each in a project of the folder.
 
@@ -134,17 +134,17 @@ flowchart LR
 
 ### Harnesses
 
-| Harness      | Started as                              | Distribution (pinned per release)                                             | Its asking mode                              | Sign-in                                                                               |
-| ------------ | --------------------------------------- | ----------------------------------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------- |
-| Claude Code  | `claude-agent-acp`                      | Platform archive (macOS, Linux); npm package on Windows                       | `default`                                    | Claude plan: terminal method `claude-ai-login`                                        |
-| Codex        | `codex-acp`                             | npm package (`@agentclientprotocol/codex-acp`, with `@openai/codex`'s binary) | `read-only`                                  | ChatGPT: agent method `chat-gpt`, or device code                                      |
-| Antigravity  | `antigravity acp --process-per-session` | Platform archive                                                              | `default`                                    | Google: `oauth-personal`, or `terminal-login`                                         |
-| Grok Build   | `grok agent stdio`                      | npm platform package, its binary brotli-compressed (`grok.br`)                | `default`                                    | SuperGrok or X Premium+: agent method `grok.com`                                      |
-| Muse Code    | `muse acp`                              | Platform binary                                                               | to be checked                                | Muse Code plan: agent method `muse-login`                                             |
-| Mistral Vibe | `vibe-acp`                              | Platform archive (no macOS x64 in the registry's pin)                         | to be checked                                | Mistral: `browser-auth`, or terminal `vibe-setup`                                     |
-| OpenCode     | `opencode acp`                          | Platform archive                                                              | `build`, with edits set to ask in its config | Any of its providers, or none: OpenCode Zen's free models, or Ollama on this computer |
+| Harness      | The user's program | Speaks ACP with                                  | Its asking mode                              | Sign-in                                                                               |
+| ------------ | ------------------ | ------------------------------------------------ | -------------------------------------------- | ------------------------------------------------------------------------------------- |
+| Claude Code  | `claude`           | Adapter: `@agentclientprotocol/claude-agent-acp` | `default`                                    | Claude plan: terminal method `claude-ai-login`                                        |
+| Codex        | `codex`            | Adapter: `@agentclientprotocol/codex-acp`        | `read-only`                                  | ChatGPT: agent method `chat-gpt`, or device code                                      |
+| Antigravity  | `agy`              | `agy acp --process-per-session`                  | `default`                                    | Google: `oauth-personal`, or `terminal-login`                                         |
+| Grok Build   | `grok`             | `grok agent stdio`                               | `default`                                    | SuperGrok or X Premium+: agent method `grok.com`                                      |
+| Muse Code    | `muse`             | `muse acp`                                       | to be checked                                | Muse Code plan: agent method `muse-login`                                             |
+| Mistral Vibe | `vibe-acp`         | `vibe-acp`                                       | to be checked                                | Mistral: `browser-auth`, or terminal `vibe-setup`                                     |
+| OpenCode     | `opencode`         | `opencode acp`                                   | `build`, with edits set to ask in its config | Any of its providers, or none: OpenCode Zen's free models, or Ollama on this computer |
 
-Every entry also offers an API-key method; the installer never shows one. **Free-local** is OpenCode with Ollama: a model on this computer, no account.
+Every harness also offers an API-key method; FullStacked never shows one. **Free-local** is OpenCode with Ollama: a model on this computer, no account.
 
 ### Hosts
 
@@ -174,7 +174,7 @@ A **session** is one harness process working on one project root: its transcript
 
 ### Harness processes
 
-In the CLI, every context may start a session of its own with `fullstacked/agent`: a script, and any project, a context started with [`run`](api/run.md) included. Only the CLI's own context runs the agent server and changes its settings. In the apps these calls fail with "agents can't run on this device"; `connect` and `discover` work everywhere. A project that starts a session reads its events and answers its permissions like the shell does, so it can drive an installed agent on its own. A session belongs to the context that started it: no other context lists it, reads its events, answers it, prompts, cancels or closes it, even knowing its id (contexts are told apart by id and serial, so a reused id is another context). A session that outlives its context goes to the next context of the same project folder that asks for it, the project reopened, and is then that context's alone. A session's folder resolves inside the calling context's root. The `process` module starts only a harness from the catalog, by its id: its path in the tools folder, or a detected install at a known version. It never runs a command the caller writes.
+In the CLI, every context may start a session of its own with `fullstacked/agent`: a script, and any project, a context started with [`run`](api/run.md) included. Only the CLI's own context runs the agent server and changes its settings. In the apps these calls fail with "agents can't run on this device"; `connect` and `discover` work everywhere. A project that starts a session reads its events and answers its permissions like the shell does, so it can drive an installed agent on its own. A session belongs to the context that started it: no other context lists it, reads its events, answers it, prompts, cancels or closes it, even knowing its id (contexts are told apart by id and serial, so a reused id is another context). A session that outlives its context goes to the next context of the same project folder that asks for it, the project reopened, and is then that context's alone. A session's folder resolves inside the calling context's root. The `process` module starts only a harness from the catalog, by its id. It never runs a command the caller writes.
 
 A harness starts in the session's project root with the environment its catalog entry gives it, its stdio as streams, and it is killed with its whole process tree when its session or its context ends (a process group on macOS and Linux, a job object on Windows). A terminal sign-in runs the harness's own command with the method's arguments in a pseudo-terminal, which the shell shows.
 
@@ -184,12 +184,11 @@ A harness runs with the user's rights on the computer. It reads and writes files
 
 ### The catalog
 
-Each harness is an entry in the [ACP Registry](https://github.com/agentclientprotocol/registry)'s format: id, version, a per-platform archive with its SHA-256 or an npm package, the command, its arguments and environment. The catalog is pinned per FullStacked release and tested.
+Each harness is an entry of `core/internal/agents/catalog.json`: its program, what makes it speak ACP (arguments, or an adapter), its full-permission mode, its environment and its provider's install page. It is tested with each FullStacked release.
 
-- **Tools folder.** The installer of the first version, which no command uses anymore and which is to be removed, puts harnesses in a tools folder (`<cache>/fullstacked/tools/<id>/<version>`). Every download is checked against its SHA-256. Zip entries keep their Unix modes: Claude Code's archive holds a second executable. A step an npm package leaves to its `postinstall` (Grok Build decompressing its binary) is done by the installer, which never runs install scripts.
-- **Node.** A harness published as an npm package of JavaScript (Codex, Claude Code on Windows) runs on the official Node binary that the CLI archive ships, which the installer fetches and checks into the same folder the first time a harness needs it.
-- **Updates** come with FullStacked releases. Each harness's self-update is turned off (`DISABLE_AUTOUPDATER`, `AGY_CLI_DISABLE_AUTO_UPDATE`, OpenCode's `"update": "disable"`, Grok's `auto_update = false`).
-- **On `PATH`.** The harness the user installed is found there first, by the name of the program that speaks ACP (`command` in the catalog). `fullstacked agent setup` shows the provider's install command or page for the others.
+- **The user installs the harness**, and nothing else. FullStacked installs none: `fullstacked agent setup` shows the provider's page. Its program is looked for on `PATH`, then in the folders the providers' installers use (`~/.local/bin`, `~/.opencode/bin`…), which a terminal opened before the install doesn't have on its `PATH`.
+- **Adapters.** Claude Code and Codex don't speak ACP. An adapter translates: a script that starts the user's own program (`CLAUDE_CODE_EXECUTABLE`, `CODEX_PATH`), with its sign-in. `setup` fetches it from npm, or the first start does, with the core's npm client, at the version pinned in the catalog, and without its optional dependencies, which are a second copy of the harness. It is kept in `<cache>/fullstacked/adapters/<name>/<version>`, and a new version replaces it. It runs on the Node that runs the CLI, so the computer needs neither Node nor npm.
+- **Versions.** The harness is the user's to update; its self-update is turned off in the processes FullStacked starts (`DISABLE_AUTOUPDATER`, `AGY_CLI_DISABLE_AUTO_UPDATE`, OpenCode's `"update": "disable"`). An adapter may need a minimum version of its harness: `setup` and `list` tell when it is older.
 - **Sign-in.** The client advertises terminal authentication (`auth.terminal`), which Claude Code, OpenCode and Mistral Vibe require before they list their subscription sign-in. An agent method makes the harness open the browser on the computer it runs on. Each harness keeps its sign-in where it always does (the Keychain, `~/.codex`, `~/.grok`…); the core never reads or stores it.
 
 ## Platforms

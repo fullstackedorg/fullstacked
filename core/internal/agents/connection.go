@@ -234,7 +234,7 @@ func (c *connection) call(method string, p params) (any, func(), error) {
 func (c *connection) harnesses() []AgentHarness {
 	list := []AgentHarness{}
 	for _, e := range Harnesses() {
-		if _, err := Command(e); err == nil && c.scope.harness(e.Id) {
+		if _, found := Find(e); found && c.scope.harness(e.Id) {
 			list = append(list, AgentHarness{Id: e.Id, Name: e.Name})
 		}
 	}

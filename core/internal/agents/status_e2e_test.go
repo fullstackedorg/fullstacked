@@ -12,8 +12,9 @@ func TestSignInStatus(t *testing.T) {
 	if os.Getenv("AGENTS_E2E_STATUS") == "" {
 		t.Skip("AGENTS_E2E_STATUS not set")
 	}
+	useNodeOnPath(t)
 	for _, e := range Harnesses() {
-		if !IsInstalled(e) {
+		if _, found := Find(e); !found {
 			continue
 		}
 		st, err := Status(e)

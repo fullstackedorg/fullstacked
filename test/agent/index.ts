@@ -21,7 +21,8 @@ import {
 
 // The agent server and its clients as the user runs them: CLI processes, and
 // the client of fullstacked/agent, with a harness of ours on PATH in place of
-// OpenCode.
+// OpenCode. The CLI sees none of this computer's harnesses: neither its PATH
+// nor its home.
 
 const root = fs.realpathSync(
     fs.mkdtempSync(path.join(os.tmpdir(), "fullstacked-agent-"))
@@ -33,30 +34,50 @@ const cli = fileURLToPath(
 );
 
 fs.mkdirSync(bin);
-if (os.platform() === "win32") {
-    // as npm installs a harness
-    fs.writeFileSync(
-        path.join(bin, "opencode.cmd"),
-        `@"${process.execPath}" "${harness}" %*\r\n`
-    );
-} else {
-    fs.writeFileSync(
-        path.join(bin, "opencode"),
-        `#!/bin/sh\nexec "${process.execPath}" "${harness}" "$@"\n`,
-        { mode: 0o755 }
-    );
+
+// a command of the tests: as npm installs them on Windows
+function command(name: string, script: string) {
+    if (os.platform() === "win32") {
+        fs.writeFileSync(
+            path.join(bin, name + ".cmd"),
+            `@"${process.execPath}" "${script}" %*\r\n`
+        );
+    } else {
+        fs.writeFileSync(
+            path.join(bin, name),
+            `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`,
+            { mode: 0o755 }
+        );
+    }
 }
+command("opencode", harness);
+
+const catalog = JSON.parse(
+    fs.readFileSync(
+        new URL("../../core/internal/agents/catalog.json", import.meta.url),
+        "utf8"
+    )
+);
 
 const running = new Set<ChildProcess>();
 
 function start(home: string, args: string[]) {
+    const own = path.join(root, home);
     const env: Record<string, string> = {
         ...process.env,
-        FULLSTACKED_AGENT_DIR: path.join(root, home, "config")
+        FULLSTACKED_AGENT_DIR: path.join(own, "config"),
+        HOME: own,
+        USERPROFILE: own,
+        LOCALAPPDATA: path.join(own, "cache"),
+        XDG_CACHE_HOME: path.join(own, "cache")
     };
     const pathKey =
         Object.keys(env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
-    env[pathKey] = bin + path.delimiter + env[pathKey];
+    const system =
+        os.platform() === "win32"
+            ? [path.join(process.env.SystemRoot!, "System32")]
+            : ["/usr/bin", "/bin"];
+    env[pathKey] = [bin, ...system].join(path.delimiter);
     const child = child_process.spawn(
         process.execPath,
         [cli, "agent", ...args],
@@ -177,6 +198,63 @@ suite("agent", () => {
         fs.rmSync(root, { recursive: true, force: true, maxRetries: 10 });
     });
 
+    test("Claude Code goes through its adapter, given the user's program", async () => {
+        const { adapter } = catalog.find((h: any) => h.id === "claude");
+        const at = adapter.package.lastIndexOf("@");
+        const name = adapter.package.slice(0, at);
+        // where the CLI would have fetched it
+        const folder = path.join(
+            root,
+            "adapted",
+            ...(os.platform() === "darwin" ? ["Library", "Caches"] : ["cache"]),
+            "fullstacked",
+            "adapters",
+            path.basename(name),
+            adapter.package.slice(at + 1),
+            "node_modules",
+            name
+        );
+        fs.mkdirSync(folder, { recursive: true });
+        fs.copyFileSync(harness, path.join(folder, "index.mjs"));
+        fs.writeFileSync(
+            path.join(folder, "package.json"),
+            JSON.stringify({ bin: { [path.basename(name)]: "index.mjs" } })
+        );
+        const claude = path.join(root, "claude.mjs");
+        const version = (v: string) =>
+            fs.writeFileSync(claude, `console.log("${v} (Claude Code)")`);
+        command("claude", claude);
+        try {
+            version("2.0.1");
+            const old = await agent("adapted", ["list"]);
+            assert.match(old.output, /Claude Code .*2\.0\.1 is too old/);
+
+            version("99.0.0");
+            const now = await agent("adapted", ["list"]);
+            assert.match(now.output, /Claude Code .*ready/);
+
+            const server = await serveAgent("adapted");
+            const said = await agent("adapted", [
+                "connect",
+                server.url,
+                "--with",
+                "claude",
+                "-p",
+                `env ${adapter.program}`
+            ]);
+            assert.strictEqual(said.code, 0, said.output);
+            assert.strictEqual(
+                path.join(path.dirname(said.output.trim()), "claude"),
+                path.join(bin, "claude")
+            );
+            await server.stop();
+        } finally {
+            for (const file of ["claude", "claude.cmd"]) {
+                fs.rmSync(path.join(bin, file), { force: true });
+            }
+        }
+    });
+
     test("setup, serve, then connect from another process", async () => {
         const folder = path.join(root, "flow", "projects");
         const setup = await agent("flow", [
@@ -189,6 +267,8 @@ suite("agent", () => {
         ]);
         assert.strictEqual(setup.code, 0, setup.output);
         assert.match(setup.output, /flow is set up/);
+        assert.match(setup.output, /OpenCode .*ready/);
+        assert.match(setup.output, /Codex .*not installed: https:/);
         assert.ok(fs.existsSync(folder));
 
         const server = await serveAgent("flow");

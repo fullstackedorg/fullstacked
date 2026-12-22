@@ -364,6 +364,20 @@ func install(
 	skipFastPath bool,
 	onProgress ProgressCallback,
 ) {
+	installOmitting(ctx, directory, packagesName, saveDev, maxConcurrent, skipFastPath, false, onProgress)
+}
+
+// omitOptional is npm's --omit=optional
+func installOmitting(
+	ctx *types.Context,
+	directory string,
+	packagesName []string,
+	saveDev bool,
+	maxConcurrent int,
+	skipFastPath bool,
+	omitOptional bool,
+	onProgress ProgressCallback,
+) {
 	if onProgress == nil {
 		onProgress = func(p Progress) {}
 	}
@@ -611,6 +625,9 @@ func install(
 		prefetchSem := make(chan struct{}, 32)
 		for _, item := range currentLevel {
 			for _, dep := range item.Items {
+				if dep.Optional && omitOptional {
+					continue
+				}
 				pName := dep.Name
 				if name, _, ok := npmAlias(dep.Range); ok {
 					pName = name
@@ -637,6 +654,9 @@ func install(
 				pName := dep.Name
 				pRange := dep.Range
 				pOpt := dep.Optional
+				if pOpt && omitOptional {
+					continue
+				}
 				parentPath := item.ParentPath
 
 				// an alias ("npm:<name>@<range>") installs <name> in pName's folder
@@ -1819,15 +1839,13 @@ func getTarballURL(packageName, version string) string {
 }
 
 // InstallInto installs packages into directory, outside of any context (the
-// agents' tools folder), and returns the install's error
-func InstallInto(directory string, packagesName []string, onProgress ProgressCallback) error {
+// agents' adapters) and without their optional dependencies, and returns the
+// install's error
+func InstallInto(directory string, packagesName []string) error {
 	var failure error
-	install(nil, directory, packagesName, false, 10, false, func(p Progress) {
+	installOmitting(nil, directory, packagesName, false, 10, false, true, func(p Progress) {
 		if p.Stage == "Error" && failure == nil {
 			failure = errors.New(p.Error)
-		}
-		if onProgress != nil {
-			onProgress(p)
 		}
 	})
 	return failure

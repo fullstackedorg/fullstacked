@@ -7,9 +7,9 @@ import {
     Discover,
     Events,
     GetSettings,
-    Install,
     List,
     Login,
+    Prepare,
     Prompt,
     Serve,
     Sessions,
@@ -22,7 +22,6 @@ import {
     type Event,
     type FoundServer,
     type HarnessInfo,
-    type InstallProgress,
     type Listening,
     type Scope,
     type SessionInfo,
@@ -37,7 +36,6 @@ export type {
     Event,
     FoundServer,
     HarnessInfo,
-    InstallProgress,
     Listening,
     Scope,
     SessionInfo,
@@ -59,7 +57,7 @@ export type {
 // Coding agents over ACP (docs/architecture.md#agents), from any context of
 // the CLI on a desktop. In the apps, only connect and discover answer.
 
-/** The catalog's harnesses: installed or not, and their own CLI if found. */
+/** The harnesses FullStacked knows, installed on this computer or not. */
 export async function harnesses(): Promise<HarnessInfo[]> {
     return (await globalThis.fullstacked.bridge({
         mod: Agents,
@@ -68,22 +66,15 @@ export async function harnesses(): Promise<HarnessInfo[]> {
 }
 
 /**
- * Installs a harness (and Node first for one that needs it) into the tools
- * folder: `progress` events, `done` at the end. Await `duplex.promise()`.
+ * Fetches what an installed harness needs besides its own program: Claude Code
+ * and Codex go through a small adapter. Starting one does it too.
  */
-export async function install(id: string): Promise<
-    EventEmitter<{
-        progress: [InstallProgress];
-        done: [];
-    }>
-> {
-    return (
-        (await globalThis.fullstacked.bridge({
-            mod: Agents,
-            fn: Install,
-            data: [id]
-        })) as Duplex
-    ).eventEmitter();
+export async function prepare(id: string): Promise<void> {
+    await globalThis.fullstacked.bridge({
+        mod: Agents,
+        fn: Prepare,
+        data: [id]
+    });
 }
 
 /**
