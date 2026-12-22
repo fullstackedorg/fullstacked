@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"fullstackedorg/fullstacked/internal/fs"
-	"fullstackedorg/fullstacked/internal/git"
 	fspath "fullstackedorg/fullstacked/internal/path"
 	"fullstackedorg/fullstacked/internal/store"
 	"fullstackedorg/fullstacked/types"
@@ -458,22 +457,16 @@ func installOmitting(
 				continue
 			}
 			rangeStr := "latest"
-			gitUrl, isGit := isGithubRepo(nameWithVersion)
+			repo, isGit := parseGithubRepo(nameWithVersion)
 			var meta PackageMetadata
 			var err error
 			var ver PackageVersion
 
 			if isGit {
-				meta, err = fetchGithubPackageMetadata(ctx, gitUrl)
+				meta, err = fetchGithubPackageMetadata(ctx, repo)
 				if err == nil {
 					name = meta.Name
-					if strings.HasPrefix(gitUrl, "https://github.com/") {
-						repoPart := strings.TrimPrefix(gitUrl, "https://github.com/")
-						repoPart = strings.TrimSuffix(repoPart, ".git")
-						rangeStr = "github:" + repoPart
-					} else {
-						rangeStr = gitUrl
-					}
+					rangeStr = repo.spec()
 				} else {
 					onProgress(Progress{Stage: "Error", Error: err.Error()})
 					return
@@ -668,7 +661,7 @@ func installOmitting(
 					pName = name
 				}
 				if _, cached := packageMetaCache.Load(registryBaseUrl + pName); !cached {
-					if _, isGit := isGithubRepo(dep.Range); !isGit {
+					if _, isGit := parseGithubRepo(dep.Range); !isGit {
 						prefetchWG.Add(1)
 						go func(name string) {
 							defer prefetchWG.Done()
@@ -744,9 +737,9 @@ func installOmitting(
 				var err error
 				var ver PackageVersion
 
-				gitUrl, isGit := isGithubRepo(pRange)
+				repo, isGit := parseGithubRepo(pRange)
 				if isGit {
-					meta, err = fetchGithubPackageMetadata(ctx, gitUrl)
+					meta, err = fetchGithubPackageMetadata(ctx, repo)
 					if err == nil {
 						ver = meta.Versions[meta.DistTags["latest"]]
 					}
@@ -767,6 +760,11 @@ func installOmitting(
 					continue
 				}
 
+				// a version from git is the one of its commit only
+				isSame := func(pkg LockDependency) bool {
+					return pkg.Version == ver.Version && (!isGit || pkg.Resolved == ver.Dist.Tarball)
+				}
+
 				stateMu.Lock()
 
 				// 2. Check exact version satisfied in ancestor
@@ -775,7 +773,7 @@ func installOmitting(
 				for {
 					checkPath := path.Join(curr, "node_modules", pName)
 					if pkg, ok := newLock.Packages[checkPath]; ok && lockedName(pkg, pName) == realName {
-						if pkg.Version == ver.Version {
+						if isSame(pkg) {
 							ancestorHasExact = true
 							break
 						}
@@ -828,8 +826,8 @@ func installOmitting(
 
 				for _, anc := range ancestors {
 					candidate := path.Join(anc, "node_modules", pName)
-					if existingVer, ok := installedPaths[candidate]; ok {
-						if existingVer == ver.Version {
+					if _, ok := installedPaths[candidate]; ok {
+						if isSame(newLock.Packages[candidate]) {
 							targetPath = candidate
 							break
 						}
@@ -843,8 +841,8 @@ func installOmitting(
 					targetPath = path.Join(parentPath, "node_modules", pName)
 				}
 
-				if existingVer, ok := installedPaths[targetPath]; ok {
-					if existingVer == ver.Version {
+				if _, ok := installedPaths[targetPath]; ok {
+					if isSame(newLock.Packages[targetPath]) {
 						stateMu.Unlock()
 						continue
 					}
@@ -1342,42 +1340,14 @@ func uninstall(ctx *types.Context, directory string, packagesName []string, onPr
 	install(ctx, directory, nil, false, 10, true, onProgress)
 }
 
-func isGithubRepo(str string) (string, bool) {
-	if strings.HasSuffix(str, ".tgz") || strings.HasSuffix(str, ".tar.gz") {
-		return "", false
-	}
-
-	hashIndex := strings.Index(str, "#")
-	if hashIndex != -1 {
-		str = str[:hashIndex]
-	}
-
-	if strings.HasPrefix(str, "github:") {
-		return "https://github.com/" + strings.TrimPrefix(str, "github:"), true
-	}
-	if strings.HasPrefix(str, "https://github.com/") {
-		return str, true
-	}
-	if strings.HasPrefix(str, "git+https://github.com/") {
-		return "https://github.com/" + strings.TrimPrefix(str, "git+https://github.com/"), true
-	}
-	if strings.HasPrefix(str, "git+ssh://git@github.com/") {
-		return "https://github.com/" + strings.TrimPrefix(str, "git+ssh://git@github.com/"), true
-	}
-	if strings.HasPrefix(str, "git://github.com/") {
-		return "https://github.com/" + strings.TrimPrefix(str, "git://github.com/"), true
-	}
-	return "", false
-}
-
-func fetchGithubPackageMetadata(ctx *types.Context, url string) (PackageMetadata, error) {
+func fetchGithubPackageMetadata(ctx *types.Context, repo githubRepo) (PackageMetadata, error) {
 	tmpDir, err := os.MkdirTemp("", "git-*")
 	if err != nil {
 		return PackageMetadata{}, err
 	}
 	defer fs.RmFn(tmpDir)
 
-	err = git.CloneRepo(ctx, url, nil, tmpDir, nil)
+	commit, err := repo.clone(ctx, nil, tmpDir)
 	if err != nil {
 		return PackageMetadata{}, err
 	}
@@ -1411,7 +1381,7 @@ func fetchGithubPackageMetadata(ctx *types.Context, url string) (PackageMetadata
 		OS:               pkgJSON.OS,
 		CPU:              pkgJSON.CPU,
 		Dist: PackageDist{
-			Tarball: url, // Store git url as tarball to identify later it's a git repo
+			Tarball: repo.resolved(commit), // which tells later that it's a git repo
 		},
 	}
 

@@ -23,7 +23,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fullstackedorg/fullstacked/internal/fs"
-	"fullstackedorg/fullstacked/internal/git"
 	fspath "fullstackedorg/fullstacked/internal/path"
 	"fullstackedorg/fullstacked/types"
 	"path"
@@ -328,14 +327,8 @@ func reify(
 			target := filepath.Join(directory, loc)
 			err := fs.MkdirFn(target)
 			if err == nil {
-				if gitUrl, isGit := isGithubRepo(resolved); isGit {
-					err = git.CloneRepo(ctx, gitUrl, ctx, target, nil)
-					if err == nil {
-						err = fspath.CheckInside(ctx, target)
-					}
-					if err == nil {
-						packGitCheckout(target)
-					}
+				if repo, isGit := parseGithubRepo(resolved); isGit {
+					err = repo.install(ctx, target)
 				} else {
 					err = downloadAndExtract(ctx, resolved, target, path.Base(loc), dep.Integrity, progress)
 				}
