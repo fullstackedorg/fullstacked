@@ -911,7 +911,7 @@ func CloneRepo(ctx *types.Context, urlStr string, directory string, progress io.
 		processErr(cloneErr)
 	}
 
-	return err
+	return cloneErr
 }
 
 func pull(ctx *types.Context, directory string, tunnel string) (*types.ResponseStream, error) {

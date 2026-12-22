@@ -50,7 +50,7 @@ type Progress = {
 - **Lockfiles**: `package-lock.json` is written after every install. The hidden lockfile `node_modules/.package-lock.json` is written last, and it is trusted only if it's the newest entry in `node_modules`, as npm does.
 - **Reify**: a package already in `node_modules` with the same version and integrity is kept. A changed package is moved aside, replaced, and restored if the install fails. An install that was interrupted is repaired on the next run.
 - **Flags**: `dev`, `optional` and `peer` are computed as npm does. Packages whose `os` or `cpu` don't match the device are skipped.
-- **Git dependencies** are cloned with the core's git and trimmed per `.npmignore`/`.gitignore`, like `npm pack`.
+- **Git dependencies** are cloned with the core's git and trimmed per `.npmignore`/`.gitignore`, like `npm pack`. One that can't be cloned (not found, no access, an empty repository) fails the install, like a package that can't be downloaded.
 - **`fullstacked` itself is skipped.** The runtime is not a dependency of a project, even when `package.json` lists it for types.
 - **No lifecycle scripts run.** `preinstall`, `install` and `postinstall` are recorded (`hasInstallScript`) but never executed, so packages that build native addons or download binaries in `postinstall` won't have them. Native addons can't run in the runtime anyway.
 
