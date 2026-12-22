@@ -8,5 +8,5 @@ package git
 import "github.com/go-git/go-git/v6/plumbing/transport"
 
 func init() {
-	transport.DefaultLoader = transport.NewFilesystemLoader(NewCustomFS("/"), false)
+	transport.DefaultLoader = transport.NewFilesystemLoader(disk{}, false)
 }

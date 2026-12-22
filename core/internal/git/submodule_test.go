@@ -88,7 +88,7 @@ func TestSubmodules(t *testing.T) {
 		return err == nil
 	}
 
-	s, err := clone(topRemote, localDir, "", nil)
+	s, err := clone(ctx, topRemote, localDir, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestSubmodules(t *testing.T) {
 	gitCLI(t, top, "submodule", "update", "--remote", "--recursive", "lib/mid")
 	commitPush(top, "", "")
 
-	s, err = pull(localDir, "")
+	s, err = pull(ctx, localDir, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestSubmodules(t *testing.T) {
 	}
 
 	// back to v1: every commit is local, no fetch needed
-	s, err = checkout(localDir, "v1", false, "")
+	s, err = checkout(ctx, localDir, "v1", false, "")
 	if err != nil {
 		t.Fatal(err)
 	}

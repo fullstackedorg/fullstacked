@@ -41,13 +41,7 @@ func CheckLinks(ctx *types.Context, resolved string) error {
 	if ReadsAbove(ctx) || ctx.Directories.Root == "" {
 		return nil
 	}
-	root := filepath.Clean(ctx.Directories.Root)
-	roots := []string{root}
-	// a build directory in the project is as untrusted as the rest of it
-	if build := ctx.Directories.Build; build != "" && !isUnder(root, build) {
-		roots = append(roots, filepath.Clean(build))
-	}
-
+	roots := directories(ctx)
 	for _, dir := range roots {
 		if !isUnder(dir, resolved) {
 			continue
@@ -61,10 +55,51 @@ func CheckLinks(ctx *types.Context, resolved string) error {
 				return nil
 			}
 		}
-		return errors.New("Could not open \"" + filepath.ToSlash(RelativeToRoot(ctx, resolved)) + "\": " + errOutside.Error())
+		return outside(RelativeToRoot(ctx, resolved))
 	}
 	// above the root: nothing the context named
 	return nil
+}
+
+// CheckInside is CheckLinks for an absolute path that a file of the project or
+// a url names (the gitdir of a .git file, a local remote), which
+// ResolveWithContext didn't clamp: an error also when the path itself is
+// outside of the context's directories.
+func CheckInside(ctx *types.Context, file string) error {
+	if ReadsAbove(ctx) || ctx.Directories.Root == "" {
+		return nil
+	}
+	file = filepath.Clean(file)
+	roots := directories(ctx)
+	for _, dir := range roots {
+		if isUnder(dir, file) {
+			return CheckLinks(ctx, file)
+		}
+	}
+	// the same folder may have another name: /var is /private/var on a Mac,
+	// and git writes the real one
+	real := followAll(file)
+	for _, dir := range roots {
+		if isUnder(followAll(dir), real) {
+			return nil
+		}
+	}
+	return outside(file)
+}
+
+func outside(file string) error {
+	return errors.New("Could not open \"" + filepath.ToSlash(file) + "\": " + errOutside.Error())
+}
+
+// directories are the folders of a context: its root, and its build directory
+// when it is elsewhere. In the project, it is as untrusted as the rest of it.
+func directories(ctx *types.Context) []string {
+	root := filepath.Clean(ctx.Directories.Root)
+	roots := []string{root}
+	if build := ctx.Directories.Build; build != "" && !isUnder(root, build) {
+		roots = append(roots, filepath.Clean(build))
+	}
+	return roots
 }
 
 func isUnder(dir string, file string) bool {
@@ -97,6 +132,11 @@ func hasLink(dir string, file string) bool {
 		}
 	}
 	return false
+}
+
+// followAll is where an absolute path really is, every link on its way followed
+func followAll(file string) string {
+	return followLinks(filepath.VolumeName(file)+string(filepath.Separator), file)
 }
 
 // followLinks is where file, under dir, really is. Unlike

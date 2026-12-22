@@ -125,3 +125,50 @@ func TestFollowRoots(t *testing.T) {
 		t.Errorf("a build directory elsewhere: %s", err)
 	}
 }
+
+// CheckInside is for the paths a project's files name: nothing clamped them
+func TestCheckInside(t *testing.T) {
+	workspace, root, ctx := app(t)
+	link(t, "../outside", filepath.Join(root, "there"))
+	link(t, "a/b", filepath.Join(root, "in"))
+	link(t, "app", filepath.Join(workspace, "alias"))
+
+	check := func(ctx *types.Context, file string, inside bool) {
+		t.Helper()
+		if err := CheckInside(ctx, filepath.Join(workspace, file)); (err == nil) != inside {
+			t.Errorf("%s: %v", file, err)
+		}
+	}
+	for file, inside := range map[string]bool{
+		"app":             true,
+		"app/own":         true,
+		"app/not-yet":     true,
+		"app/in/not-yet":  true,
+		"alias/own":       true, // the same folder by another name
+		"app/there":       false,
+		"alias/there":     false,
+		"app/there/x":     false,
+		"":                false,
+		"secret":          false,
+		"not-yet":         false,
+		"app-2/secret":    false, // its path starts like the root's
+		"alias/../secret": false,
+	} {
+		check(ctx, file, inside)
+	}
+
+	aliased := &types.Context{Directories: types.ContextDirectories{Root: filepath.Join(workspace, "alias")}}
+	check(aliased, "app/own", true)
+	check(aliased, "secret", false)
+
+	elsewhere := &types.Context{Directories: types.ContextDirectories{Root: root, Build: filepath.Join(workspace, "app-2")}}
+	check(elsewhere, "app-2/secret", true)
+
+	// the CLI itself goes anywhere, an app's shell doesn't
+	host := &types.Context{Host: true, Directories: ctx.Directories}
+	check(host, "secret", true)
+	check(nil, "secret", true)
+	process.Packaged = true
+	defer func() { process.Packaged = false }()
+	check(host, "secret", false)
+}

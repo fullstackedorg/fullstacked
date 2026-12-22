@@ -15,7 +15,10 @@ func TestCustomFS_Basic(t *testing.T) {
 	}
 	defer os.RemoveAll(tmpDir)
 
-	fsys := NewCustomFS(tmpDir)
+	fsys, err := NewCustomFS(nil, tmpDir)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	// Test MkdirAll
 	err = fsys.MkdirAll("sub/dir", 0755)

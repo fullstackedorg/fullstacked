@@ -32,7 +32,7 @@ import (
 func submoduleUpdate(directory string, init bool, recursive bool, tunnel string) *types.ResponseStream {
 	return &types.ResponseStream{
 		Open: func(ctx *types.Context, streamId uint32) {
-			dir, err := OpenGitDirectory(directory)
+			dir, err := OpenGitDirectory(ctx, directory)
 			if err != nil {
 				store.StreamError(ctx, streamId, err)
 				return

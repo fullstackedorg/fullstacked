@@ -23,6 +23,7 @@ import (
 	git "github.com/go-git/go-git/v6"
 	"github.com/go-git/go-git/v6/config"
 	"github.com/go-git/go-git/v6/plumbing"
+	"github.com/go-git/go-git/v6/plumbing/client"
 	formatconfig "github.com/go-git/go-git/v6/plumbing/format/config"
 	"github.com/go-git/go-git/v6/plumbing/object"
 	"github.com/go-git/go-git/v6/plumbing/storer"
@@ -61,6 +62,8 @@ const (
 // under the hood (via go-billy's osfs). On macOS sandboxed environments,
 // os.Root operations like fs.root.Stat can return permission denied
 // instead of ErrNotExist, causing failures during git operations.
+// It is also what keeps the git of a project in its folder: the Plain*
+// methods go anywhere, so false is for debugging only.
 var USE_CUSTOM_FS = true
 
 func RequestAuth(ctx *types.Context, urlStr string, requestUser bool) (*types.GitAuth, error) {
@@ -157,14 +160,14 @@ func Switch(
 	switch header.Fn {
 	case HasGit:
 		response.Type = types.CoreResponseData
-		response.Data = HasGitFn(directory)
+		response.Data = HasGitFn(ctx, directory)
 		return nil
 	case Init:
 		response.Type = types.CoreResponseData
-		return initFn(directory, data[1].Data.(string))
+		return initFn(ctx, directory, data[1].Data.(string))
 	case Head:
 		response.Type = types.CoreResponseData
-		head, err := HeadFn(directory)
+		head, err := HeadFn(ctx, directory)
 		if err != nil {
 			return err
 		}
@@ -173,7 +176,7 @@ func Switch(
 	case Status:
 		response.Type = types.CoreResponseData
 
-		s, err := status(directory)
+		s, err := status(ctx, directory)
 		if err != nil {
 			return err
 		}
@@ -182,10 +185,10 @@ func Switch(
 		return nil
 	case Add:
 		response.Type = types.CoreResponseData
-		return add(directory, data[1].Data.(string))
+		return add(ctx, directory, data[1].Data.(string))
 	case Log:
 		response.Type = types.CoreResponseData
-		logs, err := log(directory, int(data[1].Data.(float64)))
+		logs, err := log(ctx, directory, int(data[1].Data.(float64)))
 		if err != nil {
 			return err
 		}
@@ -199,7 +202,7 @@ func Switch(
 
 		json.Unmarshal(data[2].Data.(types.DeserializedRawObject).Data, &author)
 
-		hash, err := commit(directory, data[1].Data.(string), author)
+		hash, err := commit(ctx, directory, data[1].Data.(string), author)
 		if err != nil {
 			return err
 		}
@@ -224,6 +227,7 @@ func Switch(
 		}
 
 		stream, err := clone(
+			ctx,
 			data[0].Data.(string),
 			directory,
 			tunnel,
@@ -240,7 +244,7 @@ func Switch(
 		if len(data) > 1 && data[1].Type == types.STRING {
 			tunnel = data[1].Data.(string)
 		}
-		stream, err := pull(directory, tunnel)
+		stream, err := pull(ctx, directory, tunnel)
 		if err != nil {
 			return err
 		}
@@ -252,7 +256,7 @@ func Switch(
 		if len(data) > 1 && data[1].Type == types.STRING {
 			tunnel = data[1].Data.(string)
 		}
-		stream, err := push(directory, tunnel)
+		stream, err := push(ctx, directory, tunnel)
 		if err != nil {
 			return err
 		}
@@ -316,6 +320,7 @@ func Switch(
 			tunnel = data[3].Data.(string)
 		}
 		stream, err := checkout(
+			ctx,
 			directory,
 			data[1].Data.(string),
 			create,
@@ -344,7 +349,7 @@ func Switch(
 		if len(data) > 1 && data[1].Type == types.STRING {
 			tunnel = data[1].Data.(string)
 		}
-		response.Stream = fetch(directory, tunnel)
+		response.Stream = fetch(ctx, directory, tunnel)
 		return nil
 	case SubmoduleUpdate:
 		response.Type = types.CoreResponseStream
@@ -362,7 +367,7 @@ func Switch(
 		return nil
 	case LFSFiles:
 		response.Type = types.CoreResponseData
-		files, err := lfsFiles(directory)
+		files, err := lfsFiles(ctx, directory)
 		if err != nil {
 			return err
 		}
@@ -371,6 +376,7 @@ func Switch(
 	case SetConfig:
 		response.Type = types.CoreResponseData
 		return setConfig(
+			ctx,
 			directory,
 			data[1].Data.(string),
 			data[2].Data.(string),
@@ -380,8 +386,8 @@ func Switch(
 	return errors.New("unknown git function")
 }
 
-func HasGitFn(directory string) bool {
-	dir, err := OpenGitDirectory(directory)
+func HasGitFn(ctx *types.Context, directory string) bool {
+	dir, err := OpenGitDirectory(ctx, directory)
 	if err != nil {
 		return false
 	}
@@ -389,11 +395,11 @@ func HasGitFn(directory string) bool {
 	return true
 }
 
-func initFn(directory string, url string) error {
+func initFn(ctx *types.Context, directory string, url string) error {
 	var repository *git.Repository
 	var err error
 	if USE_CUSTOM_FS {
-		repository, err = CustomInit(directory, false, git.WithDefaultBranch(plumbing.Main))
+		repository, err = CustomInit(ctx, directory, false, git.WithDefaultBranch(plumbing.Main))
 	} else {
 		repository, err = git.PlainInit(directory, false, git.WithDefaultBranch(plumbing.Main))
 	}
@@ -423,8 +429,8 @@ type GitStatus struct {
 	Untracked []string            `json:"untracked"`
 }
 
-func HeadFn(directory string) (GitHead, error) {
-	dir, err := OpenGitDirectory(directory)
+func HeadFn(ctx *types.Context, directory string) (GitHead, error) {
+	dir, err := OpenGitDirectory(ctx, directory)
 	if err != nil {
 		return GitHead{}, err
 	}
@@ -470,14 +476,14 @@ func statusCodeToString(statusCode git.StatusCode) string {
 	return "unknown"
 }
 
-func status(directory string) (GitStatus, error) {
+func status(ctx *types.Context, directory string) (GitStatus, error) {
 	s := GitStatus{
 		Staged:    map[string][]string{},
 		Unstaged:  map[string][]string{},
 		Untracked: []string{},
 	}
 
-	dir, err := OpenGitDirectory(directory)
+	dir, err := OpenGitDirectory(ctx, directory)
 
 	if err != nil {
 		return s, err
@@ -540,8 +546,8 @@ func status(directory string) (GitStatus, error) {
 	return s, nil
 }
 
-func add(directory string, path string) error {
-	dir, err := OpenGitDirectory(directory)
+func add(ctx *types.Context, directory string, path string) error {
+	dir, err := OpenGitDirectory(ctx, directory)
 
 	if err != nil {
 		return err
@@ -594,8 +600,8 @@ type GitCommit struct {
 
 const DateFormat = "Mon Jan 2 15:04:05 2006 -0700"
 
-func log(directory string, n int) ([]GitCommit, error) {
-	dir, err := OpenGitDirectory(directory)
+func log(ctx *types.Context, directory string, n int) ([]GitCommit, error) {
+	dir, err := OpenGitDirectory(ctx, directory)
 
 	if err != nil {
 		return nil, err
@@ -640,8 +646,8 @@ func log(directory string, n int) ([]GitCommit, error) {
 	return logs, nil
 }
 
-func commit(directory string, message string, author GitAuthor) (string, error) {
-	dir, err := OpenGitDirectory(directory)
+func commit(ctx *types.Context, directory string, message string, author GitAuthor) (string, error) {
+	dir, err := OpenGitDirectory(ctx, directory)
 
 	if err != nil {
 		return "", err
@@ -691,12 +697,13 @@ type GitProxy struct {
 }
 
 func clone(
+	ctx *types.Context,
 	urlStr string,
 	directory string,
 	tunnel string,
 	proxy *GitProxy,
 ) (*types.ResponseStream, error) {
-	err := testHost(urlStr, tunnel, "", proxy)
+	err := testHost(ctx, urlStr, tunnel, "", proxy)
 
 	if err != nil {
 		return nil, err
@@ -714,6 +721,10 @@ func clone(
 
 	if exists {
 		directory = filepath.Join(directory, strings.TrimSuffix(filepath.Base(url.Path), ".git"))
+		// named by the url: it may be .. or a link
+		if err := path.CheckInside(ctx, directory); err != nil {
+			return nil, err
+		}
 		exists = fs.ExistsFn(directory)
 	}
 
@@ -737,6 +748,7 @@ func clone(
 			options := git.CloneOptions{
 				AllowEmptyRepo: true,
 				URL:            urlStr,
+				ClientOptions:  []client.Option{localRemotes(ctx)},
 				Progress: &GitStream{
 					ctx:      ctx,
 					streamId: streamId,
@@ -751,7 +763,7 @@ func clone(
 			var cloneErr error
 			var r *git.Repository
 			if USE_CUSTOM_FS {
-				r, cloneErr = CustomCloneContext(context.Background(), directory, &options)
+				r, cloneErr = CustomCloneContext(context.Background(), ctx, directory, &options)
 			} else {
 				r, cloneErr = git.PlainClone(directory, &options)
 			}
@@ -770,7 +782,7 @@ func clone(
 					if err == nil {
 						options.ClientOptions = clientOpts
 						if USE_CUSTOM_FS {
-							r, cloneErr = CustomCloneContext(context.Background(), directory, &options)
+							r, cloneErr = CustomCloneContext(context.Background(), ctx, directory, &options)
 						} else {
 							r, cloneErr = git.PlainClone(directory, &options)
 						}
@@ -831,8 +843,10 @@ func saveProxyConfig(r *git.Repository, proxy *GitProxy) {
 	_ = r.SetConfig(cfg)
 }
 
+// CloneRepo clones a package: its url is on GitHub and its directory the
+// core's choice, a temporary one or in node_modules.
 func CloneRepo(ctx *types.Context, urlStr string, directory string, progress io.Writer) error {
-	err := testHost(urlStr, "", "", nil)
+	err := testHost(ctx, urlStr, "", "", nil)
 
 	if err != nil {
 		return err
@@ -865,7 +879,7 @@ func CloneRepo(ctx *types.Context, urlStr string, directory string, progress io.
 	var cloneErr error
 	var r *git.Repository
 	if USE_CUSTOM_FS {
-		r, cloneErr = CustomCloneContext(context.Background(), directory, &options)
+		r, cloneErr = CustomCloneContext(context.Background(), nil, directory, &options)
 	} else {
 		r, cloneErr = git.PlainClone(directory, &options)
 	}
@@ -881,7 +895,7 @@ func CloneRepo(ctx *types.Context, urlStr string, directory string, progress io.
 			if err == nil {
 				options.ClientOptions = clientOpts
 				if USE_CUSTOM_FS {
-					r, cloneErr = CustomCloneContext(context.Background(), directory, &options)
+					r, cloneErr = CustomCloneContext(context.Background(), nil, directory, &options)
 				} else {
 					r, cloneErr = git.PlainClone(directory, &options)
 				}
@@ -900,8 +914,8 @@ func CloneRepo(ctx *types.Context, urlStr string, directory string, progress io.
 	return err
 }
 
-func pull(directory string, tunnel string) (*types.ResponseStream, error) {
-	dir, err := OpenGitDirectory(directory)
+func pull(ctx *types.Context, directory string, tunnel string) (*types.ResponseStream, error) {
+	dir, err := OpenGitDirectory(ctx, directory)
 	if err == nil {
 		dir.Tunnel = tunnel
 	}
@@ -917,7 +931,7 @@ func pull(directory string, tunnel string) (*types.ResponseStream, error) {
 		return nil, err
 	}
 
-	err = testHost(urlStr, tunnel, directory, nil)
+	err = testHost(ctx, urlStr, tunnel, directory, nil)
 
 	if err != nil {
 		_ = dir.Close()
@@ -955,6 +969,7 @@ func pull(directory string, tunnel string) (*types.ResponseStream, error) {
 				},
 				RemoteName:    "origin",
 				ReferenceName: head.Name(),
+				ClientOptions: []client.Option{localRemotes(ctx)},
 			}
 
 			clientOpts, err := dir.getClientOptions(ctx, urlStr, false)
@@ -997,10 +1012,10 @@ func pull(directory string, tunnel string) (*types.ResponseStream, error) {
 
 // fetch updates every remote-tracking branch and every tag from origin
 // without touching the worktree.
-func fetch(directory string, tunnel string) *types.ResponseStream {
+func fetch(ctx *types.Context, directory string, tunnel string) *types.ResponseStream {
 	return &types.ResponseStream{
 		Open: func(ctx *types.Context, streamId uint32) {
-			dir, err := OpenGitDirectory(directory)
+			dir, err := OpenGitDirectory(ctx, directory)
 			if err != nil {
 				store.StreamError(ctx, streamId, err)
 				return
@@ -1010,7 +1025,7 @@ func fetch(directory string, tunnel string) *types.ResponseStream {
 
 			urlStr, err := dir.GetUrl()
 			if err == nil {
-				err = testHost(urlStr, tunnel, directory, nil)
+				err = testHost(ctx, urlStr, tunnel, directory, nil)
 			}
 			if err == nil {
 				err = dir.FetchAll(&GitStream{
@@ -1029,8 +1044,8 @@ func fetch(directory string, tunnel string) *types.ResponseStream {
 	}
 }
 
-func push(directory string, tunnel string) (*types.ResponseStream, error) {
-	dir, err := OpenGitDirectory(directory)
+func push(ctx *types.Context, directory string, tunnel string) (*types.ResponseStream, error) {
+	dir, err := OpenGitDirectory(ctx, directory)
 	if err == nil {
 		dir.Tunnel = tunnel
 	}
@@ -1046,7 +1061,7 @@ func push(directory string, tunnel string) (*types.ResponseStream, error) {
 		return nil, err
 	}
 
-	err = testHost(urlStr, tunnel, directory, nil)
+	err = testHost(ctx, urlStr, tunnel, directory, nil)
 
 	if err != nil {
 		_ = dir.Close()
@@ -1068,6 +1083,7 @@ func push(directory string, tunnel string) (*types.ResponseStream, error) {
 					ctx:      ctx,
 					streamId: streamId,
 				},
+				ClientOptions: []client.Option{localRemotes(ctx)},
 			}
 
 			// the LFS objects go first: pushed pointers must lead somewhere
@@ -1110,7 +1126,7 @@ func push(directory string, tunnel string) (*types.ResponseStream, error) {
 }
 
 func reset(ctx *types.Context, directory string, hard bool, files []string) error {
-	dir, err := OpenGitDirectory(directory)
+	dir, err := OpenGitDirectory(ctx, directory)
 
 	if err != nil {
 		return err
@@ -1164,7 +1180,7 @@ func refIteratorToReferenceSlice(iter storer.ReferenceIter) []*plumbing.Referenc
 }
 
 func branch(ctx *types.Context, directory string) ([]GitBranch, error) {
-	dir, err := OpenGitDirectory(directory)
+	dir, err := OpenGitDirectory(ctx, directory)
 
 	if err != nil {
 		return nil, err
@@ -1234,7 +1250,7 @@ type GitTag struct {
 }
 
 func tags(ctx *types.Context, directory string) ([]GitTag, error) {
-	dir, err := OpenGitDirectory(directory)
+	dir, err := OpenGitDirectory(ctx, directory)
 
 	if err != nil {
 		return nil, err
@@ -1297,10 +1313,10 @@ func tags(ctx *types.Context, directory string) ([]GitTag, error) {
 	return tags, nil
 }
 
-func checkout(directory string, ref string, create bool, tunnel string) (*types.ResponseStream, error) {
+func checkout(ctx *types.Context, directory string, ref string, create bool, tunnel string) (*types.ResponseStream, error) {
 	return &types.ResponseStream{
 		Open: func(ctx *types.Context, streamId uint32) {
-			dir, err := OpenGitDirectory(directory)
+			dir, err := OpenGitDirectory(ctx, directory)
 			if err == nil {
 				dir.Tunnel = tunnel
 			}
@@ -1412,7 +1428,7 @@ func checkout(directory string, ref string, create bool, tunnel string) (*types.
 }
 
 func merge(ctx *types.Context, directory string, branchName string) error {
-	dir, err := OpenGitDirectory(directory)
+	dir, err := OpenGitDirectory(ctx, directory)
 
 	if err != nil {
 		return err
@@ -1482,7 +1498,7 @@ func invalidateAuth(ctx *types.Context, urlStr string) {
 	ctx.GitAuthsMutex.Unlock()
 }
 
-func testHost(urlStr string, tunnel string, directory string, proxy *GitProxy) error {
+func testHost(ctx *types.Context, urlStr string, tunnel string, directory string, proxy *GitProxy) error {
 	u, err := url.Parse(urlStr)
 	if err != nil {
 		return err
@@ -1523,7 +1539,7 @@ func testHost(urlStr string, tunnel string, directory string, proxy *GitProxy) e
 			proxyHeaders = proxy.Headers
 		}
 	} else if directory != "" {
-		dir, err := OpenGitDirectory(directory)
+		dir, err := OpenGitDirectory(ctx, directory)
 		if err == nil {
 			defer dir.Close()
 			cfg, err := dir.repository.Config()
@@ -1578,7 +1594,7 @@ func testHost(urlStr string, tunnel string, directory string, proxy *GitProxy) e
 			}
 		}
 	} else if directory != "" {
-		dir, err := OpenGitDirectory(directory)
+		dir, err := OpenGitDirectory(ctx, directory)
 		if err == nil {
 			defer dir.Close()
 			cfg, err := dir.repository.Config()
@@ -1621,11 +1637,11 @@ func parseConfigKey(key string) (section, subsection, option string, err error) 
 	return parts[0], strings.Join(parts[1:len(parts)-1], "."), parts[len(parts)-1], nil
 }
 
-func setConfig(directory string, key string, value string) error {
+func setConfig(ctx *types.Context, directory string, key string, value string) error {
 	var repo *git.Repository
 	var err error
 	if USE_CUSTOM_FS {
-		repo, err = CustomOpen(directory)
+		repo, err = CustomOpen(ctx, directory)
 	} else {
 		repo, err = git.PlainOpen(directory)
 	}
@@ -1654,7 +1670,7 @@ func setConfig(directory string, key string, value string) error {
 }
 
 func restore(ctx *types.Context, directory string, paths []string) error {
-	dir, err := OpenGitDirectory(directory)
+	dir, err := OpenGitDirectory(ctx, directory)
 
 	if err != nil {
 		return err

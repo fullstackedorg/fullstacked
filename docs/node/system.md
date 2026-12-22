@@ -24,6 +24,16 @@ It doesn't matter who made the link: a folder you link by hand in a project isn'
 
 The [CLI](../cli.md) itself (`fullstacked ./app`, a `--file` script, the shell in a terminal) follows every link, with the rights of the user who runs it.
 
+### Repositories
+
+A project's `.git` is its own to write, and it names other places. [`git`](../api/git.md) reads and writes nothing outside the project, whatever they say. These are the same error, `it leads outside of the project`:
+
+- A remote with a local path or a `file://` URL outside: `clone`, `fetch`, `pull`, `push`, `checkout`, `branch`, `tags` and `submoduleUpdate`. Local remotes in the project work.
+- A `.git` file whose `gitdir:` leads outside, or a `commondir` that does. A submodule's `.git` file leads in the `.git` of its parent: it works when the parent is in the project.
+- A link in `.git` or in the working tree that leads outside, when git goes through it. The link itself is a file like others: it can be committed, checked out and removed.
+
+A worktree made with `git worktree add` has its repository in another folder. A project run from one works, but its own `git` calls on itself fail, unless that repository is in the project too. The same goes for a project that is a submodule of a repository above it. The `git` command and the CLI itself aren't concerned.
+
 ## fs
 
 | Function            | Sync             | Callback | `fs/promises` | Notes                                                                                                                                       |

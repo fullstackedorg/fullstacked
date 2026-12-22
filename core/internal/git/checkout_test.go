@@ -38,9 +38,11 @@ func commitFile(t *testing.T, repo *git.Repository, dir string, content string) 
 	return hash
 }
 
+// mockStreamContext is a context of the CLI: the remotes of these tests are
+// folders outside of dir, which a project can't reach (outside_test.go).
 func mockStreamContext(t *testing.T, dir string) (*types.Context, *types.StoredStream) {
 	t.Helper()
-	ctxId := store.NewContext(dir, dir, false)
+	ctxId := store.NewHostContext(dir, dir, false)
 	ctx := store.Contexts[ctxId]
 	t.Cleanup(func() { store.EndContext(ctxId) })
 
@@ -93,7 +95,7 @@ func TestCheckoutTagsCreatedAfterClone(t *testing.T) {
 	}
 
 	localDir := t.TempDir()
-	if _, err := CustomCloneContext(context.Background(), localDir, &git.CloneOptions{URL: remoteDir}); err != nil {
+	if _, err := CustomCloneContext(context.Background(), nil, localDir, &git.CloneOptions{URL: remoteDir}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -114,14 +116,14 @@ func TestCheckoutTagsCreatedAfterClone(t *testing.T) {
 	ctx, stream := mockStreamContext(t, localDir)
 
 	for tag, want := range map[string]plumbing.Hash{"v1.0.0": first, "light": second} {
-		s, err := checkout(localDir, tag, false, "")
+		s, err := checkout(ctx, localDir, tag, false, "")
 		if err != nil {
 			t.Fatal(err)
 		}
 		if err := runStream(t, ctx, stream, s); err != nil {
 			t.Fatalf("checkout %s: %v", tag, err)
 		}
-		head, err := HeadFn(localDir)
+		head, err := HeadFn(nil, localDir)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -134,7 +136,7 @@ func TestCheckoutTagsCreatedAfterClone(t *testing.T) {
 		}
 	}
 
-	s, err := checkout(localDir, "does-not-exist", false, "")
+	s, err := checkout(ctx, localDir, "does-not-exist", false, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +164,7 @@ func TestFetchAll(t *testing.T) {
 		t.Fatal(err)
 	}
 	localDir := t.TempDir()
-	if _, err := CustomCloneContext(context.Background(), localDir, &git.CloneOptions{URL: remoteDir}); err != nil {
+	if _, err := CustomCloneContext(context.Background(), nil, localDir, &git.CloneOptions{URL: remoteDir}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -178,11 +180,11 @@ func TestFetchAll(t *testing.T) {
 	}
 
 	ctx, stream := mockStreamContext(t, localDir)
-	if err := runStream(t, ctx, stream, fetch(localDir, "")); err != nil {
+	if err := runStream(t, ctx, stream, fetch(ctx, localDir, "")); err != nil {
 		t.Fatalf("fetch: %v", err)
 	}
 	// a second fetch is already up to date and must not fail
-	if err := runStream(t, ctx, stream, fetch(localDir, "")); err != nil {
+	if err := runStream(t, ctx, stream, fetch(ctx, localDir, "")); err != nil {
 		t.Fatalf("second fetch: %v", err)
 	}
 
@@ -232,7 +234,7 @@ func TestCheckoutCreateKeepsLocalChanges(t *testing.T) {
 	}
 
 	ctx, stream := mockStreamContext(t, dir)
-	s, err := checkout(dir, "feature", true, "")
+	s, err := checkout(ctx, dir, "feature", true, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +266,7 @@ func TestCheckoutCreateKeepsLocalChanges(t *testing.T) {
 	}
 
 	// switching to an existing branch with local changes is refused
-	s, err = checkout(dir, initial.Name().Short(), false, "")
+	s, err = checkout(ctx, dir, initial.Name().Short(), false, "")
 	if err != nil {
 		t.Fatal(err)
 	}

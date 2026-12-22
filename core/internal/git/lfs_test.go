@@ -247,7 +247,7 @@ func readTestFile(t *testing.T, name string) string {
 
 func assertClean(t *testing.T, dir string) {
 	t.Helper()
-	s, err := status(dir)
+	s, err := status(nil, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,7 +309,7 @@ func TestLFSNotUsed(t *testing.T) {
 	}
 	commitFiles(t, repo, dir, map[string]string{".gitattributes": "*.txt text\n", "a.txt": "a"})
 
-	opened, err := openRepository(dir)
+	opened, err := openRepository(nil, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +330,7 @@ func TestLFSDownload(t *testing.T) {
 	ctx, stream := mockStreamContext(t, localDir)
 	model := filepath.Join(localDir, "assets", "model.bin")
 
-	s, err := clone(remoteDir, localDir, "", nil)
+	s, err := clone(ctx, remoteDir, localDir, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -351,7 +351,7 @@ func TestLFSDownload(t *testing.T) {
 	if err := authorRepo.Push(&git.PushOptions{RemoteName: "origin"}); err != nil {
 		t.Fatal(err)
 	}
-	s, err = pull(localDir, "")
+	s, err = pull(ctx, localDir, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -365,7 +365,7 @@ func TestLFSDownload(t *testing.T) {
 
 	// back to the first commit: v1 is in the local store already
 	downloads := server.downloadCount()
-	s, _ = checkout(localDir, first.String(), false, "")
+	s, _ = checkout(ctx, localDir, first.String(), false, "")
 	if err := runStream(t, ctx, stream, s); err != nil {
 		t.Fatalf("checkout %s: %v", first, err)
 	}
@@ -377,7 +377,7 @@ func TestLFSDownload(t *testing.T) {
 	}
 	assertClean(t, localDir)
 
-	s, _ = checkout(localDir, "master", false, "")
+	s, _ = checkout(ctx, localDir, "master", false, "")
 	if err := runStream(t, ctx, stream, s); err != nil {
 		t.Fatalf("checkout master: %v", err)
 	}
@@ -391,17 +391,17 @@ func TestLFSDownload(t *testing.T) {
 	if err := os.WriteFile(model, []byte("local change"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	st, err := status(localDir)
+	st, err := status(nil, localDir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(st.Unstaged["modified"]) != 1 || st.Unstaged["modified"][0] != "assets/model.bin" {
 		t.Errorf("status of a changed LFS file: %v", st.Unstaged)
 	}
-	if err := add(localDir, "assets"); err != nil {
+	if err := add(nil, localDir, "assets"); err != nil {
 		t.Fatalf("add of a changed LFS file: %v", err)
 	}
-	st, _ = status(localDir)
+	st, _ = status(nil, localDir)
 	if len(st.Staged["modified"]) != 1 || len(st.Unstaged) != 0 {
 		t.Errorf("after add: staged %v, unstaged %v", st.Staged, st.Unstaged)
 	}
@@ -412,7 +412,7 @@ func TestLFSDownload(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(localDir, "readme.txt"), []byte("changed\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := add(localDir, "readme.txt"); err != nil {
+	if err := add(nil, localDir, "readme.txt"); err != nil {
 		t.Errorf("add of a file outside LFS: %v", err)
 	}
 
@@ -429,10 +429,10 @@ func TestLFSDownload(t *testing.T) {
 	if err := os.WriteFile(model, []byte(v1), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := add(localDir, "assets/model.bin"); err != nil {
+	if err := add(nil, localDir, "assets/model.bin"); err != nil {
 		t.Errorf("add of a downloaded version: %v", err)
 	}
-	st, _ = status(localDir)
+	st, _ = status(nil, localDir)
 	if len(st.Staged["modified"]) != 1 {
 		t.Errorf("staged after adding v1 back: %v", st.Staged)
 	}
@@ -458,7 +458,7 @@ func TestLFSMissingObject(t *testing.T) {
 	ctx, stream := mockStreamContext(t, localDir)
 	model := filepath.Join(localDir, "assets", "model.bin")
 
-	s, err := clone(remoteDir, localDir, "", nil)
+	s, err := clone(ctx, remoteDir, localDir, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -472,7 +472,7 @@ func TestLFSMissingObject(t *testing.T) {
 	assertClean(t, localDir)
 
 	server.add(content)
-	s, err = pull(localDir, "")
+	s, err = pull(ctx, localDir, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -499,7 +499,7 @@ func TestLFSPrivateServer(t *testing.T) {
 	model := filepath.Join(localDir, "assets", "model.bin")
 
 	// without credentials, and no git-auth plugin to ask
-	s, err := clone(remoteDir, localDir, "", nil)
+	s, err := clone(ctx, remoteDir, localDir, "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -515,7 +515,7 @@ func TestLFSPrivateServer(t *testing.T) {
 	ctx.GitAuths = map[string]*types.GitAuth{serverUrl.Host: {Username: "user", Password: "token"}}
 	ctx.GitAuthsMutex = &sync.Mutex{}
 
-	s, err = pull(localDir, "")
+	s, err = pull(ctx, localDir, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -532,13 +532,13 @@ func TestLFSPrivateServer(t *testing.T) {
 	if err := os.WriteFile(model, []byte(changed), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := add(localDir, "."); err != nil {
+	if err := add(nil, localDir, "."); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := commit(localDir, "v2", GitAuthor{Name: "Test", Email: "test@example.com"}); err != nil {
+	if _, err := commit(nil, localDir, "v2", GitAuthor{Name: "Test", Email: "test@example.com"}); err != nil {
 		t.Fatal(err)
 	}
-	s, _ = push(localDir, "")
+	s, _ = push(ctx, localDir, "")
 	if err := runStream(t, ctx, stream, s); err != nil {
 		t.Fatalf("push with credentials: %v", err)
 	}
@@ -549,7 +549,7 @@ func TestLFSPrivateServer(t *testing.T) {
 
 func lfsStoreOf(t *testing.T, dir string) lfsStore {
 	t.Helper()
-	repository, err := openRepository(dir)
+	repository, err := openRepository(nil, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -596,7 +596,7 @@ func TestLFSUpload(t *testing.T) {
 
 	localDir := filepath.Join(t.TempDir(), "clone")
 	ctx, stream := mockStreamContext(t, localDir)
-	s, _ := clone(remoteDir, localDir, "", nil)
+	s, _ := clone(ctx, remoteDir, localDir, "", nil)
 	if err := runStream(t, ctx, stream, s); err != nil {
 		t.Fatalf("clone: %v", err)
 	}
@@ -608,10 +608,10 @@ func TestLFSUpload(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(localDir, "assets", "new.bin"), []byte(added), 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := add(localDir, "."); err != nil {
+	if err := add(nil, localDir, "."); err != nil {
 		t.Fatalf("add: %v", err)
 	}
-	if _, err := commit(localDir, "lfs changes", GitAuthor{Name: "Test", Email: "test@example.com"}); err != nil {
+	if _, err := commit(nil, localDir, "lfs changes", GitAuthor{Name: "Test", Email: "test@example.com"}); err != nil {
 		t.Fatalf("commit: %v", err)
 	}
 	assertClean(t, localDir)
@@ -621,7 +621,7 @@ func TestLFSUpload(t *testing.T) {
 		}
 	}
 
-	s, err := push(localDir, "")
+	s, err := push(ctx, localDir, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -637,7 +637,7 @@ func TestLFSUpload(t *testing.T) {
 	}
 
 	// nothing new: nothing uploads
-	s, _ = push(localDir, "")
+	s, _ = push(ctx, localDir, "")
 	if err := runStream(t, ctx, stream, s); err != nil {
 		t.Fatalf("second push: %v", err)
 	}
@@ -646,7 +646,7 @@ func TestLFSUpload(t *testing.T) {
 	}
 
 	otherDir := filepath.Join(t.TempDir(), "other")
-	s, _ = clone(remoteDir, otherDir, "", nil)
+	s, _ = clone(ctx, remoteDir, otherDir, "", nil)
 	if err := runStream(t, ctx, stream, s); err != nil {
 		t.Fatalf("clone of the pushed commit: %v", err)
 	}
@@ -682,7 +682,7 @@ func TestLFSAttributePatterns(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, ".gitattributes"), []byte(attributes), 0644); err != nil {
 		t.Fatal(err)
 	}
-	repository, err := openRepository(dir)
+	repository, err := openRepository(nil, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -722,7 +722,7 @@ func TestLFSIndexMatchesGit(t *testing.T) {
 
 	localDir := filepath.Join(t.TempDir(), "clone")
 	ctx, stream := mockStreamContext(t, localDir)
-	s, _ := clone(remoteDir, localDir, "", nil)
+	s, _ := clone(ctx, remoteDir, localDir, "", nil)
 	if err := runStream(t, ctx, stream, s); err != nil {
 		t.Fatalf("clone: %v", err)
 	}
@@ -774,11 +774,11 @@ func TestLFSIndexMatchesGit(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(localDir, "assets", "new.bin"), []byte("new"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	if err := add(localDir, "."); err != nil {
+	if err := add(nil, localDir, "."); err != nil {
 		t.Fatal(err)
 	}
 	assertIndexSizes("after add")
-	if _, err := commit(localDir, "v2", GitAuthor{Name: "Test", Email: "test@example.com"}); err != nil {
+	if _, err := commit(nil, localDir, "v2", GitAuthor{Name: "Test", Email: "test@example.com"}); err != nil {
 		t.Fatal(err)
 	}
 	assertIndexSizes("after commit")
