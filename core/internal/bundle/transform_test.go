@@ -60,7 +60,7 @@ func serve(t *testing.T, root string, pathname string) string {
 
 func prepareOK(t *testing.T, root string) {
 	t.Helper()
-	result := PrepareTransformFn(nil, root)
+	result := PrepareTransformFn(cliCtx(root), root)
 	if len(result.Errors) > 0 {
 		t.Fatalf("prepare: %+v", result.Errors)
 	}
@@ -237,7 +237,7 @@ func TestTransformScanErrors(t *testing.T) {
 	root := writeProject(t, map[string]string{
 		"index.ts": `import { missing } from "./nope"; console.log(missing);`,
 	})
-	result := PrepareTransformFn(nil, root)
+	result := PrepareTransformFn(cliCtx(root), root)
 	if len(result.Errors) == 0 {
 		t.Fatal("a missing import is an error")
 	}
@@ -245,7 +245,7 @@ func TestTransformScanErrors(t *testing.T) {
 	root = writeProject(t, map[string]string{
 		"index.ts": `const x = ;`,
 	})
-	result = PrepareTransformFn(nil, root)
+	result = PrepareTransformFn(cliCtx(root), root)
 	if len(result.Errors) == 0 || result.Errors[0].Location == nil {
 		t.Fatalf("a syntax error is an error with its location: %+v", result.Errors)
 	}
@@ -292,7 +292,7 @@ func TestTransformDepsCache(t *testing.T) {
 	root := writeProject(t, map[string]string{
 		"index.ts": `import fn from "cjs-fn"; console.log(fn);`,
 	})
-	deps, errs := ensureDeps(root, []string{"cjs-fn"}, nil, nil)
+	deps, errs := ensureDeps(root, readerOf(root), []string{"cjs-fn"}, nil, nil)
 	if len(errs) > 0 {
 		t.Fatal(errs)
 	}
@@ -323,7 +323,7 @@ func TestTransformDepsCacheKeepsNodeModulesTime(t *testing.T) {
 	nodeModules := filepath.Join(root, "node_modules")
 	installed := time.Now().Add(-time.Hour).Truncate(time.Second)
 	os.Chtimes(nodeModules, installed, installed)
-	if _, errs := ensureDeps(root, []string{"cjs-fn"}, nil, nil); len(errs) > 0 {
+	if _, errs := ensureDeps(root, readerOf(root), []string{"cjs-fn"}, nil, nil); len(errs) > 0 {
 		t.Fatal(errs)
 	}
 	if _, err := os.Stat(depsCacheDir(root)); err != nil {

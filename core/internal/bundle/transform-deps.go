@@ -182,7 +182,7 @@ func parseDepUsage(output []byte, specs []string) depUsage {
 	return usage
 }
 
-func (state *transformState) scan(pluginCtx *types.Context) scanResult {
+func (state *transformState) scan(pluginCtx *types.Context, reader *reader) scanResult {
 	result := scanResult{sources: map[string]fileStamp{}}
 
 	options := esbuild.BuildOptions{
@@ -221,7 +221,7 @@ func (state *transformState) scan(pluginCtx *types.Context) scanResult {
 				if args.Kind == esbuild.ResolveEntryPoint || isGuarded(args) || args.Namespace != "file" {
 					return esbuild.OnResolveResult{}, nil
 				}
-				imp, errs := classifyImport(build, args, state.root)
+				imp, errs := classifyImport(build, args, state.root, reader)
 				if len(errs) > 0 {
 					return esbuild.OnResolveResult{Errors: errs}, nil
 				}
@@ -262,7 +262,7 @@ func (state *transformState) scan(pluginCtx *types.Context) scanResult {
 		},
 	})
 
-	built := esbuild.Build(options)
+	built := reader.build(options)
 	result.errors = built.Errors
 	result.warnings = built.Warnings
 	var script []byte
@@ -417,7 +417,7 @@ func usageOf(usage depUsage, spec string) []string {
 	return []string{allExports}
 }
 
-func ensureDeps(root string, specs []string, usage depUsage, current *depsBuild) (*depsBuild, []esbuild.Message) {
+func ensureDeps(root string, reader *reader, specs []string, usage depUsage, current *depsBuild) (*depsBuild, []esbuild.Message) {
 	if len(specs) == 0 {
 		return &depsBuild{urls: map[string]string{}, files: map[string][]byte{}, usage: depUsage{}}, nil
 	}
@@ -431,7 +431,7 @@ func ensureDeps(root string, specs []string, usage depUsage, current *depsBuild)
 		return cached, nil
 	}
 
-	build, errs := buildDeps(root, specs, usage, key)
+	build, errs := buildDeps(root, reader, specs, usage, key)
 	if len(errs) > 0 {
 		return nil, errs
 	}
@@ -461,7 +461,7 @@ func depOutputName(spec string, taken map[string]bool) string {
 	return unique
 }
 
-func buildDeps(root string, specs []string, usage depUsage, key string) (*depsBuild, []esbuild.Message) {
+func buildDeps(root string, reader *reader, specs []string, usage depUsage, key string) (*depsBuild, []esbuild.Message) {
 	taken := map[string]bool{}
 	entries := []esbuild.EntryPoint{}
 	outputs := map[string]string{}
@@ -474,7 +474,7 @@ func buildDeps(root string, specs []string, usage depUsage, key string) (*depsBu
 	commonJSSpecs := map[string]bool{}
 	commonJSMu := sync.Mutex{}
 	outdir := filepath.Join(os.TempDir(), "fullstacked-transform", "deps")
-	result := esbuild.Build(esbuild.BuildOptions{
+	result := reader.build(esbuild.BuildOptions{
 		EntryPointsAdvanced: entries,
 		Bundle:              true,
 		Splitting:           true,

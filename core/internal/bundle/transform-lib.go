@@ -531,7 +531,7 @@ func inNodeModules(file string) bool {
 
 // Resolves an import of a module of the project like a bundle would, and
 // tells what transform mode does with it. errors: the import fails.
-func classifyImport(build esbuild.PluginBuild, args esbuild.OnResolveArgs, root string) (resolvedImport, []esbuild.Message) {
+func classifyImport(build esbuild.PluginBuild, args esbuild.OnResolveArgs, root string, reader *reader) (resolvedImport, []esbuild.Message) {
 	if strings.HasSuffix(args.Path, ".node") || strings.HasPrefix(args.Path, "data:") ||
 		strings.HasPrefix(args.Path, "http://") || strings.HasPrefix(args.Path, "https://") {
 		return resolvedImport{kind: importExternal, result: esbuild.OnResolveResult{Path: args.Path, External: true}}, nil
@@ -568,6 +568,10 @@ func classifyImport(build esbuild.PluginBuild, args esbuild.OnResolveArgs, root 
 	isModule := ext == "" || transformModuleExtensions[ext]
 	pageURL, inside := urlOf(root, file)
 
+	if !reader.reads(file) {
+		return resolvedImport{}, outsideMessage(args.Path)
+	}
+
 	if isModule && (inNodeModules(file) || !inside) {
 		specifier := args.Path
 		if !isBareSpecifier(specifier) {
@@ -583,7 +587,7 @@ func classifyImport(build esbuild.PluginBuild, args esbuild.OnResolveArgs, root 
 	}
 
 	if !inside {
-		return resolvedImport{}, []esbuild.Message{{Text: "Could not resolve \"" + args.Path + "\": it is outside of the project"}}
+		return resolvedImport{}, outsideMessage(args.Path)
 	}
 
 	if isModule {

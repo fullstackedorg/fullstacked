@@ -9,8 +9,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	esbuild "github.com/evanw/esbuild/pkg/api"
 )
 
 // A script run with fullstacked --file is bundled in memory and served once
@@ -38,7 +36,7 @@ func BundleFileInMemoryFn(ctx *types.Context, entryPoint string) EsbuildResult {
 	rand.Read(id)
 	buildOptions.Outfile = buildOptions.Stdin.Sourcefile + memoryFileMarker + hex.EncodeToString(id) + ".js"
 
-	result := esbuild.Build(buildOptions)
+	result := readerFor(ctx).build(buildOptions)
 
 	esbuildResult := EsbuildResult{
 		Errors:      result.Errors,

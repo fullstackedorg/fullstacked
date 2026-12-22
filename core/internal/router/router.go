@@ -253,6 +253,7 @@ func Switch(
 			if newCtx, ok := store.GetContext(id); ok {
 				if _, _, err := bundle.TransformRoot(newCtx.Directories.Root); err == nil {
 					newCtx.Transform = true
+					bundle.RunTransform(ctx, newCtx.Directories.Root)
 				}
 			}
 		}

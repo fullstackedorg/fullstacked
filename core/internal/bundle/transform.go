@@ -70,6 +70,13 @@ type transformState struct {
 	root  string
 	entry string // absolute path of the entry point
 
+	// what the page's own builds read (a reload, a module edited since): the
+	// project, and the files outside of it that the last prepare read. The one
+	// who runs the project decides what it includes, not the project.
+	page *reader
+	// the one who runs a project nobody prepared
+	runner *reader
+
 	prepared bool
 	result   EsbuildResult // the last prepare's errors and warnings
 
@@ -147,6 +154,7 @@ func transformStateFor(root string) *transformState {
 	if !ok {
 		state = &transformState{
 			root:     root,
+			page:     readerOf(root),
 			modules:  map[string]*transformedModule{},
 			inflight: map[string]chan struct{}{},
 		}
@@ -197,11 +205,16 @@ func PrepareTransformFn(ctx *types.Context, entryPoint string) EsbuildResult {
 	state.mu.Lock()
 	defer state.mu.Unlock()
 
-	var pluginCtx *types.Context
-	if ctx != nil {
-		pluginCtx = ctx
-	}
-	return state.prepare(pluginCtx, entry)
+	return state.prepare(ctx, readerFor(ctx), entry)
+}
+
+// RunTransform tells who runs the project of root in transform mode: it may
+// open without a prepare, its page's first request then prepares it.
+func RunTransform(ctx *types.Context, root string) {
+	state := transformStateFor(root)
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	state.runner = readerFor(ctx)
 }
 
 // FULLSTACKED_TRANSFORM_TRACE=1 prints how long each step of a prepare took
@@ -216,7 +229,7 @@ func traceStep(name string, start time.Time) time.Time {
 }
 
 // state.mu is held
-func (state *transformState) prepare(pluginCtx *types.Context, entry string) EsbuildResult {
+func (state *transformState) prepare(pluginCtx *types.Context, reader *reader, entry string) EsbuildResult {
 	state.entry = entry
 	state.prepared = true
 
@@ -228,7 +241,7 @@ func (state *transformState) prepare(pluginCtx *types.Context, entry string) Esb
 		return state.result
 	}
 
-	scan := state.scan(pluginCtx)
+	scan := state.scan(pluginCtx, reader)
 	step = traceStep("scan", step)
 	state.result = EsbuildResult{Errors: scan.errors, Warnings: scan.warnings, OutputFiles: []string{}}
 	if len(scan.errors) > 0 {
@@ -239,12 +252,21 @@ func (state *transformState) prepare(pluginCtx *types.Context, entry string) Esb
 	state.style = scan.style
 	state.cssSources = scan.cssSources
 
-	deps, depsErrors := ensureDeps(state.root, scan.specs, scan.usage, state.deps)
+	deps, depsErrors := ensureDeps(state.root, reader, scan.specs, scan.usage, state.deps)
 	if len(depsErrors) > 0 {
 		state.result.Errors = depsErrors
 		return state.result
 	}
 	state.deps = deps
+	outside := []string{}
+	for _, spec := range scan.specs {
+		if filepath.IsAbs(spec) {
+			outside = append(outside, spec)
+		}
+	}
+	page := readerOf(state.root)
+	page.files = reader.filesOf(state.root, outside)
+	state.page = page
 	step = traceStep("deps", step)
 
 	if pluginCtx != nil {
@@ -262,9 +284,9 @@ func (state *transformState) prepare(pluginCtx *types.Context, entry string) Esb
 	step = traceStep("plugins", step)
 	state.preloads = state.modulePreloads()
 	if PretransformBeforePage {
-		state.transformAll(state.deps, state.pluginFilters)
+		state.transformAll(state.deps, state.pluginFilters, reader)
 	} else {
-		go state.transformAll(state.deps, state.pluginFilters)
+		go state.transformAll(state.deps, state.pluginFilters, reader)
 	}
 	traceStep("modules", step)
 	return state.result
@@ -278,7 +300,11 @@ func (state *transformState) refresh() {
 	defer state.mu.Unlock()
 
 	if !state.prepared {
-		state.prepare(nil, state.entry)
+		reader := state.runner
+		if reader == nil {
+			reader = state.page
+		}
+		state.prepare(nil, reader, state.entry)
 		return
 	}
 
@@ -293,7 +319,7 @@ func (state *transformState) refresh() {
 		}
 	}
 	filters, outputs, assets := state.pluginFilters, state.pluginOutputs, state.pluginAssets
-	state.prepare(pluginCtx, state.entry)
+	state.prepare(pluginCtx, state.page, state.entry)
 	if pluginCtx == nil {
 		// the plugins are gone: their last outputs stay
 		state.pluginFilters, state.pluginOutputs, state.pluginAssets = filters, outputs, assets
@@ -312,7 +338,7 @@ func (state *transformState) changed() bool {
 
 // transforms every module the scan found, in parallel, so the page's
 // requests are memory reads
-func (state *transformState) transformAll(deps *depsBuild, filters []pluginFilter) {
+func (state *transformState) transformAll(deps *depsBuild, filters []pluginFilter, reader *reader) {
 	files := []string{}
 	for file := range state.sources {
 		if transformModuleExtensions[path.Ext(file)] {
@@ -327,7 +353,7 @@ func (state *transformState) transformAll(deps *depsBuild, filters []pluginFilte
 		go func() {
 			defer wg.Done()
 			for file := range work {
-				state.pretransform(file, deps, filters)
+				state.pretransform(file, deps, filters, reader)
 			}
 		}()
 	}
@@ -407,8 +433,9 @@ func ServeTransform(ctx *types.Context, pathname string) (mimeType string, conte
 		}
 		state.mu.Lock()
 		filters := state.pluginFilters
+		reader := state.page
 		state.mu.Unlock()
-		return "text/css", cssBundle(root, file, filters), true
+		return "text/css", cssBundle(root, reader, file, filters), true
 	}
 
 	if strings.HasPrefix(pathname, transformImportPrefix) {

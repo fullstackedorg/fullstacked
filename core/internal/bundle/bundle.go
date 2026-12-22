@@ -378,7 +378,7 @@ func BundleDirFn(ctx *types.Context, entryPoint string, production bool) Esbuild
 	sourceFiles := []string{buildOptions.Stdin.Sourcefile}
 	addCatchAllSourceFilePlugin(&buildOptions, &sourceFiles)
 
-	result := esbuild.Build(buildOptions)
+	result := readerFor(ctx).build(buildOptions)
 
 	esbuildResult := EsbuildResult{
 		Errors:      result.Errors,
@@ -497,7 +497,7 @@ func BundleFileFn(ctx *types.Context, entryPoint string) EsbuildResult {
 
 	buildOptions.Outfile = buildOptions.Stdin.Sourcefile + ".js"
 
-	result := esbuild.Build(buildOptions)
+	result := readerFor(ctx).build(buildOptions)
 
 	esbuildResult := EsbuildResult{
 		Errors:      result.Errors,

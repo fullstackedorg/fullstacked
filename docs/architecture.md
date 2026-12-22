@@ -50,7 +50,7 @@ A context sees and acts on the contexts of its root and below only, the same rul
 
 ### The sandbox
 
-Every path a project passes to the core is resolved inside its context's root: `/` is the project directory, and a path that climbs above it is clamped to it. A project can read and write its own files and nothing else on the device through `fs`, `git`, `packages` or `bundle`. [`run`](api/run.md) follows the same rule without clamping: a context only starts contexts in its root or a directory under it, and the core refuses any other directory. The app's shell is the context whose root is the app's projects directory, which is how it manages every project.
+Every path a project passes to the core is resolved inside its context's root: `/` is the project directory, and a path that climbs above it is clamped to it. A project can read and write its own files and nothing else on the device through `fs`, `git`, `packages` or `bundle` (a build also reads the [packages above the project](api/bundle.md#what-a-build-reads)). [`run`](api/run.md) follows the same rule without clamping: a context only starts contexts in its root or a directory under it, and the core refuses any other directory. The app's shell is the context whose root is the app's projects directory, which is how it manages every project.
 
 A call runs in the context of the page or worker that made it. The host passes its web view's context with each call, and the core refuses a call that names another context, so a project cannot borrow the shell's root.
 
@@ -100,7 +100,7 @@ flowchart LR
 
 A package hoisted above the project (npm workspaces put a workspace's packages in the `node_modules` of the folder above) is addressed as the project's own `/node_modules/<path>`: a page path under `/node_modules/` the project doesn't have is looked up in the `node_modules` of each folder above it, the way Node's resolution finds it. Its CSS, and the fonts and images that CSS points to, load like a local package's.
 
-A module outside of the project that it imports by path (`../shared/greet.ts`, which a bundle includes) is built with the dependencies, and an edit of that file builds them again. The page never reads a file outside of the project directly.
+A module outside of the project that it imports by path (`../shared/greet.ts`, which a bundle includes) is built with the dependencies, and an edit of that file builds them again. The context that runs the project decides what it includes: on a reload, the page reads the modules outside that `prepare` found, and a new import of another one is an error until the project is run again. The page never reads a file outside of the project directly.
 
 **CommonJS packages** keep a bundle's interop. Each dependency facade's default export is the package as a bundle's interop sees it, marked `__esModule`. A module of the project reaches it through a tiny CommonJS proxy (`module.exports = require(<esm proxy>).default`), so esbuild writes the same interop code it writes in a bundle: `import { useState } from "react"`, `import cx from "classnames"` (`module.exports = fn`), `import * as R`, `import()` and `require()` all get what they get in a bundle. No `require` runs in the page.
 

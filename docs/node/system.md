@@ -13,7 +13,7 @@ Every path goes through the core's `ResolveWithContext`, which resolves it again
 - A path that resolves outside the root (`../../etc/passwd`) is clamped to the root itself.
 - The `build:` prefix (`build:/index.js`) addresses the context's build directory instead of the project root. The runtime's own modules use it. Projects normally don't need it.
 
-A project can't read or write outside its own directory through `fs`. Every platform host and the CLI apply the same rule, because the core does the resolving.
+A project can't read or write outside its own directory through `fs`, and [`bundle`](../api/bundle.md#what-a-build-reads) includes nothing from outside but packages. Every platform host and the CLI apply the same rule, because the core does the resolving.
 
 ## fs
 

@@ -48,6 +48,25 @@ suite("bundle - integration", () => {
         await browser.end();
     });
 
+    test("a project bundles its own files, none above its folder", async () => {
+        const sample = "test/bundle/samples/reads";
+        const browser = await createBrowser(sample);
+        browsers.push(browser);
+
+        await bundle.bundle(sample + "/index.ts");
+        const page = await browser.createPage();
+        const text = await page.getTextContent("pre");
+        assert.match(text, /^inside\.ts: bundled$/m);
+        assert.match(text, /^outside\.ts: .*outside of the project$/m);
+        await page.page.close();
+        await browser.end();
+
+        // this context is the CLI's: it reads above
+        const outside = sample + "/outside.ts";
+        const result = await bundle.bundleFile(outside, { inMemory: true });
+        assert.deepEqual(result.Errors ?? [], []);
+    });
+
     after(() => browsers.forEach((b) => b.end()));
 });
 
