@@ -70,6 +70,13 @@ func (l *eventLog) add(kind string, data any) Event {
 	return event
 }
 
+// last is the id of the last event, 0 for none
+func (l *eventLog) last() int64 {
+	l.mutex.Lock()
+	defer l.mutex.Unlock()
+	return int64(len(l.events))
+}
+
 // close ends the log: readers get what is left, then nothing more
 func (l *eventLog) close() {
 	l.mutex.Lock()

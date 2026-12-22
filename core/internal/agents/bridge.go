@@ -53,6 +53,19 @@ const (
 	// sign-in prints, what is written to the stream sent to it; then "done"
 	// with the error, if any. Closing the stream stops the sign-in.
 	Login AgentsFn = 12
+	// run the agent server (ServeOptions as JSON): a "listening" event, then
+	// "log" lines; with a plugin, "authorize" events answered with an
+	// "authorized" one (request id, Authorization as JSON). Closing the
+	// stream closes the server. Host contexts only, as the settings.
+	Serve AgentsFn = 13
+	// the settings of this computer's agent; before setup, its folder is the
+	// one to suggest
+	GetSettings AgentsFn = 14
+	// save them (Settings as JSON)
+	SetSettings AgentsFn = 15
+	// the agent servers running on this computer (first port): from any
+	// device, unlike the others
+	Discover AgentsFn = 16
 )
 
 type HarnessInfo struct {
@@ -63,7 +76,10 @@ type HarnessInfo struct {
 	Mode         string `json:"mode,omitempty"`
 	// it runs on this computer
 	Available bool `json:"available"`
+	// it can be started: on PATH, or in the tools folder
 	Installed bool `json:"installed"`
+	// how the user installs it: its provider's command or page
+	Install string `json:"install"`
 	// the harness's own CLI found on the computer: its path and version
 	Detected *Detected `json:"detected,omitempty"`
 }
@@ -134,6 +150,12 @@ func Switch(
 	data []types.DeserializedData,
 	response *types.CoreCallResponse,
 ) error {
+	if header.Fn == Discover {
+		base, _ := argNumber(data, 0)
+		response.Type = types.CoreResponseData
+		response.Data = FindServers(int(base))
+		return nil
+	}
 	if err := process.Available(); err != nil {
 		return errors.New("agents can't run on this device")
 	}
@@ -151,8 +173,10 @@ func Switch(
 				Subscription: e.Subscription,
 				Mode:         e.Mode,
 				Available:    e.Available(),
-				Installed:    IsInstalled(e),
+				Install:      e.Install,
 			}
+			_, err := Command(e)
+			h.Installed = err == nil
 			if d, ok := Detect(e); ok {
 				h.Detected = &d
 			}
@@ -398,6 +422,14 @@ func Switch(
 			},
 		}
 		return nil
+	}
+
+	if header.Fn == Serve || header.Fn == GetSettings || header.Fn == SetSettings {
+		// a project run by the CLI doesn't open this computer to others
+		if !ctx.Host {
+			return errors.New("only the CLI itself runs the agent server")
+		}
+		return switchServer(ctx, header, data, response)
 	}
 
 	return errors.New("unknown agents function")

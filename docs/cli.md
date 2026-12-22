@@ -97,6 +97,70 @@ The file can also be a package's module, resolved from the current directory.
 
 `fullstacked docs [path]` opens a folder's Markdown documents (default `.`) in the browser, with GitHub alerts, highlighted code, Mermaid diagrams, KaTeX formulas and live UI snippets, re-rendered as you edit. `fullstacked docs build [path]` writes a static site of them for GitHub Pages or any static host (`--out <dir>`, default `_site`); [docs.fullstacked.org](https://docs.fullstacked.org) is built with it. `fullstacked docs --help` lists the options. It is the docs tool of [fullstackedorg/docs](https://github.com/fullstackedorg/docs), shipped inside the CLI: there is no separate `docs` command.
 
+## Coding agents: fullstacked agent
+
+_In development._ `fullstacked agent` runs coding agents (Claude Code, Codex, Antigravity, OpenCode…) on a computer, with your own subscriptions, and reaches them from any other FullStacked: another terminal, or the shell of the app.
+
+On the computer the agents run on:
+
+```bash
+fullstacked agent setup
+fullstacked agent serve
+```
+
+`setup` names the agent, picks its projects folder, and signs in the harnesses it finds. FullStacked doesn't install them: it shows each provider's install command or page. `serve` runs the agent at `http://localhost:9000` (or the next free port) until you stop it.
+
+From another terminal, or the app's shell:
+
+```bash
+fullstacked agent connect
+```
+
+It lists the conversations and starts or resumes one. Leaving with `/quit` doesn't stop the agent: `connect` comes back to the conversation. In the shell, `agent connect` does the same.
+
+| Command           | Effect                                                                                                         |
+| ----------------- | -------------------------------------------------------------------------------------------------------------- |
+| `setup`           | Name the agent, pick its projects folder and default harness. `--name`, `--folder` and `--with` answer for you |
+| `serve [folder]`  | Run the agent. `--port`, `--name`, `--host <address>`, `--plugin <file>`                                       |
+| `list`            | The harnesses of this computer and their state                                                                 |
+| `login <harness>` | Sign a harness in                                                                                              |
+| `connect [url]`   | Talk with an agent: this computer's without a URL                                                              |
+| `threads [url]`   | List an agent's conversations                                                                                  |
+
+`connect` takes `--with <harness>` and `--project <project>` for a new conversation, `--thread <id>` for an earlier one, and `-p "<prompt>"` to send one prompt, print the answer and exit (with 1 if the turn failed).
+
+### From another computer
+
+The agent server has **no login**, and agents start with full permission. It answers on its own computer only, unless you give an address to listen on:
+
+```bash
+fullstacked agent serve --host 0.0.0.0 --plugin secure.ts
+```
+
+Without a plugin, whoever reaches that address can do anything on the computer: only do it on a network you trust. A plugin decides who connects, and to what:
+
+```ts
+import type { AgentPlugin } from "fullstacked/agent";
+
+const plugin: AgentPlugin<{ name: string }> = {
+    // the request's url, headers and address; nothing refuses it
+    authorize({ url }) {
+        const token = new URL(url, "http://agent").searchParams.get("token");
+        return token === process.env.AGENT_TOKEN ? { name: "me" } : null;
+    },
+    // optional: what is left out is allowed
+    scope: () => ({ projects: ["my-app"] })
+};
+
+export default plugin;
+```
+
+```bash
+fullstacked agent connect "http://192.168.1.20:9000/?token=…"
+```
+
+The plugin's file must be in the folder the command runs from. The connection isn't encrypted: across networks, put it behind a tunnel or a TLS proxy. See [Architecture: agents](architecture.md#agents) for how it works.
+
 ## From code
 
 The CLI is the [`fullstacked`](api/fullstacked.md) module's `execute`. The app's shell runs the same command, with the same flags, inside the app.

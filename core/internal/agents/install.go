@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"strings"
@@ -126,15 +127,19 @@ func readInstalled(e Entry) (installed, error) {
 	return done, nil
 }
 
-// Command is what runs an installed entry, with the catalog's arguments and
-// environment
+// Command is what runs a harness, with the catalog's arguments and
+// environment: the user's own install on PATH, else the tools folder's
 func Command(e Entry) (process.Spec, error) {
-	done, err := readInstalled(e)
-	if err != nil {
-		return process.Spec{}, fmt.Errorf("%s is not installed", e)
+	done := installed{}
+	cmd, found := onPath(e)
+	if !found {
+		var err error
+		if done, err = readInstalled(e); err != nil {
+			return process.Spec{}, fmt.Errorf("%s is not installed (%s)", e.Name, e.Install)
+		}
+		folder, _ := e.folder()
+		cmd = filepath.Join(folder, filepath.FromSlash(done.Cmd))
 	}
-	folder, _ := e.folder()
-	cmd := filepath.Join(folder, filepath.FromSlash(done.Cmd))
 
 	env := map[string]string{}
 	args := []string{}
@@ -167,6 +172,15 @@ func Command(e Entry) (process.Spec, error) {
 		spec.Path = nodeSpec.Path
 	}
 	return spec, nil
+}
+
+func onPath(e Entry) (string, bool) {
+	for _, command := range e.Command {
+		if path, err := exec.LookPath(command); err == nil && filepath.IsAbs(path) {
+			return path, true
+		}
+	}
+	return "", false
 }
 
 func installBinary(e Entry, dir string, onProgress func(InstallProgress)) (installed, error) {

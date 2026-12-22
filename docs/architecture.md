@@ -112,19 +112,23 @@ A module outside of the project that it imports by path (`../shared/greet.ts`, w
 
 ## Agents
 
-_Design, in development._ The desktop apps and the CLI drive coding agents on a project. FullStacked ships no model and no agent of its own: it installs the **harness** the user picks (the agent's own program), starts it, and talks to it over the [Agent Client Protocol](https://agentclientprotocol.com) (ACP): JSON-RPC over the harness's stdin and stdout. Every harness below speaks ACP, so the core has one client for all of them, and another ACP agent is one more catalog entry, not new code.
+_In development._ The [CLI](cli.md#coding-agents-fullstacked-agent) runs coding agents on a computer, and every terminal and app reaches them through its agent server. FullStacked ships no model and no agent of its own: it starts the **harness** the user installed (the agent's own program), and talks to it over the [Agent Client Protocol](https://agentclientprotocol.com) (ACP): JSON-RPC over the harness's stdin and stdout. Every harness below speaks ACP, so the core has one client for all of them, and another ACP agent is one more catalog entry, not new code.
+
+An **agent** is a computer that runs the server, with a name and a projects folder. It has **harnesses**, and each harness has **threads**: conversations, each in a project of the folder.
 
 ```mermaid
 flowchart LR
-    Shell["Shell: agent"] --> Sessions
-    Other["Any project"] --> Sessions
-    subgraph core["Core: desktop hosts"]
-        Sessions["agents: sessions, events, answers"] --> ACP["ACP client<br/>(acp-go-sdk)"]
+    Terminal["Terminal:<br/>agent connect"] --> Server
+    App["App's shell:<br/>agent connect"] --> Server
+    Code["Any project:<br/>fullstacked/agent"] --> Server
+    subgraph cli["CLI: fullstacked agent serve"]
+        Server["Agent server<br/>(WebSocket)"] --> Sessions["Threads and sessions:<br/>events, answers"]
+        Plugin["Plugin: authorize,<br/>scope, expose"] -.-> Server
+        Sessions --> ACP["ACP client<br/>(acp-go-sdk)"]
         ACP --> Proc["process: start, stdio, pty,<br/>kill, tree cleanup"]
-        Catalog["Harness catalog<br/>and installer"] --> Tools[("Tools folder:<br/>harnesses, Node")]
     end
     Proc -->|"stdio, JSON-RPC"| H["Harness"]
-    H -->|"edits on disk,<br/>with its own tools"| Root[("Project root")]
+    H -->|"edits on disk,<br/>with its own tools"| Root[("Project")]
     H -->|"model calls, on the<br/>user's own plan"| Provider["Model provider"]
 ```
 
@@ -144,44 +148,48 @@ Every entry also offers an API-key method; the installer never shows one. **Free
 
 ### Hosts
 
-A harness is a native program, so only a desktop host runs one:
+A harness is a native program that the user installs, so the CLI is the only host, on macOS, Windows and Linux (`process.Available`). The apps start no program, on any platform: app stores forbid it or sandbox what they start. They connect to an agent instead, on the same computer or another one.
 
-| Host                         | Agent host | Why                                                                                                                                                                                  |
-| ---------------------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| macOS, Mac App Store build   | No         | The App Sandbox quarantines every file the app writes and refuses to execute it, and won't clear the flag. A child process inherits the sandbox (its `HOME` is the app's container). |
-| macOS, outside the App Store | Yes        | A notarized Developer ID build, without the App Sandbox                                                                                                                              |
-| Windows                      | Yes        | A packaged app with full trust starts processes (to be confirmed with the MSIX build)                                                                                                |
-| Linux (GTK, Qt)              | Yes        |                                                                                                                                                                                      |
-| Node ([CLI](cli.md))         | Yes        | Its own `child_process`; the CLI archive already ships Node                                                                                                                          |
-| iOS, iPadOS, Android         | No         | No process may be started. These drive an agent host from elsewhere.                                                                                                                 |
+### The agent server
+
+`fullstacked agent serve` listens on the first free port from 9000, on this computer only (`127.0.0.1` and `::1`), or on the address given with `--host`.
+
+- **`GET /`** answers what it is, without its paths: `{ "fullstacked": "agent", "protocol": 1, "id", "name" }`. A client without a URL looks for one on the ports 9000 to 9019 of its computer. (No address file: a sandboxed app couldn't read it.)
+- **A WebSocket** carries JSON messages: `{ id, method, params }`, answered `{ id, result }` or `{ id, error }`, and the events of the threads followed, `{ thread, session, event }`. The methods are `agent`, `harnesses`, `projects`, `threads`, `start`, `follow`, `unfollow`, `prompt`, `answer`, `cancel`, `mode` and `close`: no file, terminal or process access. A project is a folder inside the agent's, never a path out of it.
+- **No login.** Whoever reaches the server can have an agent do anything on the computer, so it isn't opened to a network by default. Requests with an `Origin` header are refused: only web pages send one, and any page open in a browser could otherwise drive the agents through `localhost`.
+- **A plugin** secures it (`--plugin <file>`, or `serve({ plugin })`): `authorize(request)` tells who connects or refuses, `scope(identity)` limits the projects, harnesses and threads that identity reaches, and `expose(server)` carries the server elsewhere.
+- **Threads are kept** in the user's config folder (`fullstacked/agent`, or `FULLSTACKED_AGENT_DIR`), with the harness's own session id. A thread goes on when its clients leave. After the server restarts, following or prompting a thread starts its harness again and loads the conversation (`session/load`), in the mode the thread was last switched to.
+- **Clients share a thread.** Each follows it from the last event it read, so one that lost its connection misses nothing. A question goes to all of them: the first answer wins.
+
+Stopping the server ends its harnesses, with everything they started.
 
 ### Sessions
 
-A **session** is one harness process working on one project root: its transcript, its mode and its checkpoints. Sessions belong to the core, not to a window, so several readers can attach to one (the shell, the app's own UI, a project through `fullstacked/agent`). The shell's `agent` is a direct conversation: closing the shell ends its session.
+A **session** is one harness process working on one project root: its transcript, its mode and its checkpoints. Sessions belong to the core, not to a window, so several readers can attach to one. A thread of the agent server has one session at a time.
 
 - **Events** are ACP's own `session/update` notifications (message and thought chunks, tool calls and their updates, plans, modes, usage), in order, each with an id, so a reader that drops resumes from the last id it saw.
 - **Requests from the harness** become events that wait for an answer: `session/request_permission`, `elicitation/create`, and any method the core doesn't know, passed on with a generic answer, never dropped. The first answer wins, and the other readers see it answered.
-- **Modes.** A session starts in the harness's mode that asks before editing (the table above), never in the harness's own default, which is often looser: Claude Code starts in `auto`, Codex in `agent` (_Auto review_), and OpenCode's `build` edits without asking. The user picks a looser mode per session.
+- **Modes.** A session starts in the harness's full-permission mode: it works without asking. The user switches a thread to another one (`/mode`), and the harness then asks.
 - **Restarts.** Every harness supports `session/load`: after a crash the core starts the harness again and loads the session, which replays its history.
 
 ### Harness processes
 
-Every context may use the agents installed on the machine: the shell, the CLI, and any project, a context started with [`run`](api/run.md) included. Processes start only on a host that can run programs (`process.Available`): macOS (not the sandboxed App Store build), Windows and Linux; elsewhere every call fails with "agents can't run on this device". A project that starts a session reads its events and answers its permissions like the shell does, so it can drive an installed agent on its own. A session belongs to the context that started it: no other context lists it, reads its events, answers it, prompts, cancels or closes it, even knowing its id (contexts are told apart by id and serial, so a reused id is another context). A session that outlives its context goes to the next context of the same project folder that asks for it, the project reopened, and is then that context's alone. A session's folder resolves inside the calling context's root. The `process` module starts only a harness from the catalog, by its id: its path in the tools folder, or a detected install at a known version. It never runs a command the caller writes.
+In the CLI, every context may start a session of its own with `fullstacked/agent`: a script, and any project, a context started with [`run`](api/run.md) included. Only the CLI's own context runs the agent server and changes its settings. In the apps these calls fail with "agents can't run on this device"; `connect` and `discover` work everywhere. A project that starts a session reads its events and answers its permissions like the shell does, so it can drive an installed agent on its own. A session belongs to the context that started it: no other context lists it, reads its events, answers it, prompts, cancels or closes it, even knowing its id (contexts are told apart by id and serial, so a reused id is another context). A session that outlives its context goes to the next context of the same project folder that asks for it, the project reopened, and is then that context's alone. A session's folder resolves inside the calling context's root. The `process` module starts only a harness from the catalog, by its id: its path in the tools folder, or a detected install at a known version. It never runs a command the caller writes.
 
 A harness starts in the session's project root with the environment its catalog entry gives it, its stdio as streams, and it is killed with its whole process tree when its session or its context ends (a process group on macOS and Linux, a job object on Windows). A terminal sign-in runs the harness's own command with the method's arguments in a pseudo-terminal, which the shell shows.
 
 ### The sandbox, for harnesses
 
-A harness runs with the user's rights on the computer. It reads and writes files and runs commands with its own tools: Claude Code, Codex, Antigravity and OpenCode all edit on disk even when the client offers `fs/write_text_file`, and only Mistral Vibe routes its file tools through the client. What keeps a harness in its project is its own permission system, which every session starts in its asking mode, and the user's answers. The core's sandbox still applies to everything the core does for a harness: `fs/*` requests and the core's tools are resolved inside the session's root.
+A harness runs with the user's rights on the computer. It reads and writes files and runs commands with its own tools: Claude Code, Codex, Antigravity and OpenCode all edit on disk even when the client offers `fs/write_text_file`, and only Mistral Vibe routes its file tools through the client. What keeps a harness in its project is its own permission system, which the user can switch to an asking mode, and the user's answers. In full-permission mode, nothing does. The core's sandbox still applies to everything the core does for a harness: `fs/*` requests and the core's tools are resolved inside the session's root.
 
-### The catalog and the installer
+### The catalog
 
 Each harness is an entry in the [ACP Registry](https://github.com/agentclientprotocol/registry)'s format: id, version, a per-platform archive with its SHA-256 or an npm package, the command, its arguments and environment. The catalog is pinned per FullStacked release and tested.
 
-- **Install.** Harnesses go in the tools folder (`<cache>/fullstacked/tools/<id>/<version>`). Every download is checked against its SHA-256. Zip entries keep their Unix modes: Claude Code's archive holds a second executable. A step an npm package leaves to its `postinstall` (Grok Build decompressing its binary) is done by the installer, which never runs install scripts.
+- **Tools folder.** The installer of the first version, which no command uses anymore and which is to be removed, puts harnesses in a tools folder (`<cache>/fullstacked/tools/<id>/<version>`). Every download is checked against its SHA-256. Zip entries keep their Unix modes: Claude Code's archive holds a second executable. A step an npm package leaves to its `postinstall` (Grok Build decompressing its binary) is done by the installer, which never runs install scripts.
 - **Node.** A harness published as an npm package of JavaScript (Codex, Claude Code on Windows) runs on the official Node binary that the CLI archive ships, which the installer fetches and checks into the same folder the first time a harness needs it.
 - **Updates** come with FullStacked releases. Each harness's self-update is turned off (`DISABLE_AUTOUPDATER`, `AGY_CLI_DISABLE_AUTO_UPDATE`, OpenCode's `"update": "disable"`, Grok's `auto_update = false`).
-- **Detection.** A harness already on the computer, on `PATH` at a known version or signed in, is used as it is.
+- **On `PATH`.** The harness the user installed is found there first, by the name of the program that speaks ACP (`command` in the catalog). `fullstacked agent setup` shows the provider's install command or page for the others.
 - **Sign-in.** The client advertises terminal authentication (`auth.terminal`), which Claude Code, OpenCode and Mistral Vibe require before they list their subscription sign-in. An agent method makes the harness open the browser on the computer it runs on. Each harness keeps its sign-in where it always does (the Keychain, `~/.codex`, `~/.grok`…); the core never reads or stores it.
 
 ## Platforms

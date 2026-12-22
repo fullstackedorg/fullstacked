@@ -66,6 +66,7 @@ type Session struct {
 	pending     map[int64]*pending
 	nextRequest int64
 	prompting   bool
+	mode        string
 	// sent with the next prompt, then never again (Options.Briefing)
 	briefing string
 	// closed once the running prompt reached the harness: a cancel must not
@@ -153,6 +154,9 @@ func (s *Session) open(options Options) error {
 		return nil
 	}
 	if options.Load != "" {
+		if !s.capabilities.LoadSession {
+			return errors.New("this harness can't load an earlier session")
+		}
 		loaded, err := s.conn.LoadSession(ctx, acp.LoadSessionRequest{
 			SessionId:  acp.SessionId(options.Load),
 			Cwd:        s.Root,
@@ -270,7 +274,37 @@ func (s *Session) SetMode(mode string) error {
 		SessionId: s.acpId,
 		ModeId:    acp.SessionModeId(mode),
 	})
+	if err == nil {
+		s.mutex.Lock()
+		s.mode = mode
+		s.mutex.Unlock()
+	}
 	return err
+}
+
+// Mode is the mode last set, "" for the harness's own default
+func (s *Session) Mode() string {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+	return s.mode
+}
+
+// State tells what the session does now, ThreadIdle once its harness exited
+func (s *Session) State() ThreadState {
+	select {
+	case <-s.proc.Done():
+		return ThreadIdle
+	default:
+	}
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+	switch {
+	case len(s.pending) > 0:
+		return ThreadWaiting
+	case s.prompting:
+		return ThreadWorking
+	}
+	return ThreadReady
 }
 
 // Answer answers a request event. The first valid answer wins; an answer to

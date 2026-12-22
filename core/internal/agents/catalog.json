@@ -13,6 +13,10 @@
       "detect": [
         "claude"
       ],
+      "command": [
+        "claude-agent-acp"
+      ],
+      "install": "npm install -g @agentclientprotocol/claude-agent-acp",
       "distribution": {
         "binary": {
           "darwin-aarch64": {
@@ -68,6 +72,10 @@
       "detect": [
         "codex"
       ],
+      "command": [
+        "codex-acp"
+      ],
+      "install": "npm install -g @agentclientprotocol/codex-acp",
       "distribution": {
         "npx": {
           "package": "@agentclientprotocol/codex-acp@2.16.1"
@@ -87,6 +95,10 @@
       "detect": [
         "agy"
       ],
+      "command": [
+        "antigravity"
+      ],
+      "install": "https://antigravity.google/docs/ide/extensions",
       "distribution": {
         "binary": {
           "darwin-aarch64": {
@@ -162,6 +174,10 @@
       "detect": [
         "grok"
       ],
+      "command": [
+        "grok"
+      ],
+      "install": "https://x.ai/cli",
       "distribution": {
         "binary": {
           "darwin-aarch64": {
@@ -236,6 +252,10 @@
       "detect": [
         "muse"
       ],
+      "command": [
+        "muse"
+      ],
+      "install": "https://dev.meta.ai/docs/muse-code",
       "distribution": {
         "binary": {
           "darwin-aarch64": {
@@ -316,6 +336,10 @@
       "detect": [
         "vibe"
       ],
+      "command": [
+        "vibe-acp"
+      ],
+      "install": "https://mistral.ai/products/vibe",
       "distribution": {
         "binary": {
           "darwin-aarch64": {
@@ -358,6 +382,10 @@
       "detect": [
         "opencode"
       ],
+      "command": [
+        "opencode"
+      ],
+      "install": "https://opencode.ai",
       "distribution": {
         "binary": {
           "darwin-aarch64": {

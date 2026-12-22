@@ -14,7 +14,7 @@ import (
 // The harnesses this release runs, pinned and tested, in the ACP Registry's
 // format (github.com/agentclientprotocol/registry): a custom ACP agent later
 // is one more entry. Our additions to the format: subscription, mode, env,
-// detect, and per binary sha512 (instead of sha256) and brotli (a file to
+// detect, command, install, and per binary sha512 (instead of sha256) and brotli (a file to
 // decompress after extraction).
 //
 //go:embed catalog.json
@@ -39,7 +39,11 @@ type Entry struct {
 	// for every platform (self-updates off)
 	Env map[string]string `json:"env,omitempty"`
 	// its own CLI's commands, to find it already on the computer
-	Detect       []string     `json:"detect,omitempty"`
+	Detect []string `json:"detect,omitempty"`
+	// the programs that speak ACP for it, looked for on PATH
+	Command []string `json:"command"`
+	// how the user installs it: its provider's command or page
+	Install      string       `json:"install"`
 	Distribution Distribution `json:"distribution"`
 }
 

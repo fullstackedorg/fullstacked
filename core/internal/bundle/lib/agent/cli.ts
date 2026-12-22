@@ -1,0 +1,695 @@
+import {
+    connect,
+    discover,
+    harnesses,
+    login,
+    saveSettings,
+    serve,
+    settings,
+    status,
+    type AgentConnection,
+    type AgentPlugin,
+    type HarnessInfo,
+    type ThreadInfo
+} from "./index.ts";
+import {
+    choose,
+    cyan,
+    gray,
+    green,
+    readLine,
+    red,
+    terminalOf,
+    yellow,
+    type Terminal
+} from "./terminal.ts";
+import { View } from "./view.ts";
+
+// `fullstacked agent`: the same commands in the CLI and in the apps' shell
+// (docs/architecture.md#agents). An app has no agent of its own: it connects
+// to one.
+
+const HELP = `Usage: fullstacked agent <command>
+
+Coding agents (Claude Code, Codex, Antigravity, OpenCode...) with your own
+subscriptions, on a computer that runs the FullStacked CLI, reached from there
+or from any other device.
+
+On the agent's computer:
+  setup                 name it, pick its projects folder, sign its harnesses in
+  serve [folder]        run it, until Ctrl+C
+  list                  its harnesses and their state
+  login <harness>       sign one in
+
+From anywhere:
+  connect [url]         talk with an agent: this computer's without a url
+  threads [url]         its conversations
+
+Options of setup (each one is asked otherwise):
+  --name <name>         the agent's name
+  --folder <folder>     its projects folder, created if needed
+  --with <harness>      the harness a new conversation takes
+
+Options of serve:
+  --name <name>         a name for this run
+  --host <address>      an address to listen on, 0.0.0.0 for all of them
+                        (only this computer reaches it otherwise)
+  --port <port>         the first port tried, 9000 by default
+  --plugin <file>       a script that decides who connects, in the folder this
+                        runs from
+
+Options of connect:
+  --with <harness>      a new conversation with this harness
+  --project <project>   a new conversation in this project of the agent
+  --thread <id>         an earlier conversation
+  -p <prompt>           one prompt, then exit
+
+In a conversation: /mode [mode] lists or switches the modes, /quit leaves it
+(the agent goes on, connect comes back to it). Ctrl+C ends the agent's turn.`;
+
+export type AgentOptions = {
+    stdio?: any[];
+    /** the command is cancelled (Ctrl+C in a shell) */
+    signal?: AbortSignal;
+    /** bundles and imports a plugin's file */
+    load: (file: string) => Promise<any>;
+};
+
+type Context = {
+    terminal: Terminal;
+    positionals: string[];
+    flags: Record<string, string>;
+    options: AgentOptions;
+};
+
+/** Runs `fullstacked agent <args>`: its exit code. */
+export async function agentCommand(
+    args: string[],
+    options: AgentOptions
+): Promise<number> {
+    const terminal = terminalOf(options.stdio);
+    const print = (text: string) => terminal.write(text + "\n");
+    try {
+        const { positionals, flags } = parse(args);
+        const name = positionals.shift() ?? "help";
+        if (name === "help" || "help" in flags) {
+            print(HELP);
+            return 0;
+        }
+        const command = commands[name];
+        if (!command) {
+            throw new Error(
+                `no command ${name}: fullstacked agent help lists them`
+            );
+        }
+        return await command({ terminal, positionals, flags, options });
+    } catch (e: any) {
+        print(red(e?.message ?? String(e)));
+        return 1;
+    } finally {
+        terminal.release();
+    }
+}
+
+const commands: Record<string, (context: Context) => Promise<number>> = {
+    setup: runSetup,
+    serve: runServe,
+    list: runList,
+    login: runLogin,
+    connect: runConnect,
+    threads: runThreads
+};
+
+const VALUE_FLAGS = [
+    "name",
+    "folder",
+    "with",
+    "host",
+    "port",
+    "plugin",
+    "project",
+    "thread",
+    "p"
+];
+
+function parse(args: string[]) {
+    const positionals: string[] = [];
+    const flags: Record<string, string> = {};
+    for (let i = 0; i < args.length; i++) {
+        const flag = /^--?([a-z]+)(?:=([\s\S]*))?$/.exec(args[i]);
+        if (!flag) {
+            positionals.push(args[i]);
+            continue;
+        }
+        const [, name, value] = flag;
+        if (name === "h" || name === "help") {
+            flags.help = "";
+        } else if (!VALUE_FLAGS.includes(name)) {
+            throw new Error(`unknown option ${args[i]}`);
+        } else {
+            const given = value ?? args[++i];
+            if (given === undefined) {
+                throw new Error(`${args[i - 1]} needs a value`);
+            }
+            flags[name] = given;
+        }
+    }
+    return { positionals, flags };
+}
+
+// The harnesses, or why there are none here
+async function localHarnesses(): Promise<HarnessInfo[]> {
+    try {
+        return await harnesses();
+    } catch (e: any) {
+        throw new Error(
+            `${e?.message ?? e}: they run in the FullStacked CLI on a computer. Reach one from here with \`fullstacked agent connect <url>\``
+        );
+    }
+}
+
+type Found = { harness: HarnessInfo; signedIn: boolean };
+
+async function look(terminal: Terminal): Promise<Found[]> {
+    const all = await localHarnesses();
+    const states = await Promise.all(
+        all.map((h) =>
+            h.installed ? status(h.id).catch((): null => null) : null
+        )
+    );
+    const { harness: preferred } = await settings();
+    const found: Found[] = [];
+    all.forEach((h, i) => {
+        const name = h.name.padEnd(14);
+        const id = gray(h.id.padEnd(12));
+        if (!h.installed) {
+            const its = h.detected
+                ? `${h.detected.command} is here, its agent program isn't: `
+                : "not installed: ";
+            terminal.write(
+                `  ${gray("·")} ${name} ${id} ${gray(its + h.install)}\n`
+            );
+            return;
+        }
+        const signedIn = states[i]?.signedIn !== false;
+        const state = signedIn ? green("ready") : yellow("not signed in");
+        const mark = h.id === preferred ? cyan("  default") : "";
+        terminal.write(
+            `  ${signedIn ? green("✓") : yellow("!")} ${name} ${id} ${state}${mark}\n`
+        );
+        found.push({ harness: h, signedIn });
+    });
+    return found;
+}
+
+async function runList({ terminal }: Context) {
+    await look(terminal);
+    return 0;
+}
+
+async function runSetup({ terminal, flags, options }: Context) {
+    const print = (text: string) => terminal.write(text + "\n");
+    await localHarnesses();
+    const current = await settings();
+
+    // a flag, or what the user types, or what it was
+    const value = async (flag: string, question: string, initial: string) => {
+        if (flag in flags) return flags[flag];
+        if (!terminal.interactive) return initial;
+        const typed = await readLine(terminal, cyan(`${question}: `), {
+            initial,
+            signal: options.signal
+        });
+        if (typeof typed !== "string") throw new Error("nothing was changed");
+        return typed.trim() || initial;
+    };
+    const name = await value("name", "Name of this agent", current.name);
+    const folder = await value("folder", "Its projects folder", current.folder);
+
+    print("\nHarnesses on this computer:");
+    const found = await look(terminal);
+    for (const f of found) {
+        if (f.signedIn || !terminal.interactive) continue;
+        print(`\nSign in to ${f.harness.name}?`);
+        if (
+            (await choose(terminal, [{ label: "Yes" }, { label: "Later" }])) ===
+            0
+        ) {
+            f.signedIn = await signIn(terminal, f.harness, options.signal);
+        }
+    }
+
+    const ready = found.filter((f) => f.signedIn).map((f) => f.harness);
+    let harness = flags.with ?? current.harness;
+    if (flags.with && !ready.some((h) => h.id === flags.with)) {
+        print(yellow(`\n${flags.with} isn't ready on this computer yet`));
+    }
+    if (!flags.with && ready.length > 0) {
+        const selected = ready.findIndex((h) => h.id === harness);
+        harness = ready[Math.max(selected, 0)].id;
+        if (ready.length > 1 && terminal.interactive) {
+            print("\nNew conversations take:");
+            const picked = await choose(
+                terminal,
+                ready.map((h) => ({ label: h.name, hint: h.subscription })),
+                { selected }
+            );
+            if (picked !== null && picked !== undefined) {
+                harness = ready[picked].id;
+            }
+        }
+    }
+
+    await saveSettings({ name, folder, harness });
+    print(green(`\n${name} is set up`) + `, projects in ${folder}`);
+    if (ready.length === 0) {
+        print(
+            "No harness is ready: install one as shown above, then run `fullstacked agent setup` again."
+        );
+        return 1;
+    }
+    print("Run it with `fullstacked agent serve`.");
+    return 0;
+}
+
+async function runLogin({ terminal, positionals, options }: Context) {
+    const [id] = positionals;
+    const all = await localHarnesses();
+    const harness = all.find((h) => h.id === id);
+    if (!harness) {
+        const ids = all.map((h) => h.id).join(", ");
+        throw new Error(
+            id ? `no harness ${id}: one of ${ids}` : `which one? ${ids}`
+        );
+    }
+    if (!harness.installed) {
+        throw new Error(`${harness.name} isn't installed: ${harness.install}`);
+    }
+    return (await signIn(terminal, harness, options.signal)) ? 0 : 1;
+}
+
+// signs a harness in with a subscription, through its own sign-in
+async function signIn(
+    terminal: Terminal,
+    harness: HarnessInfo,
+    signal?: AbortSignal
+): Promise<boolean> {
+    const print = (text: string) => terminal.write(text + "\n");
+    const { methods } = await status(harness.id);
+    if (methods.length === 0) {
+        print(yellow(`${harness.name} has no sign-in to run from here`));
+        return false;
+    }
+    let method = methods[0];
+    if (methods.length > 1 && terminal.interactive) {
+        print(`Sign in to ${harness.name} with:`);
+        const picked = await choose(
+            terminal,
+            methods.map((m) => ({ label: m.name, hint: m.description })),
+            { signal }
+        );
+        if (typeof picked !== "number") return false;
+        method = methods[picked];
+    }
+
+    print(`Signing in to ${harness.name}…`);
+    const emitter = await login(harness.id, method.id);
+    const { duplex } = emitter;
+    let failure = "";
+    emitter.on("output", (text) => terminal.write(text));
+    emitter.on("done", (error) => (failure = error));
+    const stop = () => {
+        failure = "cancelled";
+        duplex.end();
+    };
+    signal?.addEventListener("abort", stop);
+    if (terminal.interactive) {
+        // what is typed goes to the sign-in: a code to paste
+        terminal.capture((data) => {
+            if (data === "\x03") return stop();
+            const text = data.replace(/\r\n?/g, "\n");
+            terminal.write(text);
+            duplex.write(text);
+        });
+    }
+    try {
+        await duplex.promise();
+    } catch (e: any) {
+        failure ||= e?.message ?? String(e);
+    } finally {
+        terminal.release();
+        signal?.removeEventListener("abort", stop);
+    }
+    print(
+        failure
+            ? red(`Not signed in: ${failure}`)
+            : green(`Signed in to ${harness.name}`)
+    );
+    return !failure;
+}
+
+const LOOPBACK = /^(localhost|127(\.\d+){3}|::1)$/;
+
+async function runServe({ terminal, positionals, flags, options }: Context) {
+    const print = (text: string) => terminal.write(text + "\n");
+    const ready = (await localHarnesses()).filter((h) => h.installed);
+    const { host, name } = flags;
+    const port = "port" in flags ? Number(flags.port) : undefined;
+    if (port !== undefined && !(port > 0 && port < 65536)) {
+        throw new Error(`${flags.port} is not a port`);
+    }
+    let plugin: AgentPlugin | undefined;
+    if (flags.plugin) {
+        const module = await options.load(flags.plugin);
+        plugin = module?.default;
+        if (!plugin?.authorize && !plugin?.scope && !plugin?.expose) {
+            throw new Error(
+                `${flags.plugin} is no agent plugin: its default export has none of authorize, scope and expose`
+            );
+        }
+    }
+
+    const server = await serve({
+        folder: positionals[0],
+        name,
+        host,
+        port,
+        plugin,
+        onLog: (line) =>
+            print(`${gray(new Date().toLocaleTimeString())} ${line}`)
+    });
+    print(`${green(server.name)}, projects in ${server.folder}`);
+    print(
+        ready.length > 0
+            ? `Harnesses: ${ready.map((h) => h.name).join(", ")}`
+            : yellow("No harness is installed: run `fullstacked agent setup`")
+    );
+    print(`Listening at ${cyan(server.url)}`);
+    const urls = server.addresses?.length ? server.addresses : [];
+    for (const url of urls) print(`             ${cyan(url)}`);
+    if (host && !LOOPBACK.test(host) && !plugin?.authorize) {
+        print(
+            yellow(
+                "Whoever reaches this address can have the agents do anything on this computer: there is no login. Keep it to a network you trust, or decide who connects with --plugin."
+            )
+        );
+    }
+    print(
+        gray(
+            "Talk with it from another terminal or the FullStacked app's shell: " +
+                `fullstacked agent connect${flags.port || urls.length ? " " + (urls[0] ?? server.url) : ""}`
+        )
+    );
+    print(gray("Ctrl+C stops it, with its agents. Conversations are kept."));
+
+    options.signal?.addEventListener("abort", () => server.close());
+    await server.closed;
+    return 0;
+}
+
+async function reach({ terminal, positionals, options }: Context) {
+    let [url] = positionals;
+    if (!url) {
+        const found = await discover();
+        if (found.length === 0) {
+            throw new Error(
+                "no agent runs on this computer: start one with `fullstacked agent serve`, or give the url of another computer's"
+            );
+        }
+        let picked: number | null | undefined = 0;
+        if (found.length > 1) {
+            if (!terminal.interactive) {
+                const urls = found.map((f) => `${f.url} (${f.name})`);
+                throw new Error(`which one? ${urls.join(", ")}`);
+            }
+            picked = await choose(
+                terminal,
+                found.map((f) => ({ label: f.name, hint: f.url })),
+                { signal: options.signal }
+            );
+        }
+        if (typeof picked !== "number") return null;
+        url = found[picked].url;
+    }
+    return connect(url);
+}
+
+async function runThreads(context: Context) {
+    const agent = await reach(context);
+    if (!agent) return 1;
+    try {
+        const threads = await agent.threads();
+        for (const t of threads) {
+            context.terminal.write(
+                `${t.id}  ${t.title || "(no prompt yet)"}  ${gray(describe(t))}\n`
+            );
+        }
+        if (threads.length === 0)
+            context.terminal.write("no conversation yet\n");
+        return 0;
+    } finally {
+        agent.close();
+    }
+}
+
+function describe(t: ThreadInfo) {
+    const where = t.project ? ` in ${t.project}` : "";
+    const state =
+        t.state === "working" || t.state === "waiting" ? `, ${t.state}` : "";
+    return `${t.harness}${where}, ${ago(t.updatedAt)}${state}`;
+}
+
+function ago(date: number) {
+    const minutes = Math.floor((Date.now() - date) / 60_000);
+    if (minutes < 1) return "just now";
+    if (minutes < 60) return `${minutes} min ago`;
+    const hours = Math.floor(minutes / 60);
+    if (hours < 24) return `${hours} h ago`;
+    return `${Math.floor(hours / 24)} d ago`;
+}
+
+async function runConnect(context: Context) {
+    const { terminal, flags, options } = context;
+    const agent = await reach(context);
+    if (!agent) return 1;
+    try {
+        const thread = await pickThread(agent, context);
+        if (!thread) return 1;
+        return await converse(agent, thread, terminal, flags.p, options.signal);
+    } finally {
+        agent.close();
+    }
+}
+
+// the conversation the flags name, or one the user picks
+async function pickThread(
+    agent: AgentConnection,
+    { terminal, flags, options }: Context
+): Promise<ThreadInfo | null> {
+    const { signal } = options;
+    const threads = await agent.threads();
+    if (flags.thread) {
+        const thread = threads.find((t) => t.id === flags.thread);
+        if (!thread) throw new Error(`no conversation ${flags.thread}`);
+        return thread;
+    }
+
+    const asks = terminal.interactive && flags.p === undefined;
+    const isNew = "with" in flags || "project" in flags;
+    if (asks && !isNew && threads.length > 0) {
+        const recent = threads.slice(0, 8);
+        const picked = await choose(
+            terminal,
+            [
+                { label: "New conversation" },
+                ...recent.map((t) => ({
+                    label: t.title || "(no prompt yet)",
+                    hint: describe(t)
+                }))
+            ],
+            { signal }
+        );
+        if (typeof picked !== "number") return null;
+        if (picked > 0) return recent[picked - 1];
+    }
+
+    let harness = flags.with ?? agent.agent.harness;
+    if (!flags.with) {
+        const available = await agent.harnesses();
+        if (available.length === 0) {
+            throw new Error(
+                `${agent.agent.name} has no harness: run \`fullstacked agent setup\` on its computer`
+            );
+        }
+        const selected = available.findIndex((h) => h.id === harness);
+        harness = available[Math.max(selected, 0)].id;
+        if (asks && available.length > 1) {
+            terminal.write("With:\n");
+            const picked = await choose(
+                terminal,
+                available.map((h) => ({ label: h.name })),
+                { signal, selected }
+            );
+            if (typeof picked !== "number") return null;
+            harness = available[picked].id;
+        }
+    }
+
+    let project = flags.project ?? "";
+    if (asks && flags.project === undefined) {
+        const projects = await agent.projects();
+        if (projects.length > 0) {
+            terminal.write("In:\n");
+            const picked = await choose(
+                terminal,
+                [
+                    { label: "All projects", hint: "the agent's folder" },
+                    ...projects.map((label) => ({ label }))
+                ],
+                { signal }
+            );
+            if (typeof picked !== "number") return null;
+            if (picked > 0) project = projects[picked - 1];
+        }
+    }
+    if (terminal.interactive) terminal.write(gray(`Starting ${harness}…\n`));
+    return agent.start(harness, project);
+}
+
+/**
+ * A conversation: the agent's words stream in, its tool calls take a line
+ * each, its questions are asked. Leaving it doesn't stop the agent.
+ */
+async function converse(
+    agent: AgentConnection,
+    thread: ThreadInfo,
+    terminal: Terminal,
+    once: string | undefined,
+    signal: AbortSignal | undefined
+): Promise<number> {
+    const view = new View(terminal, agent, thread.id, once !== undefined);
+    agent.onState = (state, reason) => view.onState(state, reason);
+    let left = !!signal?.aborted;
+    const leave = () => {
+        left = true;
+        view.stop();
+    };
+    signal?.addEventListener("abort", leave);
+
+    if (terminal.interactive) {
+        const where = thread.project ? ` in ${thread.project}` : "";
+        view.line(
+            gray(
+                `${thread.harness} on ${agent.agent.name}${where}. /quit leaves, the agent goes on.`
+            )
+        );
+    }
+    await agent.follow(thread.id, view);
+
+    const history: string[] = [];
+    let draft = "";
+    // the prompt of -p was sent
+    let sent = false;
+
+    const send = async (text: string) => {
+        view.sending(text);
+        try {
+            const started = view.change();
+            await agent.prompt(thread.id, text);
+            if (!view.working) await started;
+        } catch (e: any) {
+            view.sending(null);
+            view.line(red(e.message));
+            return false;
+        }
+        return true;
+    };
+
+    while (!left) {
+        if (view.closed) throw new Error(view.closed);
+
+        if (view.loading) {
+            await view.change();
+            continue;
+        }
+
+        if (view.request) {
+            await view.ask(view.request);
+            continue;
+        }
+
+        if (view.working) {
+            const change = view.change();
+            let interrupts = 0;
+            if (terminal.interactive) {
+                terminal.capture((data) => {
+                    if (data !== "\x03") return;
+                    // a harness that doesn't stop: the second one leaves
+                    if (++interrupts > 1) {
+                        leave();
+                        return;
+                    }
+                    view.line(gray("^C"));
+                    agent.cancel(thread.id).catch(() => {});
+                });
+            }
+            await change;
+            terminal.release();
+            continue;
+        }
+
+        if (once !== undefined) {
+            if (sent) return view.failed ? 1 : 0;
+            if (!(await send(once))) return 1;
+            sent = true;
+            continue;
+        }
+
+        // another client can prompt meanwhile, or the connection end
+        const changed = new AbortController();
+        view.change().then(() => changed.abort());
+        const typed = await readLine(terminal, cyan("› "), {
+            initial: draft,
+            history,
+            signal: changed.signal,
+            onAbort: (text) => (draft = text)
+        });
+        if (typed === undefined) continue;
+        if (typed === null) return 0;
+        draft = "";
+        const text = typed.trim();
+        if (!text) continue;
+        history.push(text);
+
+        if (text === "/quit" || text === "/exit") return 0;
+        if (/^\/mode(\s|$)/.test(text)) {
+            await switchMode(agent, thread.id, view, text.split(/\s+/)[1]);
+            continue;
+        }
+        if (!(await send(text))) draft = text;
+    }
+    return 0;
+}
+
+async function switchMode(
+    agent: AgentConnection,
+    thread: string,
+    view: View,
+    mode: string | undefined
+) {
+    if (!mode) {
+        for (const m of view.modes) {
+            const mark = m.id === view.mode ? green("✓") : " ";
+            view.line(`${mark} ${m.id}  ${gray(m.name)}`);
+        }
+        if (view.modes.length === 0) view.line("this harness has no modes");
+        return;
+    }
+    try {
+        await agent.setMode(thread, mode);
+        view.mode = mode;
+        view.line(gray(`mode ${mode}`));
+    } catch (e: any) {
+        view.line(red(e.message));
+    }
+}

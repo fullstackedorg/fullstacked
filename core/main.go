@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"fullstackedorg/fullstacked/internal/bundle"
 	"fullstackedorg/fullstacked/internal/links"
+	"fullstackedorg/fullstacked/internal/process"
 	"fullstackedorg/fullstacked/internal/router"
 	"fullstackedorg/fullstacked/internal/store"
 	"fullstackedorg/fullstacked/types"
@@ -209,6 +210,8 @@ func setPlatform(name *C.char, binaryCalls C.int) {
 	// the Node host answers the page's requests on its event loop: transform
 	// mode transforms a project's modules before its page opens there
 	bundle.PretransformBeforePage = router.Platform == "node"
+	// the CLI is the only host of coding agents, the apps connect to one
+	process.Packaged = router.Platform != "node"
 }
 
 // handleRequest answers a request of the page of the context (see

@@ -1,0 +1,475 @@
+import "../../platform/node/src/index.ts";
+import assert from "node:assert";
+import child_process, { type ChildProcess } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { after, suite, test } from "node:test";
+import { fileURLToPath } from "node:url";
+import {
+    connect,
+    type AgentConnection,
+    type Event,
+    type Followed
+} from "../../core/internal/bundle/lib/agent/index.ts";
+import {
+    choose,
+    position,
+    readLine,
+    type Terminal
+} from "../../core/internal/bundle/lib/agent/terminal.ts";
+
+// The agent server and its clients as the user runs them: CLI processes, and
+// the client of fullstacked/agent, with a harness of ours on PATH in place of
+// OpenCode.
+
+const root = fs.realpathSync(
+    fs.mkdtempSync(path.join(os.tmpdir(), "fullstacked-agent-"))
+);
+const bin = path.join(root, "bin");
+const harness = fileURLToPath(new URL("harness.mjs", import.meta.url));
+const cli = fileURLToPath(
+    new URL("../../platform/node/index.ts", import.meta.url)
+);
+
+fs.mkdirSync(bin);
+if (os.platform() === "win32") {
+    // as npm installs a harness
+    fs.writeFileSync(
+        path.join(bin, "opencode.cmd"),
+        `@"${process.execPath}" "${harness}" %*\r\n`
+    );
+} else {
+    fs.writeFileSync(
+        path.join(bin, "opencode"),
+        `#!/bin/sh\nexec "${process.execPath}" "${harness}" "$@"\n`,
+        { mode: 0o755 }
+    );
+}
+
+const running = new Set<ChildProcess>();
+
+function start(home: string, args: string[]) {
+    const env: Record<string, string> = {
+        ...process.env,
+        FULLSTACKED_AGENT_DIR: path.join(root, home, "config")
+    };
+    const pathKey =
+        Object.keys(env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
+    env[pathKey] = bin + path.delimiter + env[pathKey];
+    const child = child_process.spawn(
+        process.execPath,
+        [cli, "agent", ...args],
+        { env, cwd: root, stdio: ["pipe", "pipe", "pipe"] }
+    );
+    running.add(child);
+    let output = "";
+    child.stdout.on("data", (chunk) => (output += chunk));
+    child.stderr.on("data", (chunk) => (output += chunk));
+    const exited = new Promise<number>((resolve) =>
+        child.on("close", (code) => {
+            running.delete(child);
+            resolve(code);
+        })
+    );
+    return { child, exited, output: () => output };
+}
+
+// a home's agent takes our harness when none is named: never a real one
+// installed on this computer
+function useOurHarness(home: string) {
+    const config = path.join(root, home, "config");
+    fs.mkdirSync(config, { recursive: true });
+    fs.writeFileSync(
+        path.join(config, "settings.json"),
+        JSON.stringify({ harness: "opencode" })
+    );
+}
+
+/** Runs `fullstacked agent <args>` to its end. */
+async function agent(home: string, args: string[], input = "") {
+    const command = start(home, args);
+    command.child.stdin.end(input);
+    const code = await command.exited;
+    return { code, output: command.output().replaceAll("\r\n", "\n") };
+}
+
+let nextPort = 19300;
+
+async function serveAgent(
+    home: string,
+    options: { args?: string[]; port?: number } = {}
+) {
+    const projects = path.join(root, home, "projects");
+    fs.mkdirSync(path.join(projects, "demo"), { recursive: true });
+    useOurHarness(home);
+    const first = String(options.port ?? (nextPort += 20));
+    const server = start(home, [
+        "serve",
+        projects,
+        "--name",
+        home,
+        "--port",
+        first,
+        ...(options.args ?? [])
+    ]);
+    const url = await until(() => {
+        if (server.child.exitCode !== null) throw new Error(server.output());
+        return /Listening at (\S+)/.exec(server.output())?.[1];
+    });
+    return {
+        ...server,
+        url,
+        port: Number(new URL(url).port),
+        projects,
+        stop(signal: NodeJS.Signals = "SIGINT") {
+            server.child.kill(signal);
+            return server.exited;
+        }
+    };
+}
+
+async function until<T>(check: () => T | undefined | false): Promise<T> {
+    const end = Date.now() + 30_000;
+    while (Date.now() < end) {
+        const value = check();
+        if (value) return value;
+        await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error(`nothing came of ${check}`);
+}
+
+function alive(pid: number) {
+    try {
+        process.kill(pid, 0);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
+/** Follows a thread and keeps what it says. */
+async function read(client: AgentConnection, thread: string) {
+    const events: Event[] = [];
+    const followed: [Followed, boolean][] = [];
+    await client.follow(thread, {
+        onEvent: (event) => events.push(event),
+        onFollowed: (...args) => followed.push(args)
+    });
+    const said = () =>
+        events
+            .map((e) => (e.data as any)?.update)
+            .filter((u) => u?.sessionUpdate === "agent_message_chunk")
+            .map((u) => u.content.text);
+    return {
+        events,
+        followed,
+        says: (text: string) => until(() => said().includes(text)),
+        event: (kind: string) =>
+            until(() => events.find((e) => e.kind === kind))
+    };
+}
+
+suite("agent", () => {
+    after(async () => {
+        for (const child of running) child.kill("SIGKILL");
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        fs.rmSync(root, { recursive: true, force: true, maxRetries: 10 });
+    });
+
+    test("setup, serve, then connect from another process", async () => {
+        const folder = path.join(root, "flow", "projects");
+        const setup = await agent("flow", [
+            "setup",
+            "--name=flow",
+            "--folder",
+            folder,
+            "--with",
+            "opencode"
+        ]);
+        assert.strictEqual(setup.code, 0, setup.output);
+        assert.match(setup.output, /flow is set up/);
+        assert.ok(fs.existsSync(folder));
+
+        const server = await serveAgent("flow");
+        const said = await agent("flow", [
+            "connect",
+            server.url,
+            "-p",
+            "say hello"
+        ]);
+        assert.deepStrictEqual(said, { code: 0, output: "hello\n" });
+
+        const project = await agent("flow", [
+            "connect",
+            `localhost:${server.port}`,
+            "--project",
+            "demo",
+            "-p",
+            "folder"
+        ]);
+        assert.strictEqual(
+            project.output.trim(),
+            path.join(server.projects, "demo")
+        );
+
+        const failed = await agent("flow", [
+            "connect",
+            server.url,
+            "-p",
+            "fail"
+        ]);
+        assert.strictEqual(failed.code, 1);
+        assert.match(failed.output, /it failed/);
+
+        // prompts from a pipe, one a line
+        const piped = await agent(
+            "flow",
+            ["connect", server.url, "--with", "opencode"],
+            "say one\nsay two\n"
+        );
+        assert.deepStrictEqual(piped, { code: 0, output: "one\ntwo\n" });
+
+        const threads = await agent("flow", ["threads", server.url]);
+        assert.strictEqual(threads.output.trim().split("\n").length, 4);
+        assert.match(threads.output, /say hello +opencode, just now/);
+        assert.match(threads.output, /folder +opencode in demo/);
+        await server.stop();
+    });
+
+    test("a thread is taken up after the server restarted", async () => {
+        const first = await serveAgent("restart");
+        await agent("restart", ["connect", first.url, "-p", "say before"]);
+        await first.stop();
+
+        const server = await serveAgent("restart", { port: first.port });
+        const { output } = await agent("restart", ["threads", server.url]);
+        const [thread] = output.split(" ");
+        const again = await agent("restart", [
+            "connect",
+            server.url,
+            "--thread",
+            thread,
+            "-p",
+            "say after"
+        ]);
+        // a script gets the answer, not the past
+        assert.deepStrictEqual(again, { code: 0, output: "after\n" });
+        await server.stop();
+    });
+
+    test("the harnesses end with the server", async () => {
+        for (const signal of ["SIGINT", "SIGKILL"] as const) {
+            const server = await serveAgent(`end-${signal}`);
+            const { output } = await agent("end", [
+                "connect",
+                server.url,
+                "-p",
+                "pid"
+            ]);
+            const pid = Number(output);
+            assert.ok(alive(pid), `no harness ${output}`);
+            await server.stop(signal);
+            await until(() => !alive(pid));
+        }
+    });
+
+    test("the client comes back after the server crashed", async () => {
+        const first = await serveAgent("crash");
+        const client = await connect(first.url);
+        const states: string[] = [];
+        client.onState = (state) => states.push(state);
+        const thread = await client.start("opencode", "demo");
+        const reader = await read(client, thread.id);
+        await client.prompt(thread.id, "work");
+        await reader.says("working");
+
+        await first.stop("SIGKILL");
+        await until(() => states.includes("reconnecting"));
+        await assert.rejects(client.threads(), /not connected|lost/);
+        const server = await serveAgent("crash", { port: first.port });
+        await until(() => states.includes("connected"));
+        const [, restarted] = reader.followed.at(-1);
+        assert.strictEqual(restarted, true);
+        await reader.says("before");
+        await client.prompt(thread.id, "say again");
+        await reader.says("again");
+        client.close();
+        await server.stop();
+    });
+
+    test("two clients share a thread", async () => {
+        const server = await serveAgent("shared");
+        const [first, second] = [
+            await connect(server.url),
+            await connect(server.url)
+        ];
+        const { id } = await first.start("opencode");
+        const [one, two] = [await read(first, id), await read(second, id)];
+
+        await first.prompt(id, "ask");
+        const request = (await two.event("request")).data as any;
+        assert.strictEqual((await second.threads())[0].state, "waiting");
+        const yes = { outcome: { outcome: "selected", optionId: "yes" } };
+        await second.answer(id, request.id, yes);
+        await one.event("answered");
+        await one.says("chose yes");
+        await assert.rejects(first.answer(id, request.id, yes), /not waiting/);
+
+        await first.prompt(id, "work");
+        await two.says("working");
+        await assert.rejects(
+            second.prompt(id, "say no"),
+            /a prompt is running/
+        );
+        await second.cancel(id);
+        await until(
+            () => one.events.filter((e) => e.kind === "turn-end").length === 2
+        );
+        const ids = one.events.map((e) => e.id);
+        assert.deepStrictEqual(
+            ids,
+            ids.map((_, i) => i + 1)
+        );
+        first.close();
+        second.close();
+        await server.stop();
+    });
+
+    test("a plugin decides who connects, and to what", async () => {
+        fs.writeFileSync(
+            path.join(root, "plugin.ts"),
+            `export default {
+                authorize: ({ url }) =>
+                    url.endsWith("?token=good") ? { name: "sam" } : null,
+                scope: () => ({ projects: ["demo"] }),
+                expose: ({ port }) => console.log("exposed", port)
+            };`
+        );
+        const server = await serveAgent("plugin", {
+            args: ["--plugin", "plugin.ts"]
+        });
+        await until(() => server.output().includes(`exposed ${server.port}`));
+        await assert.rejects(connect(server.url), /refused/);
+        await assert.rejects(connect(`${server.url}?token=bad`), /refused/);
+
+        const client = await connect(`${server.url}?token=good`);
+        assert.deepStrictEqual(await client.projects(), ["demo"]);
+        await assert.rejects(client.start("opencode"), /no project/);
+        await client.start("opencode", "demo");
+        await until(() => server.output().includes("sam"));
+        client.close();
+        await server.stop();
+    });
+
+    test("says what is wrong", async () => {
+        const cases: [string[], RegExp][] = [
+            [["nope"], /no command nope/],
+            [["connect", "localhost:1", "-p", "hi"], /no agent answers/],
+            [["connect", "--nope"], /unknown option --nope/],
+            [["connect", "-p"], /-p needs a value/],
+            [["login", "nope"], /no harness nope/],
+            [["serve", path.join(root, "missing")], /is not a folder/]
+        ];
+        await Promise.all(
+            cases.map(async ([args, message]) => {
+                const { code, output } = await agent("wrong", args);
+                assert.strictEqual(code, 1, output);
+                assert.match(output, message);
+            })
+        );
+    });
+});
+
+suite("agent terminal", () => {
+    function keyboard() {
+        let handler: (data: string) => void;
+        let written = "";
+        const terminal: Terminal = {
+            write: (text) => (written += text),
+            interactive: true,
+            columns: () => 20,
+            capture: (h) => (handler = h),
+            release: () => (handler = undefined),
+            nextLine: async () => null
+        };
+        return {
+            terminal,
+            type: (...keys: string[]) => keys.forEach((key) => handler(key)),
+            written: () => written
+        };
+    }
+
+    test("a line is edited in place", async () => {
+        const cases: [string[], string][] = [
+            [["hello", "\r"], "hello"],
+            // several keys in one chunk, as typed fast
+            [["hellp\x7fo\r"], "hello"],
+            [["ac", "\x1b[D", "b", "\r"], "abc"],
+            [["bc", "\x01", "a", "\x05", "d", "\r"], "abcd"],
+            [["gone", "\x15", "kept", "\r"], "kept"],
+            // a paste of several lines is one prompt
+            [["one\r\ntwo", "\r"], "one\ntwo"],
+            [["\x1b[A", "\r"], "earlier"],
+            [["new", "\x1b[A", "\x1b[B", "\r"], "new"],
+            [["é😀x", "\x7f", "\x7f", "\r"], "é"]
+        ];
+        for (const [keys, expected] of cases) {
+            const { terminal, type } = keyboard();
+            const line = readLine(terminal, "› ", { history: ["earlier"] });
+            type(...keys);
+            assert.strictEqual(await line, expected);
+        }
+    });
+
+    test("Ctrl+C, the end of input and an abort end it", async () => {
+        for (const key of ["\x03", "\x04"]) {
+            const { terminal, type } = keyboard();
+            const line = readLine(terminal);
+            type(key);
+            assert.strictEqual(await line, null);
+        }
+        const { terminal, type } = keyboard();
+        const abort = new AbortController();
+        let draft = "";
+        const line = readLine(terminal, "", {
+            signal: abort.signal,
+            onAbort: (typed) => (draft = typed)
+        });
+        type("unfinished");
+        abort.abort();
+        assert.strictEqual(await line, undefined);
+        assert.strictEqual(draft, "unfinished");
+        assert.strictEqual(terminal.editor, undefined);
+    });
+
+    test("choices are picked with the arrows or a number", async () => {
+        const choices = ["a", "b", "c"].map((label) => ({ label }));
+        const cases: [string[], number][] = [
+            [["\r"], 0],
+            [["\x1b[B", "\r"], 1],
+            [["\x1b[A", "\r"], 2],
+            [["3", "\r"], 2],
+            [["\x03"], null]
+        ];
+        for (const [keys, expected] of cases) {
+            const { terminal, type } = keyboard();
+            const picked = choose(terminal, choices);
+            type(...keys);
+            assert.strictEqual(await picked, expected);
+        }
+    });
+
+    test("the cursor's place in wrapped text", () => {
+        const at = (text: string) => {
+            const { row, column } = position(text, 10);
+            return [row, column];
+        };
+        assert.deepStrictEqual(at("abc"), [0, 3]);
+        assert.deepStrictEqual(at("0123456789"), [1, 0]);
+        assert.deepStrictEqual(at("0123456789ab"), [1, 2]);
+        assert.deepStrictEqual(at("ab\ncd"), [1, 2]);
+        assert.deepStrictEqual(at("\x1b[36m› \x1b[0mx"), [0, 3]);
+        assert.deepStrictEqual(at("012345678日"), [1, 2]);
+    });
+});

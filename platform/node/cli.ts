@@ -21,16 +21,21 @@ const noOpenArgs = ["-n", "--no-open"];
 const command = validateCommand(process.argv)
     ? process.argv
     : ["fullstacked", ...process.argv.slice(2)];
-const argv = runsFile
-    ? command
-    : command.filter((arg) => !noOpenArgs.includes(arg));
+// `fullstacked agent` has its own options, and ends the CLI
+const runsAgent = process.argv[2] === "agent";
+const argv =
+    runsFile || runsAgent
+        ? command
+        : command.filter((arg) => !noOpenArgs.includes(arg));
 
-const code = await fullstacked.execute(argv, { keepGlobals: runsFile });
+const code = await fullstacked.execute(argv, {
+    keepGlobals: runsFile && !runsAgent
+});
 
 if (typeof code === "number" && code !== 0) {
     process.exitCode = code;
     stop();
-} else if (exits) {
+} else if (exits || runsAgent) {
     stop();
 } else if (runsFile) {
     // the script runs until nothing does (timers, open sockets and tunnel

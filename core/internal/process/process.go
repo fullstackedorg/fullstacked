@@ -18,8 +18,8 @@ import (
 	"time"
 )
 
-// ErrUnavailable is the answer on a host that can't start processes: iOS,
-// Android, and a sandboxed Mac App Store build.
+// ErrUnavailable is the answer on a host that can't start processes: every
+// packaged app (iOS, Android, and the desktop apps).
 var ErrUnavailable = errors.New("unavailable")
 
 type Spec struct {
@@ -48,14 +48,18 @@ type Process struct {
 	killing sync.Once
 }
 
-// Available tells whether this host can start programs: not a sandboxed Mac
-// app, not a mobile platform. Any context may, once it can.
+// Packaged is set by an app's host (main.go setPlatform): only the CLI starts
+// programs, app stores don't let an app do it.
+var Packaged = false
+
+// Available tells whether this host can start programs: the CLI, on a
+// desktop. Any context may, once it can.
 func Available() error {
 	return available()
 }
 
 func available() error {
-	if !supported {
+	if !supported || Packaged {
 		return ErrUnavailable
 	}
 	// a sandboxed Mac app can't execute what it downloads, and its children

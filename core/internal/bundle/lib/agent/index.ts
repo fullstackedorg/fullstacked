@@ -4,29 +4,60 @@ import {
     Authenticate,
     Cancel,
     Close,
+    Discover,
     Events,
+    GetSettings,
     Install,
     List,
     Login,
     Prompt,
+    Serve,
     Sessions,
     SetMode,
+    SetSettings,
     SignInStatus,
     Start,
     type AuthStatus,
+    type ConnectionRequest,
     type Event,
+    type FoundServer,
     type HarnessInfo,
     type InstallProgress,
-    type SessionInfo
+    type Listening,
+    type Scope,
+    type SessionInfo,
+    type Settings
 } from "../@types/agents.ts";
 import type { Duplex } from "../bridge/duplex.ts";
 import type { EventEmitter } from "../bridge/eventEmitter.ts";
 
-export type { AuthStatus, Event, HarnessInfo, InstallProgress, SessionInfo };
+export type {
+    AuthStatus,
+    ConnectionRequest,
+    Event,
+    FoundServer,
+    HarnessInfo,
+    InstallProgress,
+    Listening,
+    Scope,
+    SessionInfo,
+    Settings
+};
 
-// Coding agents over ACP (docs/architecture.md#agents), from any context, on
-// a host that can start programs (not the sandboxed Mac app, not mobile):
-// elsewhere every call rejects.
+// An agent on another computer, or on this one: from any device
+export { connect } from "./client.ts";
+export type {
+    AgentConnection,
+    AgentHarness,
+    AgentInfo,
+    ConnectionState,
+    Followed,
+    FollowHandlers,
+    ThreadInfo
+} from "./client.ts";
+
+// Coding agents over ACP (docs/architecture.md#agents), from any context of
+// the CLI on a desktop. In the apps, only connect and discover answer.
 
 /** The catalog's harnesses: installed or not, and their own CLI if found. */
 export async function harnesses(): Promise<HarnessInfo[]> {
@@ -204,4 +235,126 @@ export async function close(session: string): Promise<void> {
         fn: Close,
         data: [session]
     });
+}
+
+/** The agent servers running on this computer, by port from `port` (9000). */
+export async function discover(port = 0): Promise<FoundServer[]> {
+    return (await globalThis.fullstacked.bridge({
+        mod: Agents,
+        fn: Discover,
+        data: [port]
+    })) as FoundServer[];
+}
+
+/** The settings of this computer's agent (`fullstacked agent setup`). */
+export async function settings(): Promise<Settings> {
+    return (await globalThis.fullstacked.bridge({
+        mod: Agents,
+        fn: GetSettings
+    })) as Settings;
+}
+
+export async function saveSettings(settings: Settings): Promise<void> {
+    await globalThis.fullstacked.bridge({
+        mod: Agents,
+        fn: SetSettings,
+        data: [JSON.stringify(settings)]
+    });
+}
+
+/**
+ * Secures an agent server, which has no login of its own, or carries it
+ * elsewhere: `fullstacked agent serve --plugin <file>` takes the file's
+ * default export.
+ */
+export type AgentPlugin<Identity = any> = {
+    /** Who connects, from its request; nothing (or an error) refuses it. */
+    authorize?(
+        request: ConnectionRequest
+    ): Identity | null | undefined | Promise<Identity | null | undefined>;
+    /** What an identity reaches: a list left out allows everything. */
+    scope?(identity: Identity): Partial<Scope> | Promise<Partial<Scope>>;
+    /** Called once it listens; what it returns is called when it closes. */
+    expose?(
+        server: Listening
+    ): void | (() => void) | Promise<void | (() => void)>;
+};
+
+export type ServeOptions = {
+    /** the projects folder: the settings' by default, else the current one */
+    folder?: string;
+    name?: string;
+    /** an address to listen on: this computer only by default */
+    host?: string;
+    /** the first port tried: 9000 by default */
+    port?: number;
+    plugin?: AgentPlugin;
+    /** a line for each connection and thread */
+    onLog?: (line: string) => void;
+};
+
+export type AgentServer = Listening & {
+    /** Ends every thread's harness; the threads can be resumed later. */
+    close(): Promise<void>;
+    closed: Promise<void>;
+};
+
+/**
+ * Runs the agent server: the harnesses of this computer, for the terminals
+ * and apps that `connect`. Only the CLI does (not a project it runs).
+ */
+export async function serve(options: ServeOptions = {}): Promise<AgentServer> {
+    const { plugin, onLog, ...rest } = options;
+    const decides = !!(plugin?.authorize || plugin?.scope);
+    const duplex = (await globalThis.fullstacked.bridge({
+        mod: Agents,
+        fn: Serve,
+        data: [JSON.stringify({ ...rest, plugin: decides })]
+    })) as Duplex;
+    const emitter: EventEmitter<{
+        listening: [Listening];
+        log: [string];
+        authorize: [ConnectionRequest];
+    }> = duplex.eventEmitter();
+
+    if (onLog) emitter.on("log", onLog);
+    emitter.on("authorize", async (request) => {
+        const answer = await authorize(plugin, request).catch((e) => {
+            onLog?.(`plugin: ${e?.message ?? e}`);
+            return { allowed: false };
+        });
+        duplex.writeEvent("authorized", request.id, JSON.stringify(answer));
+    });
+
+    const closed = new Promise<void>((resolve) => duplex.on("close", resolve));
+    const listening = await new Promise<Listening>((resolve, reject) => {
+        emitter.on("listening", resolve);
+        duplex.on("error", reject);
+    });
+
+    let unexpose: (() => void) | undefined;
+    const close = async () => {
+        unexpose?.();
+        await duplex.end();
+    };
+    try {
+        unexpose = (await plugin?.expose?.(listening)) || undefined;
+    } catch (e) {
+        await close();
+        throw e;
+    }
+    return { ...listening, close, closed };
+}
+
+async function authorize(plugin: AgentPlugin, request: ConnectionRequest) {
+    const identity = plugin.authorize ? await plugin.authorize(request) : {};
+    if (!identity) return { allowed: false };
+    return {
+        allowed: true,
+        identity:
+            typeof identity === "string"
+                ? identity
+                : String(identity.name ?? ""),
+        scope: (await plugin.scope?.(identity)) ?? {}
+    };
 }

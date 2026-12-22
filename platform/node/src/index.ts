@@ -133,11 +133,13 @@ export function keepRunning() {
 }
 
 // ends the core (its stream data is dropped, calls into it throw) and
-// lets the process exit
+// lets the process exit. The CLI's context ends first, with what it started:
+// the agent server and its harnesses.
 export function stop() {
     if (ended) return;
     ended = true;
     keepAliveHandle.unref();
     clearInterval(keepAliveHandle);
+    core.stop(ctxId);
     core.end();
 }

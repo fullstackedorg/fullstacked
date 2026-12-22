@@ -40,6 +40,7 @@ let tests = [
     "./run/index.ts",
     "./contexts/index.ts",
     "./pin/index.ts",
+    "./agent/index.ts",
     ...pluginTests(),
     ...shellTests()
 ];
@@ -68,9 +69,10 @@ const definedTests = process.argv
 if (definedTests.length > 0) {
     tests = definedTests.map((test) => {
         // plugins/<name>/test is a plugin's own suite, outside test/
-        let t = test.startsWith("plugins/") || test.startsWith("shell/")
-            ? "../" + test
-            : "." + test.replace(/^test/, "");
+        let t =
+            test.startsWith("plugins/") || test.startsWith("shell/")
+                ? "../" + test
+                : "." + test.replace(/^test/, "");
         if (!t.endsWith(".ts")) {
             if (!t.endsWith("/")) t += "/";
             t += "index.ts";

@@ -16,6 +16,7 @@ import {
     waitForInterfaces
 } from "../readline/interface.ts";
 import WebSocketCore from "../websocket/index.ts";
+import { agentCommand } from "../agent/cli.ts";
 
 export interface ExecuteOptions {
     stdio?: any[];
@@ -24,6 +25,8 @@ export interface ExecuteOptions {
     // ran with (the core's WebSocket, window...). Otherwise they are
     // restored once its module settled, for the next command.
     keepGlobals?: boolean;
+    // cancels the command (fullstacked agent)
+    signal?: AbortSignal;
 }
 
 function createConsoleStream(consoleFn: (...args: any[]) => void) {
@@ -360,6 +363,13 @@ async function bundleAndImportFile(
     }
 }
 
+async function loadModule(file: string, writeErr: (msg: any) => void) {
+    const loaded = await bundleAndImportFile(file, process.cwd(), writeErr);
+    if (!loaded) throw new Error(`${file} can't be loaded`);
+    await loaded.cleanup();
+    return loaded.module;
+}
+
 async function runFile(
     file: string,
     extraArgs: string[],
@@ -615,6 +625,15 @@ export async function execute(
         return 1;
     }
 
+    // `fullstacked ./agent` still names a folder
+    if (tokens[1] === "agent") {
+        return agentCommand(tokens.slice(2), {
+            stdio: opts?.stdio,
+            signal: opts?.signal,
+            load: (file) => loadModule(file, writeErr)
+        });
+    }
+
     const { cliArgs: args, scriptArgs } = splitFileArgs(tokens.slice(1));
 
     // 2. Option & Action Parsing
@@ -633,6 +652,8 @@ export async function execute(
         writeOut(`
 Usage: 
   fullstacked [options] [directory]
+  fullstacked agent         Work with coding agents, on this computer or
+                            another one (fullstacked agent help)
   fullstacked docs [path]   Read a folder's Markdown docs in the browser, or
                             build a site of them (the CLI, not the apps:
                             fullstacked docs --help)
