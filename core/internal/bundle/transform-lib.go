@@ -215,6 +215,9 @@ const (
 // directory holds its executable, FullStacked. node: keeps the entry a module
 // name (the lib plugin drops it)
 func libEntryOf(name string) string {
+	if libPrefixOnly[name] {
+		return "node:fullstacked/" + name
+	}
 	return "node:" + name
 }
 
@@ -381,7 +384,8 @@ func buildTransformLib() *libBuild {
 	}
 	restEntries := []esbuild.EntryPoint{{InputPath: libFilePrefix + "/lib/DOMParser/index.ts", OutputPath: "_prelude/DOMParser"}}
 	for _, entry := range allEntries {
-		file := libModules[strings.TrimPrefix(entry.InputPath, "node:")]
+		name, _ := libModuleName(entry.InputPath)
+		file := libModules[name]
 		if !inPrelude[file] {
 			restEntries = append(restEntries, entry)
 			continue
@@ -478,8 +482,12 @@ func libFacade(preludeURL string, namespace string, exports []string) []byte {
 func libModuleName(specifier string) (string, bool) {
 	name := strings.TrimPrefix(specifier, "node:")
 	name = strings.TrimSuffix(name, "/")
+	prefixed := strings.HasPrefix(name, "fullstacked/")
 	name = strings.TrimPrefix(name, "fullstacked/")
 	_, ok := libModules[name]
+	if ok && libPrefixOnly[name] && !prefixed {
+		return name, false
+	}
 	return name, ok
 }
 

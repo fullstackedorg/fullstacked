@@ -1,6 +1,10 @@
 package main
 
 /*
+// TypeScript's file watcher (core/typescript, internal/fswatch) calls macOS's
+// FSEvents without cgo; linked through cgo, it needs the framework named.
+#cgo darwin,!ios LDFLAGS: -framework CoreServices
+
 // #include <android/log.h>
 #include <stdlib.h>
 #include <string.h>

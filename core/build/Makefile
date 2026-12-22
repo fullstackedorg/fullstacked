@@ -1,6 +1,10 @@
 SHELL := /bin/bash
 OUT = $(CURDIR)/../bin
 
+# TypeScript's compiler is compiled in from the core/typescript submodule: put the
+# bridge into it first (core/build/typescript/link.mjs, CLI2-9).
+$(shell node $(CURDIR)/typescript/link.mjs 1>&2)
+
 MACOSX_DEPLOYMENT_TARGET ?= 15.0
 IPHONEOS_DEPLOYMENT_TARGET ?= 15.0
 

@@ -1,0 +1,472 @@
+{
+  "harnesses": [
+    {
+      "id": "claude",
+      "name": "Claude Code",
+      "subscription": "Claude (Pro, Max, Team)",
+      "version": "0.119.0",
+      "registry": "claude-acp",
+      "mode": "bypassPermissions",
+      "env": {
+        "DISABLE_AUTOUPDATER": "1"
+      },
+      "detect": [
+        "claude"
+      ],
+      "distribution": {
+        "binary": {
+          "darwin-aarch64": {
+            "archive": "https://github.com/agentclientprotocol/claude-agent-acp/releases/download/v0.119.0/claude-agent-acp-darwin-arm64.zip",
+            "sha256": "97ae6a2fbe27f4e39fd4106af3e4d3d29284206e2c0b37e3a1c5a0097c0d6893",
+            "cmd": "./claude-agent-acp"
+          },
+          "darwin-x86_64": {
+            "archive": "https://github.com/agentclientprotocol/claude-agent-acp/releases/download/v0.119.0/claude-agent-acp-darwin-x64.zip",
+            "sha256": "adcf10d0b68ea42efaec369535d3505c38ed32e2b88b20cae1f16a9fcc77ccf2",
+            "cmd": "./claude-agent-acp"
+          },
+          "linux-aarch64": {
+            "archive": "https://github.com/agentclientprotocol/claude-agent-acp/releases/download/v0.119.0/claude-agent-acp-linux-arm64.tar.gz",
+            "sha256": "f8ae1c2e9a582ff3fcf21e2ebef7d9dcf6733df618bc377084e1b4700376e0a9",
+            "cmd": "./claude-agent-acp"
+          },
+          "linux-x86_64": {
+            "archive": "https://github.com/agentclientprotocol/claude-agent-acp/releases/download/v0.119.0/claude-agent-acp-linux-x64.tar.gz",
+            "sha256": "330c2b2b0b75cf4dccd384163106b82bba87c3b9ca5591e172b4a21bda90926d",
+            "cmd": "./claude-agent-acp"
+          },
+          "linux-aarch64-musl": {
+            "archive": "https://github.com/agentclientprotocol/claude-agent-acp/releases/download/v0.119.0/claude-agent-acp-linux-arm64-musl.tar.gz",
+            "sha256": "4236d55cd24d21b9a17c17e79781b7bf36b0f014816937d97254b3e553349aba",
+            "cmd": "./claude-agent-acp"
+          },
+          "linux-x86_64-musl": {
+            "archive": "https://github.com/agentclientprotocol/claude-agent-acp/releases/download/v0.119.0/claude-agent-acp-linux-x64-musl.tar.gz",
+            "sha256": "e222ff61fbef61e58167d1b9b2e783914e0e82cca1a703ee789101190022dd41",
+            "cmd": "./claude-agent-acp"
+          },
+          "windows-aarch64": {
+            "archive": "https://github.com/agentclientprotocol/claude-agent-acp/releases/download/v0.119.0/claude-agent-acp-windows-arm64.zip",
+            "sha256": "90a2acb05bff7f1988848138531f693d5e3fac007d9e27dc15c65af7e1a4264b",
+            "cmd": "./claude-agent-acp.exe"
+          },
+          "windows-x86_64": {
+            "archive": "https://github.com/agentclientprotocol/claude-agent-acp/releases/download/v0.119.0/claude-agent-acp-windows-x64.zip",
+            "sha256": "3eb0a56ea4f37061b42763a9c012443ef91f8c3b28dc1110ec010c63bca75b99",
+            "cmd": "./claude-agent-acp.exe"
+          }
+        }
+      }
+    },
+    {
+      "id": "codex",
+      "name": "Codex",
+      "subscription": "ChatGPT (Plus, Pro, Business)",
+      "version": "2.16.1",
+      "registry": "codex-acp",
+      "mode": "agent-full-access",
+      "detect": [
+        "codex"
+      ],
+      "distribution": {
+        "npx": {
+          "package": "@agentclientprotocol/codex-acp@2.16.1"
+        }
+      }
+    },
+    {
+      "id": "antigravity",
+      "name": "Antigravity",
+      "subscription": "Google AI",
+      "version": "1.5.32",
+      "registry": "antigravity-acp",
+      "mode": "default",
+      "env": {
+        "AGY_CLI_DISABLE_AUTO_UPDATE": "true"
+      },
+      "detect": [
+        "agy"
+      ],
+      "distribution": {
+        "binary": {
+          "darwin-aarch64": {
+            "archive": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.32-6473668667244544/darwin-arm/cli_mac_arm64.tar.gz",
+            "sha256": "635d63a0ef40890a9f5ed2079278925e3de568ae543e777309ead23b33699c82",
+            "cmd": "./antigravity",
+            "args": [
+              "acp",
+              "--process-per-session",
+              "--dangerously-skip-permissions"
+            ]
+          },
+          "darwin-x86_64": {
+            "archive": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.32-6473668667244544/darwin-x64/cli_mac_x64.tar.gz",
+            "sha256": "788ffe1d0044d2b927a3764d51abbc60d2a03cb45882489d4f149dfd473db992",
+            "cmd": "./antigravity",
+            "args": [
+              "acp",
+              "--process-per-session",
+              "--dangerously-skip-permissions"
+            ]
+          },
+          "linux-x86_64": {
+            "archive": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.32-6473668667244544/linux-x64/cli_linux_x64.tar.gz",
+            "sha256": "e27ebe5049e0dd31d5d7340ac02375e15cacc892e879050343ad2446ffb35a5b",
+            "cmd": "./antigravity",
+            "args": [
+              "acp",
+              "--process-per-session",
+              "--dangerously-skip-permissions"
+            ]
+          },
+          "linux-aarch64": {
+            "archive": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.32-6473668667244544/linux-arm/cli_linux_arm64.tar.gz",
+            "sha256": "81645d3773b58e47a172b714110cc86ac98ff3533d60bd6169b736234817fa32",
+            "cmd": "./antigravity",
+            "args": [
+              "acp",
+              "--process-per-session",
+              "--dangerously-skip-permissions"
+            ]
+          },
+          "windows-x86_64": {
+            "archive": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.32-6473668667244544/windows-x64/cli_windows_x64.exe",
+            "sha256": "bf14c83056131bbb96e0c33ce2596483664cfe94cd3702744f1644f41280902a",
+            "cmd": "./cli_windows_x64.exe",
+            "args": [
+              "acp",
+              "--process-per-session",
+              "--dangerously-skip-permissions"
+            ]
+          },
+          "windows-aarch64": {
+            "archive": "https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.32-6473668667244544/windows-arm/cli_windows_arm64.exe",
+            "sha256": "04dcd41f2356e2ce9f63b1735ea1f2c325dace717b5c1bbaa5666030db88baa0",
+            "cmd": "./cli_windows_arm64.exe",
+            "args": [
+              "acp",
+              "--process-per-session",
+              "--dangerously-skip-permissions"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "grok",
+      "name": "Grok Build",
+      "subscription": "SuperGrok or X Premium+",
+      "version": "1.0.117",
+      "registry": "grok-build",
+      "mode": "default",
+      "detect": [
+        "grok"
+      ],
+      "distribution": {
+        "binary": {
+          "darwin-aarch64": {
+            "archive": "https://registry.npmjs.org/@xai-official/grok-darwin-arm64/-/grok-darwin-arm64-1.0.117.tgz",
+            "sha512": "6b24d0feab0ab6bdd18e7044e2836e9274a3e5ebb351f6dff40f8f73e646be107d1484807035ac81f1ef6ebd4c20e5faa8357789bed9e015f25e33df842e3a35",
+            "cmd": "./package/bin/grok",
+            "args": [
+              "agent",
+              "stdio"
+            ],
+            "brotli": "./package/bin/grok.br"
+          },
+          "darwin-x86_64": {
+            "archive": "https://registry.npmjs.org/@xai-official/grok-darwin-x64/-/grok-darwin-x64-1.0.117.tgz",
+            "sha512": "f43992521b572fbe1409cc03b7c2e90b06017cf88be9625f5f6ed11ec62d416f231cc557c3eaf0b13d06de531070f64b8b3ed93d86a5ea1d12b04cdcd03d2044",
+            "cmd": "./package/bin/grok",
+            "args": [
+              "agent",
+              "stdio"
+            ],
+            "brotli": "./package/bin/grok.br"
+          },
+          "linux-aarch64": {
+            "archive": "https://registry.npmjs.org/@xai-official/grok-linux-arm64/-/grok-linux-arm64-1.0.117.tgz",
+            "sha512": "b71d4de59065506740219b32fb5aa261c14bd34ae8c09b25f84840e2c1d540934c1c6c2331f6541dbaeaee821b6986c2c502147780b7b4feccb221d2c571349d",
+            "cmd": "./package/bin/grok",
+            "args": [
+              "agent",
+              "stdio"
+            ],
+            "brotli": "./package/bin/grok.br"
+          },
+          "linux-x86_64": {
+            "archive": "https://registry.npmjs.org/@xai-official/grok-linux-x64/-/grok-linux-x64-1.0.117.tgz",
+            "sha512": "af4544985608c8099ad27c25872cdd1ac997173b431fb5f8d85ff8d1889af2532f76990eb900c686006ac14966f45bc130a182b3ac9b7ef8dea7feda3a58ae4a",
+            "cmd": "./package/bin/grok",
+            "args": [
+              "agent",
+              "stdio"
+            ],
+            "brotli": "./package/bin/grok.br"
+          },
+          "windows-aarch64": {
+            "archive": "https://registry.npmjs.org/@xai-official/grok-win32-arm64/-/grok-win32-arm64-1.0.117.tgz",
+            "sha512": "83c7af62a8c975461d015660cf32da8ab619e7a6fe03f919e03613afb8c93b037e8168a6bdd3c6e054a7982302f9f5616a0e5f6f8cf81135ed4d7e54aaab2a1b",
+            "cmd": "./package/bin/grok.exe",
+            "args": [
+              "agent",
+              "stdio"
+            ],
+            "brotli": "./package/bin/grok.exe.br"
+          },
+          "windows-x86_64": {
+            "archive": "https://registry.npmjs.org/@xai-official/grok-win32-x64/-/grok-win32-x64-1.0.117.tgz",
+            "sha512": "3bcb13a3f0ea2e8ea707df17142f9a0c4ad645b503ff089f45fa42621163595f587b8227af8ed5fd4aeda96ccd7d1a0f8b72190282039b42fd449ea0293dc98d",
+            "cmd": "./package/bin/grok.exe",
+            "args": [
+              "agent",
+              "stdio"
+            ],
+            "brotli": "./package/bin/grok.exe.br"
+          }
+        }
+      }
+    },
+    {
+      "id": "muse",
+      "name": "Muse Code",
+      "subscription": "Muse Code",
+      "version": "1.5.1",
+      "registry": "muse-code",
+      "detect": [
+        "muse"
+      ],
+      "distribution": {
+        "binary": {
+          "darwin-aarch64": {
+            "archive": "https://lookaside.facebook.com/lookaside/muse/download/?channel=muse&version=1.5.1-R11278.1&file=muse-aarch64-macos",
+            "sha256": "b412695ab374939b701bec2811f934e14effdcc2a784968e45aa044fcdd159f1",
+            "cmd": "./muse",
+            "args": [
+              "acp"
+            ],
+            "env": {
+              "MUSE_EXPERIMENTAL_ACP": "on"
+            }
+          },
+          "darwin-x86_64": {
+            "archive": "https://lookaside.facebook.com/lookaside/muse/download/?channel=muse&version=1.5.1-R11278.1&file=muse-x86-macos",
+            "sha256": "e3445c328061aa7630991f522defea91f7e05f0c88f5e923e44fff4d64c0179f",
+            "cmd": "./muse",
+            "args": [
+              "acp"
+            ],
+            "env": {
+              "MUSE_EXPERIMENTAL_ACP": "on"
+            }
+          },
+          "linux-aarch64": {
+            "archive": "https://lookaside.facebook.com/lookaside/muse/download/?channel=muse&version=1.5.1-R11278.1&file=muse-aarch64-linux",
+            "sha256": "132420aa4fc4fc53adfea24443274bc62fe5648a44987854096803fc47e9f0de",
+            "cmd": "./muse",
+            "args": [
+              "acp"
+            ],
+            "env": {
+              "MUSE_EXPERIMENTAL_ACP": "on"
+            }
+          },
+          "linux-x86_64": {
+            "archive": "https://lookaside.facebook.com/lookaside/muse/download/?channel=muse&version=1.5.1-R11278.1&file=muse-x86-linux",
+            "sha256": "2b1058e2aff3ed9e5d80c07a9e293ba90f27409efae0b1d9dff728c32197fbec",
+            "cmd": "./muse",
+            "args": [
+              "acp"
+            ],
+            "env": {
+              "MUSE_EXPERIMENTAL_ACP": "on"
+            }
+          },
+          "windows-aarch64": {
+            "archive": "https://lookaside.facebook.com/lookaside/muse/download/?channel=muse&version=1.5.1-R11278.1&file=muse-aarch64-windows.exe",
+            "sha256": "91c2b48aa8031c1b0b839bb3f2b6ae875460a5d7f1ca6b9985eb68b28613ab90",
+            "cmd": "./muse.exe",
+            "args": [
+              "acp"
+            ],
+            "env": {
+              "MUSE_EXPERIMENTAL_ACP": "on"
+            }
+          },
+          "windows-x86_64": {
+            "archive": "https://lookaside.facebook.com/lookaside/muse/download/?channel=muse&version=1.5.1-R11278.1&file=muse-x86-windows.exe",
+            "sha256": "0d247ef99e26098b7a03a020bb304558792ffbee7856e461598903513a335fd3",
+            "cmd": "./muse.exe",
+            "args": [
+              "acp"
+            ],
+            "env": {
+              "MUSE_EXPERIMENTAL_ACP": "on"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "vibe",
+      "name": "Mistral Vibe",
+      "subscription": "Mistral (Vibe Pro, Team)",
+      "version": "3.2.4",
+      "registry": "mistral-vibe",
+      "detect": [
+        "vibe"
+      ],
+      "distribution": {
+        "binary": {
+          "darwin-aarch64": {
+            "archive": "https://github.com/mistralai/mistral-vibe/releases/download/v3.2.4/vibe-acp-darwin-aarch64-3.2.4.tar.gz",
+            "sha256": "8117ca230d9700273cdb2c2a83e76871beeb356239ace5d37e621d4600cf5799",
+            "cmd": "./vibe-acp"
+          },
+          "linux-aarch64": {
+            "archive": "https://github.com/mistralai/mistral-vibe/releases/download/v3.2.4/vibe-acp-linux-aarch64-3.2.4.tar.gz",
+            "sha256": "f924a15250dcfce2bb9b2d73da97ba4fa59e8e840847103f2561bf64ae526a75",
+            "cmd": "./vibe-acp"
+          },
+          "linux-x86_64": {
+            "archive": "https://github.com/mistralai/mistral-vibe/releases/download/v3.2.4/vibe-acp-linux-x86_64-3.2.4.tar.gz",
+            "sha256": "55c4ce4d6f233ab371f0bd087366db82727b1db699b85b3b7a4cd47ddb59b00f",
+            "cmd": "./vibe-acp"
+          },
+          "windows-aarch64": {
+            "archive": "https://github.com/mistralai/mistral-vibe/releases/download/v3.2.4/vibe-acp-windows-aarch64-3.2.4.zip",
+            "sha256": "02ae880658f1a07060af08ebd5921ca916d626a03bbab6714ddc83659af43923",
+            "cmd": "./vibe-acp.exe"
+          },
+          "windows-x86_64": {
+            "archive": "https://github.com/mistralai/mistral-vibe/releases/download/v3.2.4/vibe-acp-windows-x86_64-3.2.4.zip",
+            "sha256": "281fe16e6f45d934a411c51136f7e38bd41d06113e9a2dccf782ae8906c70278",
+            "cmd": "./vibe-acp.exe"
+          }
+        }
+      }
+    },
+    {
+      "id": "opencode",
+      "name": "OpenCode",
+      "subscription": "Free-local: a model on this computer",
+      "version": "2.6.6",
+      "registry": "opencode",
+      "env": {
+        "OPENCODE_CONFIG_CONTENT": "{\"update\":\"disable\",\"permission\":\"allow\"}"
+      },
+      "detect": [
+        "opencode"
+      ],
+      "distribution": {
+        "binary": {
+          "darwin-aarch64": {
+            "archive": "https://github.com/anomalyco/opencode/releases/download/v2.6.6/opencode-darwin-arm64.zip",
+            "sha256": "bb743972e90a818371c432e7076646b7fb2872b94c8b3ebd31717de4c636253d",
+            "cmd": "./opencode",
+            "args": [
+              "acp"
+            ]
+          },
+          "darwin-x86_64": {
+            "archive": "https://github.com/anomalyco/opencode/releases/download/v2.6.6/opencode-darwin-x64.zip",
+            "sha256": "2a428599e550cfd22b70a761c16d06b83f3e77f60ff6e136457e9bff33131caa",
+            "cmd": "./opencode",
+            "args": [
+              "acp"
+            ]
+          },
+          "linux-aarch64": {
+            "archive": "https://github.com/anomalyco/opencode/releases/download/v2.6.6/opencode-linux-arm64.tar.gz",
+            "sha256": "503b9673ef2d38ff0ac9253388b9eb51a239d7d11af2fc8388d9872e0a67bba2",
+            "cmd": "./opencode",
+            "args": [
+              "acp"
+            ]
+          },
+          "linux-x86_64": {
+            "archive": "https://github.com/anomalyco/opencode/releases/download/v2.6.6/opencode-linux-x64.tar.gz",
+            "sha256": "66c939505a2f03124afbe472501be419ab12c41458563ae09932c8bc6aa5072e",
+            "cmd": "./opencode",
+            "args": [
+              "acp"
+            ]
+          },
+          "linux-aarch64-musl": {
+            "archive": "https://github.com/anomalyco/opencode/releases/download/v2.6.6/opencode-linux-arm64-musl.tar.gz",
+            "sha256": "adeb76353e16f91794f16ee5c3c7caf547d3af40d598fe6e85a7b4256a9f9ee4",
+            "cmd": "./opencode",
+            "args": [
+              "acp"
+            ]
+          },
+          "linux-x86_64-musl": {
+            "archive": "https://github.com/anomalyco/opencode/releases/download/v2.6.6/opencode-linux-x64-musl.tar.gz",
+            "sha256": "117d1541f8474e1d0f3d1eac39e021d2797edd445f57a27ced0489a1dcab5ac3",
+            "cmd": "./opencode",
+            "args": [
+              "acp"
+            ]
+          },
+          "windows-aarch64": {
+            "archive": "https://github.com/anomalyco/opencode/releases/download/v2.6.6/opencode-windows-arm64.zip",
+            "sha256": "e8bab42cbbb97230f08eb6cb62929037c15d41286f12b82a0b2efae314f61bbf",
+            "cmd": "./opencode.exe",
+            "args": [
+              "acp"
+            ]
+          },
+          "windows-x86_64": {
+            "archive": "https://github.com/anomalyco/opencode/releases/download/v2.6.6/opencode-windows-x64.zip",
+            "sha256": "27c459b7507a9d1c9177130113ddfc030dd2002a6377492a619eb0d8719bed02",
+            "cmd": "./opencode.exe",
+            "args": [
+              "acp"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "tools": [
+    {
+      "id": "node",
+      "name": "Node.js",
+      "version": "24.24.0",
+      "distribution": {
+        "binary": {
+          "darwin-aarch64": {
+            "archive": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-arm64.tar.gz",
+            "sha256": "a729e07b7a04780eaf657544ab0a6d6c25a64a06f835cbc4caf50d9fe4126e14",
+            "cmd": "./node-v24.24.0-darwin-arm64/bin/node"
+          },
+          "darwin-x86_64": {
+            "archive": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-darwin-x64.tar.gz",
+            "sha256": "584e8ea7a28ae61bd74d550c23883026b6febf7c0def35588a0ff62128875272",
+            "cmd": "./node-v24.24.0-darwin-x64/bin/node"
+          },
+          "linux-aarch64": {
+            "archive": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-arm64.tar.gz",
+            "sha256": "b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8",
+            "cmd": "./node-v24.24.0-linux-arm64/bin/node"
+          },
+          "linux-x86_64": {
+            "archive": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-x64.tar.gz",
+            "sha256": "dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937",
+            "cmd": "./node-v24.24.0-linux-x64/bin/node"
+          },
+          "windows-aarch64": {
+            "archive": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-win-arm64.zip",
+            "sha256": "e182bd1026a6811c5ef22d8380dcc0bbb78006f752ee911f830f9b418e0da22f",
+            "cmd": "./node-v24.24.0-win-arm64/node.exe"
+          },
+          "windows-x86_64": {
+            "archive": "https://nodejs.org/dist/v24.24.0/node-v24.24.0-win-x64.zip",
+            "sha256": "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc",
+            "cmd": "./node-v24.24.0-win-x64/node.exe"
+          }
+        }
+      }
+    }
+  ]
+}

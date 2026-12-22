@@ -16,6 +16,7 @@
     },
     "include": [
         "core/internal/bundle/lib/bridge/index.ts",
+        "core/internal/bundle/lib/agent/index.ts",
         "core/internal/bundle/lib/auth/index.ts",
         "core/internal/bundle/lib/bundle/index.ts",
         "core/internal/bundle/lib/config/index.ts",
@@ -28,6 +29,7 @@
         "core/internal/bundle/lib/run/index.ts",
         "core/internal/bundle/lib/test/index.ts",
         "core/internal/bundle/lib/tunnel/index.ts",
+        "core/internal/bundle/lib/typescript/index.ts",
         "core/internal/bundle/lib/fullstacked/index.ts"
     ]
 }

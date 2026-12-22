@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fullstackedorg/fullstacked/internal/config"
 	"fullstackedorg/fullstacked/internal/frames"
+	"fullstackedorg/fullstacked/internal/process"
 	"fullstackedorg/fullstacked/internal/serialization"
 	"fullstackedorg/fullstacked/types"
 	"math"
@@ -331,6 +332,9 @@ func endContext(ctx *types.Context) {
 			stream.Close(ctx, i)
 		}
 	}
+
+	// the harnesses it started (process.Own), killed with their children
+	process.EndContext(ctxId)
 }
 
 func SetEnvironmentData(ctxId uint8, data map[string]string) {

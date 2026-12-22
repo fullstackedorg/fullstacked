@@ -25,6 +25,7 @@ import (
 var lib embed.FS
 
 var libModules = map[string]string{
+	"agent":               "/lib/agent/index.ts",
 	"auth":                "/lib/auth/index.ts",
 	"assert":              "/lib/assert/index.ts",
 	"async_hooks":         "/lib/unavailable/index.ts",
@@ -73,6 +74,7 @@ var libModules = map[string]string{
 	"timers/promises":     "/lib/timers/promises.ts",
 	"tls":                 "/lib/tls/index.ts",
 	"tunnel":              "/lib/tunnel/index.ts",
+	"typescript":          "/lib/typescript/index.ts",
 	"tty":                 "/lib/tty/index.ts",
 	"url":                 "/lib/url/index.ts",
 	"util":                "/lib/util/index.ts",
@@ -84,6 +86,13 @@ var libModules = map[string]string{
 	"zlib":                "/lib/zlib/index.ts",
 
 	"test": "/lib/test/index.ts",
+}
+
+// Lib modules reached only as fullstacked/<name>: their bare names are npm
+// packages a project may use itself (import ts from "typescript").
+var libPrefixOnly = map[string]bool{
+	"agent":      true,
+	"typescript": true,
 }
 
 // https://github.com/evanw/esbuild/blob/main/pkg/api/api_impl.go#L502
@@ -520,18 +529,13 @@ var esbuildPluginsLib = []esbuild.Plugin{
 					}, nil
 				}
 
-				// node:fs => fs
-				args.Path = strings.TrimPrefix(args.Path, "node:")
-				// process/ => process
-				args.Path = strings.TrimSuffix(args.Path, "/")
-				// fullstacked/git => git
-				args.Path = strings.TrimPrefix(args.Path, "fullstacked/")
-
-				libModulePath, isLibModule := libModules[args.Path]
-
+				// node:fs, process/, fullstacked/git => fs, process, git
+				name, isLibModule := libModuleName(args.Path)
 				if !isLibModule {
 					return esbuild.OnResolveResult{}, nil
 				}
+				args.Path = name
+				libModulePath := libModules[name]
 
 				// require() gets what Node's require gets, see libRequireAdapter
 				if args.Kind == esbuild.ResolveJSRequireCall && libRequireDefault[args.Path] {
