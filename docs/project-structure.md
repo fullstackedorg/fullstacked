@@ -221,7 +221,7 @@ const worker = new Worker("/worker.ts.js", { type: "module" });
 
 ## Per-project settings
 
-[`config`](api/config.md) stores device-local settings in `.git/config.json`. One key matters to the runtime: `initialDirectory` makes the project start in a subdirectory, for repositories that keep their app below the root. [`parentWindow`](api/parent-window.md) stores the window size in `.git/window-size.txt`.
+[`config`](api/config.md) stores device-local settings in `.git/config.json` (in `.fullstacked/` for a [worktree or submodule](api/config.md#storage)). One key matters to the runtime: `initialDirectory` makes the project start in a subdirectory, for repositories that keep their app below the root. [`parentWindow`](api/parent-window.md) stores the window size in `.git/window-size.txt`.
 
 ## Multiple projects
 
@@ -236,3 +236,4 @@ A project can open others: [`bundle`](api/bundle.md) a directory, [`run`](api/ru
 | `node_modules/`                            | `npm install`                                                 | No                              |
 | `package-lock.json`                        | `npm install`                                                 | Yes                             |
 | `.git/config.json`, `.git/window-size.txt` | `config`, `parentWindow`                                      | Never committed (inside `.git`) |
+| `.fullstacked/`                            | `config`, when `.git` leads outside the project               | No (it ignores itself)          |

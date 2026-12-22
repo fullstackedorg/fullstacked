@@ -32,7 +32,7 @@ A project's `.git` is its own to write, and it names other places. [`git`](../ap
 - A `.git` file whose `gitdir:` leads outside, or a `commondir` that does. A submodule's `.git` file leads in the `.git` of its parent: it works when the parent is in the project.
 - A link in `.git` or in the working tree that leads outside, when git goes through it. The link itself is a file like others: it can be committed, checked out and removed.
 
-A worktree made with `git worktree add` has its repository in another folder. A project run from one works, but its own `git` calls on itself fail, unless that repository is in the project too. The same goes for a project that is a submodule of a repository above it. The `git` command and the CLI itself aren't concerned.
+A worktree made with `git worktree add` has its repository in another folder. A project run from one works, and keeps its [settings](../api/config.md#storage) in its folder, but its own `git` calls on itself fail, unless that repository is in the project too. The same goes for a project that is a submodule of a repository above it. The `git` command and the CLI itself aren't concerned.
 
 ## fs
 

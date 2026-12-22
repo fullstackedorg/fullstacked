@@ -2,6 +2,7 @@ package router
 
 import (
 	"fullstackedorg/fullstacked/internal/bundle"
+	"fullstackedorg/fullstacked/internal/config"
 	"fullstackedorg/fullstacked/internal/fs"
 	"fullstackedorg/fullstacked/internal/git"
 	"fullstackedorg/fullstacked/internal/packages"
@@ -149,5 +150,54 @@ func TestLinksDontLeadOutsideOfTheProject(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(root, "moved")); err == nil {
 		t.Error("the link is still there")
+	}
+}
+
+// A project that sets its own initialDirectory and runs itself stays in its
+// folder.
+func TestInitialDirectoryIsNoWayOut(t *testing.T) {
+	workspace := t.TempDir()
+	root := filepath.Join(workspace, "app")
+	os.MkdirAll(root, 0o755)
+	os.WriteFile(filepath.Join(workspace, "secret"), []byte("SECRET"), 0o644)
+
+	send := func(ctxId uint8, module types.CoreModule, fn uint8, data ...types.SerializableData) []byte {
+		t.Helper()
+		payload := []byte{ctxId, 0, module, fn, 0}
+		for _, d := range data {
+			serialized, err := serialization.Serialize(d)
+			if err != nil {
+				t.Fatal(err)
+			}
+			payload = append(payload, serialized...)
+		}
+		response, err := CallWithResponse(ctxId, payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return response
+	}
+
+	project := store.NewContext(root, root, false)
+	t.Cleanup(func() { store.EndContext(project) })
+	if response := send(project, types.Config, config.Set, "initialDirectory", ".."); response[0] == types.CoreResponseError {
+		t.Fatalf("config.set: %s", response[1:])
+	}
+	before := map[uint8]bool{}
+	for id := range store.Contexts {
+		before[id] = true
+	}
+	send(project, types.Core, uint8(Run), "/")
+	for id, ctx := range store.Contexts {
+		if before[id] {
+			continue
+		}
+		defer store.EndContext(id)
+		if ctx.Directories.Root != root {
+			t.Errorf("runs in %s", ctx.Directories.Root)
+		}
+		if response := send(id, types.Fs, fs.ReadFile, "secret"); strings.Contains(string(response), "SECRET") {
+			t.Error("reads above the project")
+		}
 	}
 }
