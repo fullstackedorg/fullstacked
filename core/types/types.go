@@ -54,7 +54,10 @@ type ResponseStream struct {
 	// with QueueWrites, writes what the producer takes now without waiting
 	// (the bytes written, all of them once failed), when no write is queued:
 	// no goroutine hop for a socket that keeps up
-	TryWrite   func(ctx *Context, streamId uint32, data []byte) int
+	TryWrite func(ctx *Context, streamId uint32, data []byte) int
+	// with QueueWrites, ends the page's side once its queued writes are done:
+	// the producer still sends, until its own end (see store.CloseWrite)
+	CloseWrite func(ctx *Context, streamId uint32)
 	WriteEvent func(ctx *Context, streamId uint32, event string, data []DeserializedData)
 	Close      func(ctx *Context, streamId uint32)
 }
@@ -82,8 +85,9 @@ type StoredStream struct {
 	Ended      bool
 	Error      error
 	// queued writes, nil unless ResponseStream.QueueWrites
-	Writes   *StreamWrites
-	TryWrite func(ctx *Context, streamId uint32, data []byte) int
+	Writes     *StreamWrites
+	TryWrite   func(ctx *Context, streamId uint32, data []byte) int
+	CloseWrite func(ctx *Context, streamId uint32)
 	// signals (drain, connected) queued for the per chunk callback, see
 	// store.StreamSignal
 	Signals []uint8
@@ -99,6 +103,8 @@ type StreamWrites struct {
 	Writing bool
 	// the page waits for a drain chunk
 	DrainRequested bool
+	// the page ended its side, CloseWrite runs once the queued writes are done
+	Ended bool
 	// closed, or closing once the queued writes are done
 	Closed bool
 }

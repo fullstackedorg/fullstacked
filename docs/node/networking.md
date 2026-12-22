@@ -23,6 +23,7 @@ socket.on("data", (chunk) => console.log(chunk.toString()));
 - The core dials **after** the call returns, in the stream's `Open`, so concurrent connects don't wait for each other. Writes made before `connect` are queued until the dial completes.
 - Writes are queued in the core and batched. A write's callback waits while more than 1 MiB is queued in the core, until the queue falls to 256 KiB, so `write()`'s return value and `drain` follow the core's backpressure (see [flow control](../bridge.md#flow-control)).
 - Reads arrive in chunks of up to 64 KiB.
+- `end()` closes the socket's own side once its writes are done, and the socket still receives until the server ends, as in Node. Through a tunnel, the hub closes both sides after it delivered the writes, so a reply the server sends after the end is lost. `destroy()` closes both sides at once.
 - A refused dial, a DNS failure or a refused tunnel upgrade emits `error`, then `close`.
 - `setNoDelay`, `setKeepAlive`, `setTimeout`, `ref` and `unref` are accepted.
 - `isIP`, `isIPv4` and `isIPv6` are provided.

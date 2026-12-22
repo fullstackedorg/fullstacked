@@ -13,6 +13,7 @@ const (
 	Write      StreamFn = 1
 	WriteEvent StreamFn = 2
 	Close      StreamFn = 3
+	CloseWrite StreamFn = 4
 )
 
 func Switch(
@@ -42,6 +43,8 @@ func Switch(
 		err = writeEventStream(ctx, streamId, data[1].Data.(string), dataArgs)
 	case Close:
 		err = closeStream(ctx, streamId)
+	case CloseWrite:
+		err = closeWriteStream(ctx, streamId)
 	default:
 		return errors.New("unknown stream function")
 	}
@@ -121,6 +124,28 @@ func writeEventStream(ctx *types.Context, streamId uint32, event string, data []
 	}
 
 	stream.WriteEvent(ctx, streamId, event, data)
+
+	return nil
+}
+
+func closeWriteStream(ctx *types.Context, streamId uint32) error {
+	ctx.StreamsMutex.Lock()
+	stream, ok := ctx.Streams[streamId]
+	ctx.StreamsMutex.Unlock()
+
+	if !ok {
+		return nil
+	}
+
+	if !stream.Opened {
+		return errors.New("stream is not opened")
+	}
+
+	if stream.CloseWrite == nil {
+		return errors.New("stream has no close write function")
+	}
+
+	store.CloseWrite(ctx, streamId, stream)
 
 	return nil
 }

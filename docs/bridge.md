@@ -68,7 +68,7 @@ The ids are declared in Go (`core/types/types.go` and each module's `const` bloc
 | Id  | Module    | Functions                                                                                                                                |
 | --- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | 0   | Core      | StaticFile, Run, Cwd, Chdir, GetEnv, Exit, DeepLink, Version, Focused                                                                    |
-| 1   | Stream    | Open, Write, WriteEvent, Close                                                                                                           |
+| 1   | Stream    | Open, Write, WriteEvent, Close, CloseWrite                                                                                               |
 | 2   | Test      | Hello, Serialization, SerializationIndex, Stream, StreamWrite, EventEmitter, Panic, BenchEcho, BenchStream                               |
 | 3   | Fs        | Exists, Stats, ReadFile, ReadDir, Mkdir, Rm, WriteFile, Rename, Copy, CreateWriteStream*, AppendFile, CreateReadStream*                  |
 | 4   | Path      | Join, Resolve, Normalize, Relative, Parse                                                                                                |
@@ -182,6 +182,7 @@ A function that produces data over time (a file read, a socket, an HTTP body, `g
 | `for await (const chunk of duplex)`    | Pulls chunks, merging whatever is pending per read                                             |
 | `write(chunk)`                         | `Stream.Write`. Resolves once the core accepted the bytes (see [flow control](#flow-control)). |
 | `writeEvent(name, ...args)`            | `Stream.WriteEvent`, a named message to the producer (`send` and `close` on a WebSocket)       |
+| `closeWrite()`                         | `Stream.CloseWrite`, ends the page's side of a socket or tunnel. It still receives.            |
 | `end()`                                | `Stream.Close`. Resolves on the close.                                                         |
 | `promise()`                            | All bytes, once the stream ends                                                                |
 | `eventEmitter()`                       | Decodes the stream as [events](#events)                                                        |
@@ -196,6 +197,7 @@ Stream ids are **32-bit** (1 to 2³¹−1, so they fit a Java `int`). Id 0 is re
 - **The producer ends.** The end flag fires `close`. Exactly one end is sent, and late chunks are dropped.
 - **The producer fails.** The error flag carries the message, `error` fires, and a pending read rejects.
 - **JavaScript ends it.** `Stream.Close` runs the producer's `Close` (which closes a socket, cancels a fetch, …). Writes that are still queued go out first, then the end comes back.
+- **JavaScript ends its side (sockets and tunnels).** `Stream.CloseWrite` sends a FIN after the queued writes. The stream stays open until the producer ends or JavaScript closes it.
 - **Data for an unknown id.** JavaScript closes the stream, so a producer whose page went away stops.
 
 When a context ends (window closed, `process.exit()`), the core closes all its streams.

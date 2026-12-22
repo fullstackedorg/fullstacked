@@ -490,6 +490,7 @@ func buildResponseStream(
 	if response.Stream.QueueWrites {
 		stored.Writes = &types.StreamWrites{}
 		stored.TryWrite = response.Stream.TryWrite
+		stored.CloseWrite = response.Stream.CloseWrite
 	}
 	ctx.Streams[storedStreamId] = stored
 

@@ -111,6 +111,15 @@ func createSocket(
 			}
 			return n
 		},
+		CloseWrite: func(ctx *types.Context, streamId uint32) {
+			socket, ok := dialing.Wait()
+			if !ok {
+				return
+			}
+			if tcp, ok := socket.(*net.TCPConn); ok {
+				tcp.CloseWrite()
+			}
+		},
 		Close: func(ctx *types.Context, streamId uint32) {
 			if socket, ok := dialing.Close(); ok {
 				socket.Close()

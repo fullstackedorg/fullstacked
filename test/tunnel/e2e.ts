@@ -451,6 +451,42 @@ suite("tunnel - e2e", () => {
         assert.deepEqual(received, data);
     });
 
+    test("connect through tunnel - end keeps the reply of the target", async () => {
+        const target = net.createServer({ allowHalfOpen: true }, (peer) => {
+            let received = 0;
+            peer.on("data", (chunk) => (received += chunk.length));
+            peer.on("end", () => peer.end(`received ${received}`));
+        });
+        await new Promise<void>((resolve) =>
+            target.listen(0, "127.0.0.1", resolve)
+        );
+        const hub = await startTunnelServer(
+            (target.address() as net.AddressInfo).port
+        );
+        try {
+            await tunnelGo.register({
+                name: "test-tunnel-half-close",
+                host: "localhost",
+                port: hub.port,
+                unsecure: true
+            });
+            const events: string[] = [];
+            const socket = netGo.connect(1, "test-tunnel-half-close");
+            socket.on("data", (chunk) => events.push(`data ${chunk}`));
+            socket.on("end", () => events.push("end"));
+            const closed = new Promise((resolve) =>
+                socket.on("close", resolve)
+            );
+            socket.write(new Uint8Array(1024 * 1024));
+            socket.end("x");
+            await closed;
+            assert.deepEqual(events, ["data received 1048577", "end"]);
+        } finally {
+            hub.terminate();
+            target.close();
+        }
+    });
+
     // a tunnel connect dials (an upgrade through the hub) off the bridge
     // call: concurrent connects take about one upgrade, and the sockets
     // already open keep their traffic going meanwhile. The dial ran in the

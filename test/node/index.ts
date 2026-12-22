@@ -168,7 +168,7 @@ suite("node - net", () => {
     // the core closed the connection: one close, after the end of the data
     async function closes(endFirst: boolean) {
         const server = nodeNet.createServer((socket) => {
-            // the core closes both ways on end(), no half-close
+            // the core closes both ways once the server ended
             socket.on("error", () => {});
             socket.write("bye");
             socket.end();
