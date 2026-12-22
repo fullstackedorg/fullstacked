@@ -18,6 +18,19 @@ import (
 	"time"
 )
 
+func mustTarballModes(modes map[string]int64) []byte {
+	var buf bytes.Buffer
+	gw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gw)
+	for name, mode := range modes {
+		tw.WriteHeader(&tar.Header{Name: name, Mode: mode, Size: 1, Typeflag: tar.TypeReg})
+		tw.Write([]byte("x"))
+	}
+	tw.Close()
+	gw.Close()
+	return buf.Bytes()
+}
+
 func createMockTarball(content map[string]string) ([]byte, error) {
 	var buf bytes.Buffer
 	gw := gzip.NewWriter(&buf)
@@ -135,7 +148,10 @@ func TestInstall_FullFlow(t *testing.T) {
 			// Hack: use "http://" + r.Host + "/test-pkg/-/test-pkg-1.0.0.tgz"
 			v := meta.Versions["1.0.0"]
 			v.Dist.Tarball = "http://" + r.Host + "/test-pkg/-/test-pkg-1.0.0.tgz"
-			v.Dist.Integrity = "sha512-mockintegrityhash"
+			tb, _ := createMockTarball(map[string]string{
+				"package/index.js": "console.log('hello')",
+			})
+			v.Dist.Integrity = integrityOf(tb)
 			meta.Versions["1.0.0"] = v
 
 			json.NewEncoder(w).Encode(meta)
@@ -198,8 +214,11 @@ func TestInstall_FullFlow(t *testing.T) {
 		if dep.Version != "1.0.0" {
 			t.Errorf("Expected version 1.0.0, got %s", dep.Version)
 		}
-		if dep.Integrity != "sha512-mockintegrityhash" {
-			t.Errorf("Expected integrity sha512-mockintegrityhash, got %s", dep.Integrity)
+		tb, _ := createMockTarball(map[string]string{
+			"package/index.js": "console.log('hello')",
+		})
+		if dep.Integrity != integrityOf(tb) {
+			t.Errorf("Expected the tarball's integrity, got %s", dep.Integrity)
 		}
 	}
 }
@@ -294,11 +313,11 @@ func TestDownloadExtractErrors(t *testing.T) {
 	httpClient = ts.Client()
 	defer func() { httpClient = origClient }()
 
-	if err := downloadAndExtract(ts.URL+"/bad.tgz", t.TempDir(), "", nil); err == nil {
+	if err := downloadAndExtract(ts.URL+"/bad.tgz", t.TempDir(), "", "", nil); err == nil {
 		t.Error("Expected error for 500")
 	}
 
-	if err := downloadAndExtract(ts.URL+"/notgzip.tgz", t.TempDir(), "", nil); err == nil {
+	if err := downloadAndExtract(ts.URL+"/notgzip.tgz", t.TempDir(), "", "", nil); err == nil {
 		t.Error("Expected error for bad gzip")
 	}
 }
@@ -465,7 +484,7 @@ func TestDownloadExtract_ZipSlip(t *testing.T) {
 	httpClient = ts.Client()
 	defer func() { httpClient = origClient }()
 
-	err := downloadAndExtract(ts.URL, t.TempDir(), "", nil)
+	err := downloadAndExtract(ts.URL, t.TempDir(), "", "", nil)
 	if err == nil || err.Error() != "zip slip detected" {
 		t.Errorf("Expected zip slip error, got %v", err)
 	}
@@ -530,7 +549,7 @@ func TestDownloadExtract_WithDir(t *testing.T) {
 	defer func() { httpClient = origClient }()
 
 	tmpDir := t.TempDir()
-	if err := downloadAndExtract(ts.URL, tmpDir, "", nil); err != nil {
+	if err := downloadAndExtract(ts.URL, tmpDir, "", "", nil); err != nil {
 		t.Fatalf("Extraction failed: %v", err)
 	}
 
@@ -956,7 +975,7 @@ func TestInstall_FastPath(t *testing.T) {
 			"node_modules/fast-pkg": {
 				Version:   "1.0.0",
 				Resolved:  ts.URL + "/fast-pkg/-/fast-pkg-1.0.0.tgz",
-				Integrity: "sha512-mock",
+				Integrity: integrityOf(mustTarball(map[string]string{"package/index.js": "fast-path"})),
 			},
 		},
 	}
@@ -1624,7 +1643,7 @@ func TestDownloadExtract_Permissions(t *testing.T) {
 	os.Chmod(tmpDir, 0500) // Read/Execute only, no Write
 	defer os.Chmod(tmpDir, 0755)
 
-	err := downloadAndExtract(ts.URL, tmpDir, "", nil)
+	err := downloadAndExtract(ts.URL, tmpDir, "", "", nil)
 	if err == nil {
 		if os.Getuid() != 0 {
 			t.Error("Expected error when writing to read-only directory")
@@ -1824,7 +1843,7 @@ func TestInstall_FastPathEmptyResolved(t *testing.T) {
 			},
 			"node_modules/@drizzle-team/brocli": {
 				Version:   "0.10.2",
-				Integrity: "sha512-mock",
+				Integrity: integrityOf(mustTarball(map[string]string{"package/index.js": "fast-path-empty-resolved"})),
 			},
 		},
 	}

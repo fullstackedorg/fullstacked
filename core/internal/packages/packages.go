@@ -301,9 +301,20 @@ type LockDependency struct {
 	Deprecated           string                 `json:"deprecated,omitempty"`
 }
 
+// Node's names for the platform, the ones package.json's os and cpu use
+var nodeOS = map[string]string{"windows": "win32"}
+var nodeCPU = map[string]string{"amd64": "x64", "386": "ia32"}
+
+func nodeName(names map[string]string, goName string) string {
+	if name, ok := names[goName]; ok {
+		return name
+	}
+	return goName
+}
+
 func isPlatformSupported(oss, cpus []string) bool {
-	currentOS := runtime.GOOS
-	currentCPU := runtime.GOARCH
+	currentOS := nodeName(nodeOS, runtime.GOOS)
+	currentCPU := nodeName(nodeCPU, runtime.GOARCH)
 
 	if len(oss) > 0 {
 		supported := false
@@ -601,6 +612,9 @@ func install(
 		for _, item := range currentLevel {
 			for _, dep := range item.Items {
 				pName := dep.Name
+				if name, _, ok := npmAlias(dep.Range); ok {
+					pName = name
+				}
 				if _, cached := packageMetaCache.Load(registryBaseUrl + pName); !cached {
 					if _, isGit := isGithubRepo(dep.Range); !isGit {
 						prefetchWG.Add(1)
@@ -625,13 +639,19 @@ func install(
 				pOpt := dep.Optional
 				parentPath := item.ParentPath
 
+				// an alias ("npm:<name>@<range>") installs <name> in pName's folder
+				realName := pName
+				if name, r, ok := npmAlias(pRange); ok {
+					realName, pRange = name, r
+				}
+
 				stateMu.Lock()
 				// 1. Check ancestor satisfaction
 				satisfied := false
 				curr := parentPath
 				for {
 					checkPath := path.Join(curr, "node_modules", pName)
-					if pkg, ok := newLock.Packages[checkPath]; ok {
+					if pkg, ok := newLock.Packages[checkPath]; ok && lockedName(pkg, pName) == realName {
 						if v, err := semver.NewVersion(pkg.Version); err == nil {
 							if c, err := semver.NewConstraint(pRange); err == nil {
 								if c.Check(v) {
@@ -676,7 +696,7 @@ func install(
 						ver = meta.Versions[meta.DistTags["latest"]]
 					}
 				} else {
-					meta, err = fetchPackageMetadata(pName)
+					meta, err = fetchPackageMetadata(realName)
 					if err == nil {
 						ver, err = resolveVersion(meta, pRange)
 					}
@@ -699,7 +719,7 @@ func install(
 				curr = parentPath
 				for {
 					checkPath := path.Join(curr, "node_modules", pName)
-					if pkg, ok := newLock.Packages[checkPath]; ok {
+					if pkg, ok := newLock.Packages[checkPath]; ok && lockedName(pkg, pName) == realName {
 						if pkg.Version == ver.Version {
 							ancestorHasExact = true
 							break
@@ -792,6 +812,7 @@ func install(
 				}
 
 				depEntry := LockDependency{
+					Name:                 aliasedName(realName, pName),
 					Version:              ver.Version,
 					Resolved:             ver.Dist.Tarball,
 					Integrity:            integrity,
@@ -1648,9 +1669,16 @@ func extractBundledPackages(tarballURL string, parentPath string, allowedBundled
 	return bundled, nil
 }
 
-func downloadAndExtract(url string, dest string, packageName string, onProgress func(float64)) error {
+// downloadAndExtract extracts a package's tarball into dest, checked against
+// its integrity (SRI, or a hex sha1) when there is one: a mismatch removes
+// dest and fails, as npm does.
+func downloadAndExtract(url string, dest string, packageName string, integrity string, onProgress func(float64)) error {
+	check, err := newIntegrityCheck(integrity)
+	if err != nil {
+		return fmt.Errorf("%s: %w", packageName, err)
+	}
+
 	var resp *http.Response
-	var err error
 	for attempt := 0; attempt < 3; attempt++ {
 		resp, err = httpClient.Get(url)
 		if err == nil && resp.StatusCode == http.StatusOK {
@@ -1675,8 +1703,9 @@ func downloadAndExtract(url string, dest string, packageName string, onProgress 
 	}
 
 	total := resp.ContentLength
+	body := io.TeeReader(resp.Body, check)
 	reader := &ProgressReader{
-		Reader: resp.Body,
+		Reader: body,
 		Total:  total,
 		OnProgress: func(p float64) {
 			if onProgress != nil {
@@ -1691,7 +1720,22 @@ func downloadAndExtract(url string, dest string, packageName string, onProgress 
 	}
 	defer gzipReader.Close()
 
-	tarReader := tar.NewReader(gzipReader)
+	if err := extractTar(tar.NewReader(gzipReader), dest); err != nil {
+		return err
+	}
+
+	// the hash covers the whole download, past the end of the archive
+	if _, err := io.Copy(io.Discard, reader); err != nil {
+		return err
+	}
+	if err := check.verify(); err != nil {
+		os.RemoveAll(dest)
+		return fmt.Errorf("%s: %w", packageName, err)
+	}
+	return nil
+}
+
+func extractTar(tarReader *tar.Reader, dest string) error {
 	for {
 		header, err := tarReader.Next()
 		if err == io.EOF {
@@ -1742,6 +1786,12 @@ func downloadAndExtract(url string, dest string, packageName string, onProgress 
 				return err
 			}
 			outFile.Close()
+			// executables stay executable (native binaries, bins)
+			if header.Mode&0o111 != 0 {
+				if err := os.Chmod(targetPath, 0o755); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	return nil
@@ -1764,11 +1814,21 @@ func (pr *ProgressReader) Read(p []byte) (int, error) {
 }
 
 func getTarballURL(packageName, version string) string {
-	if strings.Contains(packageName, "/") {
-		parts := strings.Split(packageName, "/")
-		if len(parts) == 2 {
-			return fmt.Sprintf("https://registry.npmjs.org/%s/%s/-/%s-%s.tgz", parts[0], parts[1], parts[1], version)
+	// "@scope/name" → @scope/name/-/name-<version>.tgz
+	return fmt.Sprintf("%s%s/-/%s-%s.tgz", registryBaseUrl, packageName, path.Base(packageName), version)
+}
+
+// InstallInto installs packages into directory, outside of any context (the
+// agents' tools folder), and returns the install's error
+func InstallInto(directory string, packagesName []string, onProgress ProgressCallback) error {
+	var failure error
+	install(nil, directory, packagesName, false, 10, false, func(p Progress) {
+		if p.Stage == "Error" && failure == nil {
+			failure = errors.New(p.Error)
 		}
-	}
-	return fmt.Sprintf("https://registry.npmjs.org/%s/-/%s-%s.tgz", packageName, packageName, version)
+		if onProgress != nil {
+			onProgress(p)
+		}
+	})
+	return failure
 }

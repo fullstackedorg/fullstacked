@@ -314,7 +314,7 @@ func reify(
 						packGitCheckout(target)
 					}
 				} else {
-					err = downloadAndExtract(resolved, target, path.Base(loc), progress)
+					err = downloadAndExtract(resolved, target, path.Base(loc), dep.Integrity, progress)
 				}
 			}
 			progress(1)
