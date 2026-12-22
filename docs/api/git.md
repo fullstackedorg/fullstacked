@@ -20,11 +20,11 @@ progress.on("error", (e) => console.error(e));
 
 ## Repository
 
-| Function                           | Returns            | Notes                                                                                                              |
-| ---------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| `hasGit(directory)`                | `Promise<boolean>` | Whether `directory` is a repository                                                                                |
-| `init(directory, url)`             | `Promise<void>`    | `git init` with default branch `main`, and `origin` set to `url`                                                   |
-| `setConfig(directory, key, value)` | `Promise<void>`    | Writes `.git/config`. `key` is `section.option` or `section.subsection.option` (`user.name`, `remote.origin.url`). |
+| Function                           | Returns            | Notes                                                                                                                                                                                               |
+| ---------------------------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hasGit(directory)`                | `Promise<boolean>` | Whether `directory` is a repository                                                                                                                                                                 |
+| `init(directory, url)`             | `Promise<void>`    | `git init` with default branch `main`, and `origin` set to `url`                                                                                                                                    |
+| `setConfig(directory, key, value)` | `Promise<void>`    | Writes `.git/config`. `key` is `section.option` or `section.subsection.option` (`user.name`, `remote.origin.url`). It replaces every value of the key, and rejects one that git couldn't read back. |
 
 ## Working tree
 

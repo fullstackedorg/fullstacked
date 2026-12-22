@@ -1,6 +1,7 @@
 package git
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,11 +16,14 @@ import (
 	"net"
 	nethttp "net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/go-git/go-billy/v6"
+	"github.com/go-git/go-billy/v6/util"
 	git "github.com/go-git/go-git/v6"
 	"github.com/go-git/go-git/v6/config"
 	"github.com/go-git/go-git/v6/plumbing"
@@ -28,6 +32,7 @@ import (
 	"github.com/go-git/go-git/v6/plumbing/object"
 	"github.com/go-git/go-git/v6/plumbing/storer"
 	"github.com/go-git/go-git/v6/plumbing/transport"
+	"github.com/go-git/go-git/v6/storage/filesystem"
 )
 
 type GitFn = uint8
@@ -1628,7 +1633,7 @@ func testHost(ctx *types.Context, urlStr string, tunnel string, directory string
 
 func parseConfigKey(key string) (section, subsection, option string, err error) {
 	parts := strings.Split(key, ".")
-	if len(parts) < 2 {
+	if len(parts) < 2 || strings.Contains(key, "\n") {
 		return "", "", "", fmt.Errorf("invalid config key: %s", key)
 	}
 	if len(parts) == 2 {
@@ -1637,6 +1642,8 @@ func parseConfigKey(key string) (section, subsection, option string, err error) 
 	return parts[0], strings.Join(parts[1:len(parts)-1], "."), parts[len(parts)-1], nil
 }
 
+// setConfig edits the file itself: Repository.SetConfig writes the fields
+// go-git knows (remote.*, branch.*, user.*, core.*) over cfg.Raw.
 func setConfig(ctx *types.Context, directory string, key string, value string) error {
 	var repo *git.Repository
 	var err error
@@ -1650,23 +1657,48 @@ func setConfig(ctx *types.Context, directory string, key string, value string) e
 	}
 	defer repo.Close()
 
-	cfg, err := repo.Config()
-	if err != nil {
-		return err
-	}
-
 	section, subsection, option, err := parseConfigKey(key)
 	if err != nil {
 		return err
 	}
 
-	if cfg.Raw == nil {
-		cfg.Raw = formatconfig.New()
+	storage, ok := repo.Storer.(*filesystem.Storage)
+	if !ok {
+		return errors.New("the repository has no config file")
+	}
+	fsys := storage.Filesystem()
+
+	raw, err := readRawConfig(fsys)
+	if err != nil {
+		return err
+	}
+	raw.SetOption(section, subsection, option, value)
+
+	content := bytes.Buffer{}
+	if err := formatconfig.NewEncoder(&content).Encode(raw); err != nil {
+		return err
+	}
+	// one that go-git can't read would end every operation on the repository
+	if _, err := config.ReadConfig(bytes.NewReader(content.Bytes())); err != nil {
+		return fmt.Errorf("invalid value for %s: %w", key, err)
 	}
 
-	cfg.Raw.SetOption(section, subsection, option, value)
+	return util.WriteFile(fsys, configFile, content.Bytes(), 0644)
+}
 
-	return repo.SetConfig(cfg)
+const configFile = "config"
+
+// readRawConfig reads .git/config as it is written, empty when there is none.
+func readRawConfig(fsys billy.Filesystem) (*formatconfig.Config, error) {
+	raw := formatconfig.New()
+	content, err := util.ReadFile(fsys, configFile)
+	if errors.Is(err, os.ErrNotExist) {
+		return raw, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return raw, formatconfig.NewDecoder(bytes.NewReader(content)).Decode(raw)
 }
 
 func restore(ctx *types.Context, directory string, paths []string) error {
