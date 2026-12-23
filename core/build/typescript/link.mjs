@@ -2,7 +2,7 @@
 // with TypeScript's compiler in it (CLI2-9).
 //
 // TypeScript's Go code is in internal packages, which only its own module may
-// import, so fullstacked.go and files.go are copied to
+// import, so the Go files here are copied to
 // core/typescript/tsc/cmd/fullstacked.
 // Run it before any Go build or test of the core:
 //
@@ -54,6 +54,29 @@ const patches = [
         file: ["internal", "fswatch", "canonicalize_other.go"],
         from: "//go:build !(darwin && (amd64 || arm64))\n",
         to: "//go:build !(darwin && !ios && (amd64 || arm64))\n"
+    },
+    // --watch would watch the folders of the packages the core provides
+    // (modules.go), which are not on the disk, and stop.
+    {
+        file: ["internal", "execute", "watchmanager", "watchmanager.go"],
+        from: "\t\tfor !wm.dirExists(watchDir) {\n",
+        to: "\t\tfor !wm.dirExists(watchDir) || !onDisk(watchDir) {\n"
+    },
+    {
+        file: ["internal", "execute", "watchmanager", "watchmanager.go"],
+        from: "\nfunc (wm *WatchManager) ResolveDesiredDirs(",
+        to: `
+func onDisk(dir tspath.RootedDirectoryPath) bool {
+	_, err := os.Stat(dir.AsString())
+	return err == nil
+}
+
+func (wm *WatchManager) ResolveDesiredDirs(`
+    },
+    {
+        file: ["internal", "execute", "watchmanager", "watchmanager.go"],
+        from: '\t"io"\n\t"sync"\n',
+        to: '\t"io"\n\t"os"\n\t"sync"\n'
     }
 ];
 
@@ -72,7 +95,7 @@ function link() {
 
     const outDir = path.join(tsc, "cmd", "fullstacked");
     fs.mkdirSync(outDir, { recursive: true });
-    for (const name of ["fullstacked.go", "files.go"]) {
+    for (const name of ["fullstacked.go", "files.go", "modules.go"]) {
         const source = fs.readFileSync(path.join(here, name));
         const out = path.join(outDir, name);
         if (!fs.existsSync(out) || !source.equals(fs.readFileSync(out))) {

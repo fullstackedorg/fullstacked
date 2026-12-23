@@ -4,6 +4,7 @@ import path from "node:path";
 import fs from "node:fs";
 import version from "./version.ts";
 import url from "node:url";
+import { generateLibTypes } from "./generate-lib-types.ts";
 
 const currentDirectory = path.dirname(url.fileURLToPath(import.meta.url));
 
@@ -22,6 +23,10 @@ fs.writeFileSync(
     ),
     JSON.stringify(version)
 );
+
+// the types of fullstacked/*, embedded in the core for its tsc
+
+generateLibTypes();
 
 // core
 

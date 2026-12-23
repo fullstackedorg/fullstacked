@@ -10,6 +10,8 @@ import {
 import type { Duplex } from "../bridge/duplex.ts";
 import type { EventEmitter } from "../bridge/eventEmitter.ts";
 
+export type { Progress };
+
 export async function install(
     directory: string,
     saveDev: boolean,

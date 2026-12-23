@@ -15,6 +15,7 @@ import {
     platform
 } from "./utils.ts";
 import { getVersion, getFullVersion } from "../../version.ts";
+import { libTypes } from "../../generate-lib-types.ts";
 
 const currentDirectory = path.dirname(url.fileURLToPath(import.meta.url));
 
@@ -277,7 +278,6 @@ fs.rmSync(path.resolve(currentDirectory, "types"), {
     recursive: true,
     force: true
 });
-child_process.execSync(`npx tsc -p ./tsconfig.lib.json`, {
-    cwd: rootDirectory,
-    stdio: "inherit"
+fs.cpSync(libTypes, path.resolve(currentDirectory, "types"), {
+    recursive: true
 });

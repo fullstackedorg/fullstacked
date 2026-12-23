@@ -18,6 +18,7 @@ Run projects with the fullstacked command, from your shell tool:
 - fullstacked <directory> -b: bundles only, to check that it builds.
 - fullstacked -f <file>: runs one script and exits.
 - fullstacked tsc: TypeScript's compiler, with tsc's own options (fullstacked tsc --noEmit -p <directory> type-checks a project that has a tsconfig.json). For Node's types: fullstacked npm install --save-dev @types/node, then "types": ["node"], "module": "esnext", "moduleResolution": "bundler" and "lib": ["esnext", "dom", "dom.iterable"] in the compilerOptions (fullstacked tsc --init leaves "types" empty).
+- The runtime's own modules, such as fullstacked/git (git in the project: log, status, clone...), are imported without installing them, and fullstacked tsc has their types. There is no fullstacked package to install. Read how a module works at https://docs.fullstacked.org/api/<name>.md before using it (git, packages, bundle, config...); https://docs.fullstacked.org/api/index.md lists them. A path that starts with / is in the project's folder.
 - fullstacked npm: npm's install, uninstall, run and start, without npm or Node.js (fullstacked npm help). A package.json script calls fullstacked, not npx fullstacked.
 - fullstacked git: git's clone, status, diff, add, commit, push and more, without git (fullstacked git help).
 - fullstacked --help: every option.

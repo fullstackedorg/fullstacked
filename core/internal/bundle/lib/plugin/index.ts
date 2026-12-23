@@ -20,6 +20,8 @@ import type { EventEmitter } from "../bridge/eventEmitter.ts";
 import type { PluginBuildData, PluginParams } from "../@types/bundle.ts";
 import { isWorker } from "../bridge/isWorker.ts";
 
+export type { Claims, GitAuth, PluginBuildData, PluginParams };
+
 type CommonPluginData = {
     name?: string;
     /**

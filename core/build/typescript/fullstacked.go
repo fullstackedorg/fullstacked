@@ -38,8 +38,11 @@ type Options struct {
 	ReadAbove bool
 	// CheckLinks is an error for a path of Root whose links lead outside of it.
 	CheckLinks func(path string) error
-	Stdout     io.Writer
-	Stderr     io.Writer
+	// Modules are files of packages tsc finds in any node_modules, by their path
+	// in it.
+	Modules map[string]string
+	Stdout  io.Writer
+	Stderr  io.Writer
 	// TTY turns on tsc's colors and its terminal width.
 	TTY   bool
 	Width int
@@ -91,9 +94,10 @@ func newSystem(options Options) *system {
 	if options.Env == nil {
 		options.Env = os.LookupEnv
 	}
+	disk := newFiles(osvfs.FS(), options.Root, options.ReadAbove, options.CheckLinks)
 	return &system{
 		options:            options,
-		fs:                 bundled.WrapFS(newFiles(osvfs.FS(), options.Root, options.ReadAbove, options.CheckLinks)),
+		fs:                 withModules(bundled.WrapFS(disk), options.Modules),
 		defaultLibraryPath: bundled.LibPath(),
 		cwd:                tspath.RootedDirectoryPathFromAbsolute(options.Directory),
 		start:              time.Now(),

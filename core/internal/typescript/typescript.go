@@ -61,6 +61,7 @@ func Run(ctx context.Context, args []string, options Options) int {
 		Root:       options.Root,
 		ReadAbove:  options.ReadAbove,
 		CheckLinks: options.CheckLinks,
+		Modules:    providedModules(),
 		Stdout:     options.Out,
 		Stderr:     options.Out,
 		TTY:        options.Columns > 0,

@@ -6,6 +6,8 @@ import git from "fullstacked/git";
 
 Git in the core, built on [go-git](https://github.com/go-git/go-git) v6. No `git` binary is needed. Every `directory` is a path in the project, resolved like an [`fs` path](../node/system.md#the-project-sandbox). Remotes are HTTP(S). A local remote (a path of the computer or a `file://` URL) must be [in the project](../node/system.md#repositories). Credentials come from a [`git-auth` plugin](#authentication).
 
+The types (`GitCommit`, `GitStatus`…) are exported too: `import type { GitCommit } from "fullstacked/git"`.
+
 Functions marked _stream_ return a [Duplex](index.md#streams-and-event-emitters) of progress text (the lines `git` prints on stderr) that must be consumed for the operation to run:
 
 ```ts

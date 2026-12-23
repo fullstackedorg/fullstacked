@@ -10,6 +10,7 @@ dist
 ./build.js
 fullstacked_modules/@types
 core/internal/bundle/lib/@types
+core/internal/typescript/modules/fullstacked
 core/internal/bundle/lib/process/version.json
 test/**/_index.ts.js
 test/**/_index.ts.css

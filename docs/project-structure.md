@@ -78,11 +78,13 @@ The same `tsconfig.json` can set `jsxImportSource` for Preact or Solid, and `pat
 
 ### TypeScript
 
-TypeScript is stripped, not type-checked: [`fullstacked tsc`](cli.md#type-checking-fullstacked-tsc) checks it. For editor support and type checking, install the runtime's types:
+TypeScript is stripped, not type-checked: [`fullstacked tsc`](cli.md#type-checking-fullstacked-tsc) checks it. It has the types of `fullstacked/*` built in, those of the release that runs it. Node's are to install:
 
 ```bash
-npm install --save-dev fullstacked @types/node
+fullstacked npm install --save-dev @types/node
 ```
+
+An editor runs its own TypeScript, which doesn't know `fullstacked/*`. Copy the types the CLI ships, in `types/` next to its `index.js`, or map them in the `tsconfig.json`'s `paths`.
 
 A matching `tsconfig.json`:
 

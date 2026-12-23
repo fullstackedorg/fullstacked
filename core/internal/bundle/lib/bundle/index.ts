@@ -9,6 +9,8 @@ import {
 import path from "../path/index.ts";
 import type { Duplex } from "../bridge/duplex.ts";
 
+export type { EsbuildResult };
+
 export function esbuildVersion(): Promise<string> {
     return globalThis.fullstacked.bridge({
         mod: Bundle,

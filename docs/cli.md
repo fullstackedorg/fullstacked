@@ -103,7 +103,7 @@ The file can also be a package's module, resolved from the current directory.
 fullstacked tsc --noEmit
 ```
 
-`fullstacked tsc` is TypeScript's compiler, with [tsc's own options](https://www.typescriptlang.org/docs/handbook/compiler-options.html), output and exit status, `--watch` and `--build` included. It is compiled into the core: neither Node.js nor the `typescript` package is needed. `fullstacked tsc --version` prints its version, the one of the FullStacked release rather than the one in the project's `package.json`. In the app's shell, `tsc` is short for `fullstacked tsc`.
+`fullstacked tsc` is TypeScript's compiler, with [tsc's own options](https://www.typescriptlang.org/docs/handbook/compiler-options.html), output and exit status, `--watch` and `--build` included. It is compiled into the core: neither Node.js nor the `typescript` package is needed. It has the types of `fullstacked/git` and the other [modules](api/index.md), with nothing to install. `fullstacked tsc --version` prints its version, the one of the FullStacked release rather than the one in the project's `package.json`. In the app's shell, `tsc` is short for `fullstacked tsc`.
 
 It writes only in the current directory and below: an `--outDir` above it is an error. It does read above it, for the `tsconfig.json` and `node_modules` that a monorepo's packages share; in the app, and from a project, it doesn't. Projects run it with [`fullstacked/typescript`](api/typescript.md).
 

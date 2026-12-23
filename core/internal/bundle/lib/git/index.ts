@@ -41,6 +41,20 @@ import {
 } from "../@types/git.ts";
 import type { Duplex } from "../bridge/duplex.ts";
 
+export type {
+    GitAuthor,
+    GitBranch,
+    GitCommit,
+    GitDiff,
+    GitDiffOptions,
+    GitHead,
+    GitLFSFile,
+    GitLocalBranch,
+    GitProxy,
+    GitStatus,
+    GitTag
+};
+
 // 2026-06-30: removed
 export async function createGitAuthManager() {
     console.warn(

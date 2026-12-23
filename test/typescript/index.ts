@@ -55,6 +55,23 @@ suite("typescript", () => {
         assert.match(output, /^index\.ts\(1,14\): error TS2322/);
     });
 
+    test("tsc has the types of fullstacked/*", async () => {
+        fs.writeFileSync(
+            index,
+            `import * as git from "fullstacked/git";
+            import type { GitCommit } from "fullstacked/git";
+            export const commits: GitCommit[] = await git.log(".", 10);
+            export const wrong: number = await git.log(".");`
+        );
+        const { output } = await tsc(
+            ["--module", "esnext", "--target", "esnext"],
+            { cwd: folder }
+        );
+        fs.writeFileSync(index, VALID);
+        assert.match(output, /^index\.ts\(4,\d+\): error TS2322/);
+        assert.strictEqual(output.match(/error TS/g).length, 1, output);
+    });
+
     test("--watch checks again on a change, until its signal", async () => {
         const stop = new AbortController();
         let output = "";

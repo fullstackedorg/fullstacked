@@ -6,6 +6,8 @@ import typescript from "fullstacked/typescript";
 
 TypeScript's compiler, compiled into the core: type-check or compile a project on any device, with nothing to install. It is what [`fullstacked tsc`](../cli.md#type-checking-fullstacked-tsc) runs.
 
+tsc has the types of `fullstacked/*`, those of the runtime it runs in: a project imports them without installing `fullstacked`, and one that did gets the runtime's.
+
 `import ts from "typescript"` is still npm's `typescript` package: the module is only reached as `fullstacked/typescript`.
 
 ## tsc

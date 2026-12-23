@@ -7,7 +7,7 @@
         "allowImportingTsExtensions": true,
         "emitDeclarationOnly": true,
         "declaration": true,
-        "declarationDir": "platform/node/types",
+        "declarationDir": "core/internal/typescript/modules/fullstacked/types",
         "rootDir": "core/internal/bundle/lib",
         "skipLibCheck": true,
         "strictNullChecks": false,
