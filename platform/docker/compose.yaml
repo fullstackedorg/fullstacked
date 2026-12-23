@@ -1,0 +1,20 @@
+# docker compose -f platform/docker/compose.yaml up -d
+#
+# The agent server has no login: it is published to this computer only.
+name: fullstacked
+
+services:
+    agent:
+        image: ${FULLSTACKED_IMAGE:-fullstacked}
+        # the agent's name, until `fullstacked agent setup` gives it another
+        hostname: ${FULLSTACKED_NAME:-fullstacked-box}
+        ports:
+            - "127.0.0.1:${FULLSTACKED_PORT:-9000}:9000"
+        volumes:
+            - home:/home/agent
+            - projects:/projects
+        restart: unless-stopped
+
+volumes:
+    home:
+    projects:
