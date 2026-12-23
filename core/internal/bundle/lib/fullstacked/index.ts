@@ -5,6 +5,7 @@ import { parseOpenLink } from "../pin/link.ts";
 import { resume } from "../pin/index.ts";
 import { bundle, bundleFile, prepare } from "../bundle/index.ts";
 import run from "../run/index.ts";
+import contexts from "../contexts/index.ts";
 import plugin, { PluginBundleError } from "../plugin/index.ts";
 import packages from "../packages/index.ts";
 import path from "../path/index.ts";
@@ -373,6 +374,7 @@ async function runDirectory(
     pluginsArgs: string[],
     buildOnly: boolean,
     transform: boolean,
+    logs: { keep: boolean; file?: string; print: boolean },
     noOpen: boolean,
     env: Record<string, string>,
     safe: boolean,
@@ -463,8 +465,14 @@ async function runDirectory(
         directory: targetDirectory,
         env,
         safe,
-        mode: transform ? "transform" : undefined
+        mode: transform ? "transform" : undefined,
+        logs: logs.file ? { file: logs.file } : logs.keep
     });
+    if (logs.print) {
+        await contexts.watchLogs(newCtx, (entries) =>
+            entries.forEach((entry) => writeOut(contexts.formatLog(entry)))
+        );
+    }
     if (transform) {
         const previous = transformPlugins;
         transformPlugins = buildPlugins;
@@ -645,6 +653,8 @@ Options:
   --transform   Run without bundling first (experimental): each module is transformed
                 when the page asks for it, npm dependencies are pre-bundled
                 once and cached in node_modules/.fullstacked
+  --logs        Print what the project's page logs: its console, uncaught errors
+                and failed requests. --logs=<file> also writes them there.
   -f, --file    Run a script file, only: never a command nor a directory. It
                 can be a package's too.
   -s, --safe    Skip the initialDirectory config check
@@ -669,6 +679,13 @@ Script:
 
     const buildOnly = hasArgFlag(["-b", "--build"], args);
     const transform = !buildOnly && hasArgFlag(["--transform"], args);
+    const keepLogs = !buildOnly && hasArgFlag(["--logs"], args);
+    const logs = {
+        keep: keepLogs,
+        file: args.find((arg) => arg.startsWith("--logs="))?.slice(7),
+        // an app's shell goes on to its next command: it has `logs <id>`
+        print: keepLogs && !!opts?.computer
+    };
     // the CLI serves the page all the same, without the browser: webview.ts
     const noOpen = !opts?.computer && hasArgFlag(["-n", "--no-open"], args);
     const envArgs = findArgValues(["-e", "--env"], args);
@@ -707,6 +724,7 @@ Script:
         pluginsArgs,
         buildOnly,
         transform,
+        logs,
         noOpen,
         env,
         safe,

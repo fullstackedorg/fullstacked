@@ -6,6 +6,9 @@ import os from "node:os";
 import path from "node:path";
 import { after, suite, test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { agentCommand } from "../../core/internal/bundle/lib/agent/cli.ts";
+import contexts from "../../core/internal/bundle/lib/contexts/index.ts";
+import bundler from "../../core/internal/bundle/lib/bundle/index.ts";
 import {
     connect,
     type AgentConnection,
@@ -18,6 +21,7 @@ import {
     readLine,
     type Terminal
 } from "../../core/internal/bundle/lib/agent/terminal.ts";
+import { createBrowser } from "../browser.ts";
 
 // The agent server and its clients as the user runs them: CLI processes, and
 // the client of fullstacked/agent, with a harness of ours on PATH in place of
@@ -488,6 +492,49 @@ suite("agent", () => {
         ]);
         assert.match(none.output, /none.png can't be read/);
         assert.strictEqual(none.code, 1);
+        await server.stop();
+    });
+
+    test("/logs gives it what a project of the app logged", async () => {
+        const server = await serveAgent("logs");
+        // the shell of an app, which the command types in and prints to
+        let type: (data: string) => void;
+        let written = "";
+        const shell = {
+            columns: 80,
+            write: (text: string) => (written += text),
+            captureInput: (handler: typeof type) => (type = handler),
+            releaseInput: () => (type = undefined)
+        };
+        const conversation = agentCommand(
+            ["connect", server.url, "--project", "demo"],
+            { stdio: [shell], load: async () => ({}) }
+        );
+        const say = async (text: string, answer: RegExp) => {
+            await until(() => type);
+            const before = written.length;
+            type(text);
+            type("\r");
+            await until(() => answer.test(written.slice(before)));
+        };
+
+        const project = "test/logs/sample";
+        await bundler.bundle(project);
+        const browser = await createBrowser(project, {}, "bundle", true);
+        const { id } = (await contexts.find(project)).at(-1);
+        try {
+            await say("/logs", /which one\?/);
+            const { page } = await browser.createPage();
+            await page.waitForSelector("#done");
+            // the page sends them a moment later
+            while (!(await contexts.logs(id)).length) await browser.sleep(50);
+            await say(`/logs ${id}`, /sample logs\.txt/);
+            await say("files", /sample logs\.txt: \d+/);
+            await say("/quit", /$/);
+            assert.strictEqual(await conversation, 0);
+        } finally {
+            await browser.end();
+        }
         await server.stop();
     });
 

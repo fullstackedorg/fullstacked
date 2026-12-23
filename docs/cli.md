@@ -44,6 +44,7 @@ The CLI starts the core with the **current directory as its root**, which is the
 | `-p`, `--plugin <package or file>` | Load a [build plugin](api/plugin.md#build-plugins) before bundling. Repeatable.                                                                               |
 | `--port <n>`                       | First port to serve on (default 9000). Each opened project takes the next free port.                                                                          |
 | `-n`, `--no-open`                  | Serve without opening the browser                                                                                                                             |
+| `--logs`, `--logs=<file>`          | Print what the page [logs](api/contexts.md#logs): its console, uncaught errors and failed requests. With a file, also write them there, in JSON.              |
 | `-f`, `--file <script> [args…]`    | Run a script file, only: never a command nor a directory (see below)                                                                                          |
 | `-s`, `--safe`                     | Ignore the project's `initialDirectory` [config](api/config.md#initialdirectory)                                                                              |
 | `-l`, `--deeplink <url>`           | Deliver a `fullstacked://…` [deep link](api/plugin.md#deeplink) to the project once it runs                                                                   |
@@ -195,6 +196,8 @@ It lists the conversations and starts or resumes one. Leaving with `/quit` doesn
 `connect` takes `--with <harness>` and `--project <project>` for a new conversation, `--thread <id>` for an earlier one, and `-p "<prompt>"` to send one prompt, print the answer and exit (with 1 if the turn failed).
 
 To give the agent a file (an image, a video, a PDF, a spreadsheet...), type `/file <file>` before your message, or add `--file <file>` next to `-p`, once for each file. Dropping a file in the terminal types its path. In the app's shell, the file must be in the shell's folder. A file can have 200 MB. It is copied to the agent's computer, outside of the project, and the agent opens it with its own tools: what it can read depends on the harness and its model.
+
+In the app's shell, `/logs <id>` gives it what a project running there logged, with the id that `ps` prints: its last logs go with your next message, as a file.
 
 ### From another computer
 

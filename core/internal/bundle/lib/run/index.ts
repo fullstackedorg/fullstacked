@@ -15,6 +15,14 @@ type RunOptions = {
      * sources (shipped pre-built) runs in bundle mode either way.
      */
     mode?: "bundle" | "transform";
+    /**
+     * Keeps what the page logs from its start: its console, uncaught errors,
+     * failed requests. Read them with `logs` and `watchLogs` of
+     * `fullstacked/contexts`. With `file`, they are also written there, one
+     * entry in JSON on each line. Otherwise the page's console stays in the
+     * webview's devtools only.
+     */
+    logs?: boolean | { file: string };
 };
 
 /**
@@ -42,15 +50,27 @@ export async function run(
             ? directoryOrOptions.mode
             : undefined;
 
+    const logs =
+        typeof directoryOrOptions === "object"
+            ? directoryOrOptions.logs
+            : undefined;
+
     const resolved = path.resolve(directory ?? ".");
 
     const newCtx = (await globalThis.fullstacked.bridge({
         mod: Core,
         fn: Run,
-        data:
-            mode === "transform"
-                ? [resolved, env ?? {}, !!safe, mode]
-                : [resolved, env, safe]
+        data: logs
+            ? [
+                  resolved,
+                  env ?? {},
+                  !!safe,
+                  mode ?? "bundle",
+                  typeof logs === "object" ? path.resolve(logs.file) : ""
+              ]
+            : mode === "transform"
+              ? [resolved, env ?? {}, !!safe, mode]
+              : [resolved, env, safe]
     })) as number;
 
     return newCtx;

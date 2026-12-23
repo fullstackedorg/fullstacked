@@ -313,6 +313,7 @@ func endContext(ctx *types.Context) {
 	}
 
 	ctx.Frames.Close()
+	endLogs(ctx)
 
 	// crypto handles hold no resources outside of memory
 	ctx.CryptoMutex.Lock()

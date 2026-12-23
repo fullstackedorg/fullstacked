@@ -1,13 +1,23 @@
 import { Contexts } from "../@types/index.ts";
-import { Close, Find, Get, List, Reload, Watch } from "../@types/contexts.ts";
+import {
+    Close,
+    Find,
+    Get,
+    List,
+    ReadLogs,
+    Reload,
+    Watch,
+    WatchLogs
+} from "../@types/contexts.ts";
 import { Exit } from "../@types/router.ts";
 import { Core } from "../@types/index.ts";
+import type { LogEntry } from "../@types/index.ts";
 import type { ContextInfo } from "../@types/store.ts";
 import type { Duplex } from "../bridge/duplex.ts";
 import type { EventEmitter } from "../bridge/eventEmitter.ts";
 import path from "../path/index.ts";
 
-export type { ContextInfo };
+export type { ContextInfo, LogEntry };
 
 type ContextRef = number | Pick<ContextInfo, "id" | "serial">;
 
@@ -82,6 +92,78 @@ export async function reload(context: ContextRef): Promise<void> {
     });
 }
 
+export type LogOptions = {
+    /** only the entries after the one with this id */
+    after?: number;
+    /** only this level and the worse ones */
+    level?: "debug" | "log" | "info" | "warn" | "error";
+};
+
+function logsData(context: ContextRef, options?: LogOptions) {
+    return [
+        ...refData(context),
+        options?.after ?? 0,
+        ...(options?.level ? [options.level] : [])
+    ];
+}
+
+/**
+ * What the page of a context logged: its console, uncaught errors, failed
+ * requests, and where in the project's files. The last 1000 entries, until
+ * the context ends. They are kept from its start when it was run with `logs`,
+ * otherwise from the first time they are asked for.
+ */
+export async function logs(
+    context: ContextRef,
+    options?: LogOptions
+): Promise<LogEntry[]> {
+    return (await globalThis.fullstacked.bridge({
+        mod: Contexts,
+        fn: ReadLogs,
+        data: logsData(context, options)
+    })) as LogEntry[];
+}
+
+/**
+ * Calls `onEntries` with what `logs` returns, then with each new batch.
+ * `ended` resolves once the context ended, or `stop` was called.
+ */
+export async function watchLogs(
+    context: ContextRef,
+    onEntries: (entries: LogEntry[]) => void,
+    options?: LogOptions
+): Promise<{ stop(): void; ended: Promise<void> }> {
+    const duplex = (await globalThis.fullstacked.bridge({
+        mod: Contexts,
+        fn: WatchLogs,
+        data: logsData(context, options)
+    })) as Duplex;
+    const emitter = duplex.eventEmitter() as EventEmitter<{
+        entries: [LogEntry[]];
+    }>;
+    let stopped = false;
+    emitter.on("entries", (entries) => {
+        if (!stopped) onEntries(entries);
+    });
+    const ended = new Promise<void>((resolve) => duplex.on("close", resolve));
+    await duplex.open();
+    return {
+        stop() {
+            if (stopped) return;
+            stopped = true;
+            duplex.end();
+        },
+        ended
+    };
+}
+
+/** An entry as a line of text: its time, its level, its text and its source. */
+export function formatLog(entry: LogEntry): string {
+    const time = new Date(entry.time).toTimeString().slice(0, 8);
+    const source = entry.source ? `  (${entry.source})` : "";
+    return `${time} ${entry.level.padEnd(5)} ${entry.text}${source}`;
+}
+
 /**
  * Brings the window of a running context to the front, and opens one for a
  * context that has none. Rejects where the host can't focus a window (the
@@ -126,6 +208,7 @@ export async function watchControl() {
         const emitter = duplex.eventEmitter() as EventEmitter<{
             exit: [];
             reload: [];
+            logs: [];
         }>;
         emitter.on("exit", () => {
             if (globalThis.fullstacked.exit) {
@@ -137,6 +220,12 @@ export async function watchControl() {
         emitter.on("reload", () => {
             globalThis.location?.reload();
         });
+        // its logs are asked for: they are kept from now on
+        emitter.on("logs", () => {
+            const script = document.createElement("script");
+            script.src = "/@fullstacked/logs.js";
+            document.head.append(script);
+        });
         await duplex.open();
     } catch (e) {
         globalThis.fullstacked.controlStream = false;
@@ -144,6 +233,17 @@ export async function watchControl() {
     }
 }
 
-const contexts = { list, find, get, close, reload, focus, exit };
+const contexts = {
+    list,
+    find,
+    get,
+    logs,
+    watchLogs,
+    formatLog,
+    close,
+    reload,
+    focus,
+    exit
+};
 
 export default contexts;

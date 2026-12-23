@@ -88,6 +88,8 @@ type FullStacked = {
     focus?: (ctx: number) => Promise<boolean>;
     // the page watches its control stream (see contexts/index.ts)
     controlStream?: boolean;
+    // the page's logs are kept (core/internal/logs/script.js)
+    logs?: { wrapFetch(fetch: typeof fetchCore): typeof fetchCore };
 };
 
 globalThis.__dirname = "/";
@@ -197,7 +199,8 @@ async function init() {
     }
     globalThis.fullstacked.onStreamData = onStreamData;
 
-    globalThis.fetch = fetchCore;
+    globalThis.fetch =
+        globalThis.fullstacked.logs?.wrapFetch(fetchCore) ?? fetchCore;
 
     if (typeof window !== "undefined" || !globalThis.process?.versions?.node) {
         globalThis.WebSocket = WebSocketCore as any;

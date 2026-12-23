@@ -15,6 +15,7 @@ import (
 	"fullstackedorg/fullstacked/internal/fs"
 	"fullstackedorg/fullstacked/internal/git"
 	"fullstackedorg/fullstacked/internal/links"
+	"fullstackedorg/fullstacked/internal/logs"
 	"fullstackedorg/fullstacked/internal/net"
 	"fullstackedorg/fullstacked/internal/os"
 	"fullstackedorg/fullstacked/internal/packages"
@@ -30,6 +31,7 @@ import (
 	"fullstackedorg/fullstacked/internal/websocket"
 	"fullstackedorg/fullstacked/internal/zlib"
 	"fullstackedorg/fullstacked/types"
+	stdos "os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -259,6 +261,23 @@ func Switch(
 					bundle.RunTransform(ctx, newCtx.Directories.Root)
 				}
 			}
+		}
+
+		// the page's logs are kept from its start (package logs), also in the
+		// file named, in the caller's root
+		if len(data) > 4 && data[4].Type == types.STRING {
+			newCtx, ok := store.GetContext(id)
+			if !ok {
+				return errors.New("run: the context ended")
+			}
+			var file *stdos.File
+			if name := data[4].Data.(string); name != "" {
+				if file, err = logs.OpenFile(ctx, name); err != nil {
+					store.CloseContext(types.ContextRef{Id: id, Serial: newCtx.Serial}, false)
+					return err
+				}
+			}
+			store.KeepLogs(newCtx, file)
 		}
 
 		if len(data) > 1 && data[1].Type == types.OBJECT {

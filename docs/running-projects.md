@@ -37,6 +37,28 @@ reload <id>
 
 Reloads the project's page in place, like a browser reload: same id, same window. Nothing is built: a bundled project loads its last build again (run `bundle <dir>` first to pick up edits), while a project run in transform mode picks up its edited files on reload, as always. As with any page reload, the project's plugins and streams start over. The projects it ran keep running, without a parent.
 
+## logs
+
+```text
+logs [-f|--follow] [--level <level>] [--json] <id>
+```
+
+Prints what the project's page logged, with where it comes from in your files:
+
+```text
+$ logs 2 --level warn
+14:02:11 warn  3 items without a price  (src/cart.ts:41)
+14:02:13 error GET https://api.example.com/orders: 500  (src/orders.ts:12)
+14:02:13 error Uncaught TypeError: orders.map is not a function
+    at show (src/orders.ts:18)  (src/orders.ts:18)
+```
+
+- Logs are kept from the project's start with `run --logs` (or `fullstacked --logs <directory>`), otherwise from the first time you ask for them. By default they are only in the webview's devtools.
+- `-f` goes on with the ones that come, until Ctrl+C. `--level` is `debug`, `log`, `info`, `warn` or `error`: that one and worse. `--json` prints one entry in JSON on each line.
+- In a conversation with an [agent](cli.md#coding-agents-fullstacked-agent), `/logs <id>` attaches them to your next message.
+
+See [`contexts.logs`](api/contexts.md#logs) for what is kept and how secrets are hidden.
+
 ## kill
 
 ```text
@@ -61,4 +83,4 @@ Opening a pin or a pinned project's link never starts it twice: the running proj
 
 ## From code
 
-The same operations are [`fullstacked/contexts`](api/contexts.md): `list`, `find`, `focus`, `reload`, `close` and `exit`.
+The same operations are [`fullstacked/contexts`](api/contexts.md): `list`, `find`, `focus`, `reload`, `logs`, `close` and `exit`.

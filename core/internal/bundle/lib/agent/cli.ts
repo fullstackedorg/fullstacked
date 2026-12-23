@@ -26,7 +26,9 @@ import {
     type Terminal
 } from "./terminal.ts";
 import { View } from "./view.ts";
+import contexts from "../contexts/index.ts";
 import fs from "../fs/index.ts";
+import { messageOf } from "../fullstacked/command.ts";
 import type { Computer } from "../fullstacked/command.ts";
 import os from "../os/index.ts";
 
@@ -71,8 +73,9 @@ Options of connect:
   --file <file>         a file to send with -p, one option for each
 
 In a conversation: /file <file> attaches a file to your next message (drop it
-in the terminal for its path), /mode [mode] lists or switches the modes, /quit
-leaves it (the agent goes on, connect comes back to it). Ctrl+C ends the
+in the terminal for its path), /logs <id> attaches what a project logged that
+runs in this shell (ps lists them), /mode [mode] lists or switches the modes,
+/quit leaves it (the agent goes on, connect comes back to it). Ctrl+C ends the
 agent's turn.`;
 
 export type AgentOptions = {
@@ -634,16 +637,16 @@ async function converse(
 
     // the files of the next message, on the agent's computer already
     let attached: string[] = [];
-    const attach = async (typed: string) => {
+    const attach = async (typed: string, read = readAttached) => {
         try {
-            const file = await readAttached(typed, options.computer);
+            const file = await read(typed, options.computer);
             attached.push(await upload(agent, thread.id, file, terminal));
             if (once === undefined) {
                 view.line(gray(`${file.name} goes with your next message`));
             }
             return true;
         } catch (e: any) {
-            view.line(red(e.message));
+            view.line(red(messageOf(e)));
             return false;
         }
     };
@@ -727,6 +730,10 @@ async function converse(
             else view.line("which one? /file <file>");
             continue;
         }
+        if (/^\/logs(\s|$)/.test(text)) {
+            await attach(text.slice(5).trim(), readLogs);
+            continue;
+        }
         if (/^\/mode(\s|$)/.test(text)) {
             await switchMode(agent, thread.id, view, text.split(/\s+/)[1]);
             continue;
@@ -756,6 +763,27 @@ async function readAttached(
     } catch {
         throw new Error(`${file} can't be read`);
     }
+}
+
+/** What a running project logged, as a file. */
+async function readLogs(typed: string): Promise<LocalFile> {
+    if (!/^\d+$/.test(typed)) throw new Error("which one? /logs <id>");
+    const { id, directory, logs } = await contexts.get(Number(typed));
+    const entries = await contexts.logs(id);
+    if (!entries.length) {
+        throw new Error(
+            logs
+                ? `${id} logged nothing yet`
+                : `The logs of ${id} are kept from now on: try again after the problem`
+        );
+    }
+    const name = directory.split("/").pop() || "project";
+    return {
+        name: `${name} logs.txt`,
+        data: new TextEncoder().encode(
+            entries.map((entry) => contexts.formatLog(entry)).join("\n") + "\n"
+        )
+    };
 }
 
 /** Sends it to the agent's computer: its id there. */

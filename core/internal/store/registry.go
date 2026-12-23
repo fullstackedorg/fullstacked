@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fullstackedorg/fullstacked/internal/path"
 	"fullstackedorg/fullstacked/types"
+	"maps"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -125,6 +127,8 @@ type ContextInfo struct {
 	Window    bool `json:"window"`
 	Safe      bool `json:"safe"`
 	Transform bool `json:"transform"`
+	// its logs are kept (Contexts.ReadLogs)
+	Logs bool `json:"logs"`
 	// the context that asks
 	Self bool `json:"self"`
 }
@@ -165,6 +169,7 @@ func ListContexts(caller *types.Context) []ContextInfo {
 			Window:    ctx.ControlStreamId != 0,
 			Safe:      ctx.Safe,
 			Transform: ctx.Transform,
+			Logs:      ctx.Logs != nil,
 			Self:      ctx == caller,
 		}
 		if ctx.Parent != nil {
@@ -314,4 +319,51 @@ func sendControl(ctx *types.Context, event string) bool {
 	}
 	StreamEvent(ctx, streamId, event, nil, false)
 	return true
+}
+
+// KeepLogs has ctx keep its page's logs from now on, also in file when there
+// is one. Its page, if it is open already, starts to send them.
+func KeepLogs(ctx *types.Context, file *os.File) *types.Logs {
+	ctxMutex.Lock()
+	logs := ctx.Logs
+	if logs == nil {
+		logs = &types.Logs{Readers: map[uint64]types.LogReader{}, File: file}
+		ctx.Logs = logs
+		defer sendControl(ctx, "logs")
+	}
+	ctxMutex.Unlock()
+	return logs
+}
+
+// LogsOf is what ctx keeps of its page's logs, nil when it keeps none
+func LogsOf(ctx *types.Context) *types.Logs {
+	ctxMutex.Lock()
+	defer ctxMutex.Unlock()
+	return ctx.Logs
+}
+
+// Environment is a copy of the environment of ctx
+func Environment(ctx *types.Context) map[string]string {
+	ctxMutex.Lock()
+	defer ctxMutex.Unlock()
+	return maps.Clone(ctx.Env)
+}
+
+// endLogs tells the readers of the logs of ctx that it ended
+func endLogs(ctx *types.Context) {
+	logs := LogsOf(ctx)
+	if logs == nil {
+		return
+	}
+	logs.Mutex.Lock()
+	readers := logs.Readers
+	logs.Readers = map[uint64]types.LogReader{}
+	logs.Ended = true
+	if logs.File != nil {
+		logs.File.Close()
+	}
+	logs.Mutex.Unlock()
+	for _, reader := range readers {
+		reader.End()
+	}
 }

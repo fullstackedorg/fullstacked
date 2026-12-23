@@ -2,6 +2,7 @@ package types
 
 import (
 	"fullstackedorg/fullstacked/internal/frames"
+	"os"
 	"sync"
 	"time"
 )
@@ -211,6 +212,9 @@ type Context struct {
 	// (see bundle/transform.go). Chosen at run(), bundle mode otherwise.
 	Transform bool
 
+	// what the page logs, nil unless kept (see package logs)
+	Logs *Logs
+
 	// opened with startSafe or run({ safe: true }): a lookup by directory
 	// never finds it (see store.FindContexts)
 	Safe bool
@@ -259,6 +263,45 @@ type FirstPaint struct {
 	Served   bool // the context answered its first page
 	Open     chan struct{}
 	Released bool
+}
+
+// LogEntry is one line of a context's logs (see package logs)
+type LogEntry struct {
+	// 1, 2, 3... in the context
+	Id uint64 `json:"id"`
+	// milliseconds since 1970
+	Time int64 `json:"time"`
+	// debug, log, info, warn or error
+	Level string `json:"level"`
+	// console, error (uncaught), request (failed), resource (one that didn't
+	// load), load (the page loaded, again after a reload)
+	Kind string `json:"kind"`
+	Text string `json:"text"`
+	// where, in the project: src/app.ts:12, or src/app.ts alone
+	Source string `json:"source,omitempty"`
+	// that line's code, as it ran
+	Code string `json:"code,omitempty"`
+}
+
+// Logs is what a context keeps of its page's logs
+type Logs struct {
+	Mutex   sync.Mutex
+	Entries []LogEntry
+	// bytes of Entries
+	Size   int
+	LastId uint64
+	// called with each new batch, by reader's number
+	Readers    map[uint64]LogReader
+	NextReader uint64
+	// also written to this file, one entry in JSON on each line
+	File  *os.File
+	Ended bool
+}
+
+type LogReader struct {
+	Entries func([]LogEntry)
+	// the context ended
+	End func()
 }
 
 type PendingDeepLink struct {

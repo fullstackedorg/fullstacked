@@ -39,6 +39,7 @@ let tests = [
     "./transform/index.ts",
     "./run/index.ts",
     "./contexts/index.ts",
+    "./logs/index.ts",
     "./pin/index.ts",
     "./agent/index.ts",
     "./typescript/index.ts",
