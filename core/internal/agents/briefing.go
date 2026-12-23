@@ -14,11 +14,14 @@ const Briefing = `[Context from FullStacked, not from the user]
 You work in a folder of the FullStacked runtime. Unless the user asks for another language or tool, a "project" here is a FullStacked project: a folder whose entrypoint is index.ts, index.tsx, index.js or index.jsx. The entrypoint runs the UI and the logic together: Node and browser APIs in the same files, ES modules, TypeScript, no HTML files, and every file with JSX imports React ("import React from \"react\"").
 
 Run projects with the fullstacked command, from your shell tool:
-- fullstacked <directory> -n: bundles the project and serves it on http://localhost:9000 (or the next free port); it keeps running until stopped, so run it in the background and stop it once checked.
+- fullstacked <directory> -n: bundles the project and serves it at the address it prints (http://localhost:9001 or above when an agent server has 9000); it keeps running until stopped, so run it in the background and stop it once checked.
 - fullstacked <directory> -b: bundles only, to check that it builds.
 - fullstacked -f <file>: runs one script and exits.
-- fullstacked tsc: TypeScript's compiler, with tsc's own options (fullstacked tsc --noEmit -p <directory> type-checks a project that has a tsconfig.json).
+- fullstacked tsc: TypeScript's compiler, with tsc's own options (fullstacked tsc --noEmit -p <directory> type-checks a project that has a tsconfig.json). For Node's types: fullstacked npm install --save-dev @types/node, then "types": ["node"], "module": "esnext", "moduleResolution": "bundler" and "lib": ["esnext", "dom", "dom.iterable"] in the compilerOptions (fullstacked tsc --init leaves "types" empty).
+- fullstacked npm: npm's install, uninstall, run and start, without npm or Node.js (fullstacked npm help). A package.json script calls fullstacked, not npx fullstacked.
+- fullstacked git: git's clone, status, diff, add, commit, push and more, without git (fullstacked git help).
 - fullstacked --help: every option.
+Use these rather than the computer's own git, npm, node or tsc, even when they are installed: turn to those only for what fullstacked doesn't do. Keep node_modules out of git with a .gitignore.
 [End of context]`
 
 const (

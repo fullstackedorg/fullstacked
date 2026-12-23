@@ -26,6 +26,7 @@ import {
     type Terminal
 } from "./terminal.ts";
 import { View } from "./view.ts";
+import type { Computer } from "../fullstacked/command.ts";
 
 // `fullstacked agent`: the same commands in the CLI and in the apps' shell
 // (docs/architecture.md#agents). An app has no agent of its own: it connects
@@ -73,6 +74,8 @@ export type AgentOptions = {
     stdio?: any[];
     /** the command is cancelled (Ctrl+C in a shell) */
     signal?: AbortSignal;
+    /** the CLI's own: an app serves no agent */
+    computer?: Computer;
     /** bundles and imports a plugin's file */
     load: (file: string) => Promise<any>;
 };
@@ -400,6 +403,7 @@ async function runServe({ terminal, positionals, flags, options }: Context) {
         host,
         port,
         plugin,
+        path: options.computer?.bin(),
         onLog: (line) =>
             print(`${gray(new Date().toLocaleTimeString())} ${line}`)
     });

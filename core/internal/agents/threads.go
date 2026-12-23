@@ -84,8 +84,11 @@ func folderId(folder string) string {
 	return hex.EncodeToString(sum[:6])
 }
 
-func openThreads(folder string) (*threads, error) {
-	t := &threads{folder: folder, start: startHarness, list: map[string]*thread{}}
+func openThreads(folder string, path string) (*threads, error) {
+	start := func(harness, root, load, mode string) (*Session, error) {
+		return startHarness(harness, root, load, mode, path)
+	}
+	t := &threads{folder: folder, start: start, list: map[string]*thread{}}
 	saved := []savedThread{}
 	if err := readConfig(t.file(), &saved); err != nil {
 		return nil, fmt.Errorf("the saved threads can't be read: %w", err)
@@ -112,7 +115,8 @@ func (t *threads) save() error {
 	return writeConfig(t.file(), saved)
 }
 
-func startHarness(harness, root, load, mode string) (*Session, error) {
+// startHarness gives the harness, and what it runs, the programs of path first
+func startHarness(harness, root, load, mode, path string) (*Session, error) {
 	e, ok := Harness(harness)
 	if !ok {
 		return nil, fmt.Errorf("no harness %s", harness)
@@ -120,6 +124,9 @@ func startHarness(harness, root, load, mode string) (*Session, error) {
 	spec, err := Command(e)
 	if err != nil {
 		return nil, err
+	}
+	if path != "" {
+		spec.Env = append(spec.Env, "PATH="+path+string(os.PathListSeparator)+os.Getenv("PATH"))
 	}
 	if mode == "" {
 		mode = e.Mode

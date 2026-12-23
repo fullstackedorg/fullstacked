@@ -11,6 +11,10 @@ The [CLI](../cli.md) as a function. The npm `fullstacked` command, the app shell
 ```ts
 execute(command: string | string[], opts?: {
     stdio?: any[];         // [stdin, stdout, stderr]: objects with writeln() or write(); default: console
+    scripts?: {            // runs package.json's scripts for "fullstacked npm run"; default: only the CLI can
+        commands(project: string): string[];
+        run(line: string, project: string): Promise<number>; // the exit code
+    };
     keepGlobals?: boolean; // for --file: the script owns the process, keep the core WebSocket and window globals
 }): Promise<number>        // exit code: 0 or 1, or tsc's
 ```

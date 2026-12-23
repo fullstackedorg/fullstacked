@@ -143,6 +143,8 @@ export type LineOptions = {
     /** stops reading: resolves undefined, `onAbort` gets what was typed */
     signal?: AbortSignal;
     onAbort?: (typed: string) => void;
+    /** a password: nothing is shown as it is typed */
+    hidden?: boolean;
 };
 
 /**
@@ -174,12 +176,13 @@ export function readLine(
         };
         const draw = () => {
             const columns = terminal.columns();
-            const end = position(prompt + chars.join(""), columns);
+            const shown = options.hidden ? [] : chars;
+            const end = position(prompt + shown.join(""), columns);
             const at = position(
-                prompt + chars.slice(0, cursor).join(""),
+                prompt + shown.slice(0, cursor).join(""),
                 columns
             );
-            let out = erase() + prompt + chars.join("");
+            let out = erase() + prompt + shown.join("");
             // at the last column a terminal waits to wrap: it does now
             if (end.column === 0 && end.wrapped) out += " \r";
             if (end.row > at.row) out += `\x1b[${end.row - at.row}A`;

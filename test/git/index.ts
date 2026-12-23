@@ -53,6 +53,8 @@ suite("git - e2e", () => {
     test("clone - empty", async () => {
         await cloneRepository("empty");
         assert.deepEqual([".git"], fs.readdirSync(testDirectory));
+        // the branch the server's HEAD names
+        assert.equal((await git.status(testDirectory)).head.branch, "main");
     });
 
     test("clone - error", async () => {

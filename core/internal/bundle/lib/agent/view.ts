@@ -28,6 +28,12 @@ type Request = {
 // what a thread's history shows of its past when a client joins it
 const HISTORY_LINES = 60;
 
+/** A tool's title on one line: a whole script may be the command it runs */
+function brief(title: string) {
+    const line = title.trim().replace(/\s+/g, " ");
+    return line.length > 160 ? `${line.slice(0, 160)}…` : line;
+}
+
 /**
  * Shows a thread in a terminal and knows where it is at: working, asking, or
  * waiting for a prompt. It never reads the keyboard by itself, the
@@ -240,15 +246,22 @@ export class View implements FollowHandlers {
                 return;
             case "tool_call":
                 this.tools.set(update.toolCallId, update.title);
-                this.line(gray(`• ${update.title ?? update.kind ?? "tool"}`));
+                this.line(
+                    gray(`• ${brief(update.title ?? update.kind ?? "tool")}`)
+                );
                 this.diffs(update.content);
                 return;
             case "tool_call_update": {
                 const { toolCallId, title, status, content } = update;
-                if (title) this.tools.set(toolCallId, title);
+                const before = this.tools.get(toolCallId);
+                if (title && title !== before) {
+                    // a harness names the tool first, then what it does
+                    this.tools.set(toolCallId, title);
+                    this.line(gray(`  ${brief(title)}`));
+                }
                 if (status === "failed") {
                     const name = this.tools.get(toolCallId) ?? "tool";
-                    this.line(red(`  ✗ ${name}`));
+                    this.line(red(`  ✗ ${brief(name)}`));
                 }
                 this.diffs(content);
                 return;

@@ -330,7 +330,7 @@ func TestLFSDownload(t *testing.T) {
 	ctx, stream := mockStreamContext(t, localDir)
 	model := filepath.Join(localDir, "assets", "model.bin")
 
-	s, err := clone(ctx, remoteDir, localDir, "", nil)
+	s, err := clone(ctx, remoteDir, localDir, "", nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -458,7 +458,7 @@ func TestLFSMissingObject(t *testing.T) {
 	ctx, stream := mockStreamContext(t, localDir)
 	model := filepath.Join(localDir, "assets", "model.bin")
 
-	s, err := clone(ctx, remoteDir, localDir, "", nil)
+	s, err := clone(ctx, remoteDir, localDir, "", nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -498,12 +498,15 @@ func TestLFSPrivateServer(t *testing.T) {
 	ctx, stream := mockStreamContext(t, localDir)
 	model := filepath.Join(localDir, "assets", "model.bin")
 
-	// without credentials, and no git-auth plugin to ask
-	s, err := clone(ctx, remoteDir, localDir, "", nil)
+	// without credentials: none saved, and no git-auth plugin to ask
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("AppData", t.TempDir())
+	s, err := clone(ctx, remoteDir, localDir, "", nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := runStream(t, ctx, stream, s); err == nil || !strings.Contains(err.Error(), "no git auth plugins") {
+	if err := runStream(t, ctx, stream, s); err == nil || !strings.Contains(err.Error(), "authentication required") {
 		t.Fatalf("clone from a private LFS server without credentials: got %v", err)
 	}
 	if got := readTestFile(t, model); got != string(lfsPointerOf(content).bytes()) {
@@ -538,7 +541,7 @@ func TestLFSPrivateServer(t *testing.T) {
 	if _, err := commit(nil, localDir, "v2", GitAuthor{Name: "Test", Email: "test@example.com"}); err != nil {
 		t.Fatal(err)
 	}
-	s, _ = push(ctx, localDir, "")
+	s, _ = push(ctx, localDir, "", "")
 	if err := runStream(t, ctx, stream, s); err != nil {
 		t.Fatalf("push with credentials: %v", err)
 	}
@@ -596,7 +599,7 @@ func TestLFSUpload(t *testing.T) {
 
 	localDir := filepath.Join(t.TempDir(), "clone")
 	ctx, stream := mockStreamContext(t, localDir)
-	s, _ := clone(ctx, remoteDir, localDir, "", nil)
+	s, _ := clone(ctx, remoteDir, localDir, "", nil, false)
 	if err := runStream(t, ctx, stream, s); err != nil {
 		t.Fatalf("clone: %v", err)
 	}
@@ -621,7 +624,7 @@ func TestLFSUpload(t *testing.T) {
 		}
 	}
 
-	s, err := push(ctx, localDir, "")
+	s, err := push(ctx, localDir, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -637,7 +640,7 @@ func TestLFSUpload(t *testing.T) {
 	}
 
 	// nothing new: nothing uploads
-	s, _ = push(ctx, localDir, "")
+	s, _ = push(ctx, localDir, "", "")
 	if err := runStream(t, ctx, stream, s); err != nil {
 		t.Fatalf("second push: %v", err)
 	}
@@ -646,7 +649,7 @@ func TestLFSUpload(t *testing.T) {
 	}
 
 	otherDir := filepath.Join(t.TempDir(), "other")
-	s, _ = clone(ctx, remoteDir, otherDir, "", nil)
+	s, _ = clone(ctx, remoteDir, otherDir, "", nil, false)
 	if err := runStream(t, ctx, stream, s); err != nil {
 		t.Fatalf("clone of the pushed commit: %v", err)
 	}
@@ -722,7 +725,7 @@ func TestLFSIndexMatchesGit(t *testing.T) {
 
 	localDir := filepath.Join(t.TempDir(), "clone")
 	ctx, stream := mockStreamContext(t, localDir)
-	s, _ := clone(ctx, remoteDir, localDir, "", nil)
+	s, _ := clone(ctx, remoteDir, localDir, "", nil, false)
 	if err := runStream(t, ctx, stream, s); err != nil {
 		t.Fatalf("clone: %v", err)
 	}

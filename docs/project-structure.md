@@ -176,7 +176,7 @@ A project that needs a build setup FullStacked doesn't run (other esbuild option
 }
 ```
 
-- **On a device**, the app's shell installs with `npm install` (or `npm i <pkg>`, `npm uninstall`, `npm audit`), which uses the core's [package installer](api/packages.md). `npm run <script>` and `npm start` run `package.json` scripts in the shell, with their `pre` hooks.
+- **On a device**, the app's shell installs with `npm install` (or `npm i <pkg>`, `npm uninstall`, `npm audit`), which uses the core's [package installer](api/packages.md). `npm run <script>` and `npm start` run `package.json` scripts in the shell, with their `pre` and `post` hooks. It is the CLI's [`fullstacked npm`](cli.md#packages-and-scripts-fullstacked-npm), whose scripts run the shell's own commands.
 - **On a desktop**, plain `npm install` works just as well. The output is the same `node_modules` layout and lockfile.
 
 Install scripts (`postinstall`, …) don't run, and native addons (`*.node`) can't load. Packages that are pure JavaScript, or that have a browser build, work. See [Node.js compatibility](node/index.md) for the built-ins those packages can use.

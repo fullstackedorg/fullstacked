@@ -109,6 +109,40 @@ It writes only in the current directory and below: an `--outDir` above it is an 
 
 A folder named `tsc` is still a project: `fullstacked ./tsc`.
 
+## Git: fullstacked git
+
+```bash
+fullstacked git clone https://github.com/fullstackedorg/demo.git
+```
+
+`fullstacked git` is the core's [git](api/git.md) behind git's own commands and options, for a computer without git. `fullstacked git help` lists them: `init`, `clone`, `status`, `add`, `restore`, `commit`, `log`, `show`, `diff`, `branch`, `checkout`, `switch`, `merge`, `reset`, `fetch`, `pull`, `push`, `remote`, `config`, `submodule update`, `tag`, `lfs` (`track`, `untrack`, `ls-files`) and `rev-parse`. A command or an option that isn't there is an error, never ignored. The differences with git:
+
+- `origin` is the only remote, over `https://`: there is no SSH.
+- `merge` and `pull` only fast-forward, and there is no `rebase` or `stash`. `tag` only lists.
+- `log` prints the last 20 commits, unless `-n` says otherwise.
+- `restore` refuses a file that also has staged changes: `--staged --worktree` drops both.
+
+When a host asks for a sign-in, the command asks for a username and a password (often a token) in a terminal, then offers to save them, in `fullstacked/git-credentials` of your config folder, that only you can read. Without a terminal, as when an agent runs it, it uses what was saved, or fails and says so.
+
+In the app's shell, `git` is short for `fullstacked git`. The shell signs in its own way, GitHub's device flow included, and `git config` has no `--global` there.
+
+## Packages and scripts: fullstacked npm
+
+```bash
+fullstacked npm install
+fullstacked npm start
+```
+
+`fullstacked npm` is the core's [packages](api/packages.md) behind npm's own commands, for a computer without Node.js nor npm: `install`, `ci`, `uninstall`, `audit`, `init`, `run`, `start`, `test` and `exec`. Installing runs no script of the packages (`postinstall`).
+
+Scripts run in the computer's shell, with the commands of the installed packages. `fullstacked` is the CLI that runs them, and `node`, `npm` and `npx` are the computer's when it has them, else the CLI's.
+
+`npx fullstacked` is deprecated: FullStacked is no longer published on npm, so `npx` can run an old version. Write `fullstacked` in the scripts, which is always the CLI that runs them. `fullstacked npm run` still runs the old ones, with a warning.
+
+In the app's shell, `npm` is short for `fullstacked npm`: the scripts run in that shell, with its own commands.
+
+`fullstacked git` and `fullstacked npm` work from any folder. On Windows, their paths are on the current drive.
+
 ## Coding agents: fullstacked agent
 
 _In development._ `fullstacked agent` runs coding agents (Claude Code, Codex, Antigravity, OpenCode…) on a computer, with your own subscriptions, and reaches them from any other FullStacked: another terminal, or the shell of the app.
@@ -121,6 +155,8 @@ fullstacked agent serve
 ```
 
 `setup` names the agent, picks its projects folder, and signs in the harnesses it finds. Install at least one from its provider, nothing else is needed: `setup` shows each provider's page, and fetches the small adapter Claude Code and Codex need to work with FullStacked. `serve` runs the agent at `http://localhost:9000` (or the next free port) until you stop it.
+
+The harnesses find this very `fullstacked` first, with its `git`, `npm` and `tsc`: the computer needs none of them. [A container](docker.md) can be that computer.
 
 From another terminal, or the app's shell:
 

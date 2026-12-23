@@ -25,6 +25,7 @@ import (
 
 	"github.com/go-git/go-billy/v6"
 	git "github.com/go-git/go-git/v6"
+	"github.com/go-git/go-git/v6/plumbing"
 	"github.com/go-git/go-git/v6/plumbing/cache"
 	"github.com/go-git/go-git/v6/plumbing/client"
 	"github.com/go-git/go-git/v6/plumbing/transport"
@@ -520,8 +521,8 @@ func CustomCloneContext(cloneCtx context.Context, ctx *types.Context, path strin
 	s := filesystem.NewStorage(dot, cache.NewObjectLRUDefault())
 	r, err := git.CloneContext(cloneCtx, s, wt, o)
 	if err != nil {
-		if o.AllowEmptyRepo && errors.Is(err, transport.ErrEmptyRemoteRepository) {
-			return r, nil
+		if r != nil && o.AllowEmptyRepo && errors.Is(err, transport.ErrEmptyRemoteRepository) {
+			return r, startOnMain(r)
 		}
 		if r != nil {
 			_ = r.Close()
@@ -536,7 +537,16 @@ func CustomCloneContext(cloneCtx context.Context, ctx *types.Context, path strin
 		return nil, err
 	}
 
-	return r, nil
+	return r, startOnMain(r)
+}
+
+// startOnMain names the first branch of an empty clone like init does: go-git
+// leaves it on master, and the git hosts' new repositories expect main.
+func startOnMain(r *git.Repository) error {
+	if _, err := r.Head(); !errors.Is(err, plumbing.ErrReferenceNotFound) {
+		return err
+	}
+	return r.Storer.SetReference(plumbing.NewSymbolicReference(plumbing.HEAD, plumbing.Main))
 }
 
 func checkTargetDirIsEmpty(path string) (bool, error) {

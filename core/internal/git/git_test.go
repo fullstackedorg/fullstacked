@@ -147,7 +147,7 @@ func TestPullPushAlreadyUpToDate(t *testing.T) {
 	ctx.StreamsMutex.Unlock()
 
 	// 6. Test Push (already up to date).
-	pushStream, err := push(ctx, localDir, "")
+	pushStream, err := push(ctx, localDir, "", "")
 	if err != nil {
 		t.Fatalf("push failed to initialize: %v", err)
 	}

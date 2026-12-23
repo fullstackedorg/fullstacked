@@ -41,6 +41,8 @@ type ServeOptions struct {
 	Port int `json:"port"`
 	// a plugin decides who connects
 	Plugin bool `json:"plugin"`
+	// a folder with the CLI's own `fullstacked`: the harnesses find it first
+	Path string `json:"path"`
 }
 
 // ServerInfo is what the server answers to GET /: enough to tell it is an
@@ -133,7 +135,7 @@ func StartServer(
 		return nil, fmt.Errorf("the agent of %s already runs at %s", folder, url)
 	}
 
-	threads, err := openThreads(folder)
+	threads, err := openThreads(folder, options.Path)
 	if err != nil {
 		return nil, err
 	}
@@ -313,7 +315,7 @@ func reachableHost(host string) string {
 func (s *Server) Addresses(host string) []string {
 	urls := []string{}
 	ip := net.ParseIP(host)
-	if ip == nil || !ip.IsUnspecified() {
+	if ip == nil || !ip.IsUnspecified() || inContainer() {
 		return urls
 	}
 	addresses, _ := net.InterfaceAddrs()
@@ -324,6 +326,17 @@ func (s *Server) Addresses(host string) []string {
 		}
 	}
 	return urls
+}
+
+// inContainer: its addresses are its own network's, other computers reach the
+// port it publishes
+func inContainer() bool {
+	for _, file := range []string{"/.dockerenv", "/run/.containerenv"} {
+		if _, err := os.Stat(file); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // how many ports a client looks at from ServerPort for this computer's agent

@@ -280,6 +280,8 @@ export type ServeOptions = {
     /** the first port tried: 9000 by default */
     port?: number;
     plugin?: AgentPlugin;
+    /** a folder of programs the harnesses find before the PATH's */
+    path?: string;
     /** a line for each connection and thread */
     onLog?: (line: string) => void;
 };

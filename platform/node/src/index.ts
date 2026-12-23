@@ -2,6 +2,8 @@ import "../../../core/internal/bundle/lib/fullstacked/index.ts";
 import module from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { chdir } from "../../../core/internal/bundle/lib/process/index.ts";
+import { wholeDisk } from "./args.ts";
 import { load } from "./core.ts";
 import {
     type CreateWebViewOpts,
@@ -50,7 +52,9 @@ const forcefullyExit = () => {
     process.on(signal, forcefullyExit);
 });
 
-const ctxId = core.start(process.cwd(), process.cwd());
+const folder = process.cwd();
+const root = wholeDisk ? path.parse(folder).root : folder;
+const ctxId = core.start(root, folder);
 globalThis.bridge = {
     ctxId,
     Sync: (payload: ArrayBuffer) => core.call(ctxId, payload),
@@ -58,6 +62,7 @@ globalThis.bridge = {
     // a link as if the OS opened it (tests: the CLI gets none from the OS)
     openURL: (link: string) => core.openURL(link)
 };
+if (wholeDisk) chdir("/" + path.relative(root, folder));
 
 export async function createWebView(ctx: number, opts?: CreateWebViewOpts) {
     const webview = await createWebViewWithCore(core, ctx, {

@@ -68,7 +68,7 @@ func TestSubmodules(t *testing.T) {
 		return err == nil
 	}
 
-	s, err := clone(ctx, topRemote, localDir, "", nil)
+	s, err := clone(ctx, topRemote, localDir, "", nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}

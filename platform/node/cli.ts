@@ -1,18 +1,11 @@
-import path from "node:path";
 import fullstacked, {
+    isCommand,
     splitFileArgs
 } from "../../core/internal/bundle/lib/fullstacked/index.ts";
+import { args } from "./src/args.ts";
+import { computer } from "./src/computer.ts";
 import { isServing, keepRunning, stop } from "./src/index.ts";
 
-// `node index.ts fullstacked <args>` is `fullstacked <args>` too; an npm bin
-// link is named fullstacked itself, its first argument is never the command
-const args = process.argv.slice(2);
-if (
-    args[0] === "fullstacked" &&
-    path.basename(process.argv[1]) !== "fullstacked"
-) {
-    args.shift();
-}
 const command = ["fullstacked", ...args];
 
 // only the CLI's own options count: the arguments after `-f <file>` are the
@@ -21,7 +14,7 @@ const { cliArgs } = splitFileArgs(args);
 const matches = (args: string[]) =>
     !!cliArgs.find((arg) => args.find((flag) => arg.startsWith(flag)));
 // these commands have their own options
-const ownOptions = args[0] === "agent" || args[0] === "tsc";
+const ownOptions = isCommand(args[0]);
 const runsFile = !ownOptions && matches(["-f", "--file"]);
 
 // -n, --no-open on Node serves without opening the browser (see
@@ -33,7 +26,8 @@ const argv =
         : command.filter((arg) => !noOpenArgs.includes(arg));
 
 const code = await fullstacked.execute(argv, {
-    keepGlobals: runsFile
+    keepGlobals: runsFile,
+    computer
 });
 
 if (typeof code === "number" && code !== 0) {

@@ -150,5 +150,17 @@ if [ "$modify_path" = 1 ]; then
     echo "Open a new terminal to use fullstacked, or run: $line"
 fi
 
-# 6. Check
-"$bin/fullstacked" --version
+# 6. Check. A minimal Linux (a container) may miss a library of the CLI's Node.js.
+if ! "$bin/fullstacked" --version; then
+    if [ "$os" = linux ] && ! "$dir/versions/$version/lib/node/node" --version >/dev/null 2>&1; then
+        if command -v apt-get >/dev/null; then
+            install="apt-get install libatomic1"
+        elif command -v dnf >/dev/null; then
+            install="dnf install libatomic"
+        else
+            install="your package manager"
+        fi
+        fail "a library that Node.js needs is missing. If it is libatomic, install it with: $install"
+    fi
+    fail "fullstacked is installed but doesn't start"
+fi

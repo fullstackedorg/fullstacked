@@ -18,6 +18,9 @@ import {
 import WebSocketCore from "../websocket/index.ts";
 import { agentCommand } from "../agent/cli.ts";
 import { tscCommand } from "../typescript/cli.ts";
+import { gitCommand } from "../git/cli.ts";
+import { npmCommand } from "../packages/cli.ts";
+import type { Computer, Scripts } from "./command.ts";
 
 export interface ExecuteOptions {
     stdio?: any[];
@@ -28,6 +31,15 @@ export interface ExecuteOptions {
     keepGlobals?: boolean;
     // cancels the command (fullstacked agent, fullstacked tsc)
     signal?: AbortSignal;
+    /** the CLI's: an app's shell has none */
+    computer?: Computer;
+    /** what runs package.json's scripts for `npm run`: an app's shell */
+    scripts?: Scripts;
+}
+
+/** The commands with options of their own: `fullstacked <command> ...` */
+export function isCommand(name: string | undefined) {
+    return ["agent", "tsc", "git", "npm"].includes(name);
 }
 
 function createConsoleStream(consoleFn: (...args: any[]) => void) {
@@ -631,6 +643,7 @@ export async function execute(
         return agentCommand(tokens.slice(2), {
             stdio: opts?.stdio,
             signal: opts?.signal,
+            computer: opts?.computer,
             load: (file) => loadModule(file, writeErr)
         });
     }
@@ -639,6 +652,16 @@ export async function execute(
         return tscCommand(tokens.slice(2), {
             stdio: opts?.stdio,
             signal: opts?.signal
+        });
+    }
+
+    if (tokens[1] === "git" || tokens[1] === "npm") {
+        const command = tokens[1] === "git" ? gitCommand : npmCommand;
+        return command(tokens.slice(2), {
+            stdio: opts?.stdio,
+            signal: opts?.signal,
+            computer: opts?.computer,
+            scripts: opts?.scripts
         });
     }
 
@@ -664,6 +687,9 @@ Usage:
                             another one (fullstacked agent help)
   fullstacked tsc           Type-check with TypeScript, with tsc's own options
                             (fullstacked tsc --help)
+  fullstacked git           Git, without git installed (fullstacked git help)
+  fullstacked npm           Packages and scripts, without npm nor Node.js
+                            installed (fullstacked npm help)
   fullstacked docs [path]   Read a folder's Markdown docs in the browser, or
                             build a site of them (the CLI, not the apps:
                             fullstacked docs --help)

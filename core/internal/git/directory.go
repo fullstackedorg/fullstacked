@@ -402,6 +402,11 @@ func (r *GitDirectory) FindRefType(ctx *types.Context, ref string) (GitRefType, 
 		return "", false, err
 	}
 
+	// a repository that is only here
+	if _, err := repository.Remote("origin"); errors.Is(err, git.ErrRemoteNotFound) {
+		return RefCommit, false, nil
+	}
+
 	refsRemote, err := r.LsRemote(ctx, "origin")
 
 	if err != nil {
