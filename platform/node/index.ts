@@ -5,6 +5,12 @@
 // directory as it loads, so it is imported only now.
 import { docs } from "./docs.ts";
 
+// what reads the output may stop before its end, as in `fullstacked git log | head`
+process.stdout.on("error", (error: NodeJS.ErrnoException) => {
+    if (error.code !== "EPIPE") throw error;
+    process.exit();
+});
+
 if (await docs()) {
     await import("./cli.ts");
 }

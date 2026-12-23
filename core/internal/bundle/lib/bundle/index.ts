@@ -73,19 +73,19 @@ export type BundleFileOptions = {
      * `OutputFiles` (next to the file), for `import()` (`fullstacked --file`).
      */
     inMemory?: boolean;
+    /** The file's text, with `inMemory`: it doesn't have to be on the disk. */
+    contents?: string;
 };
 
 export function bundleFile(
     entryPoint: string,
     opts?: BundleFileOptions
 ): Promise<EsbuildResult> {
-    const resolved = path.resolve(entryPoint);
+    const data: (string | boolean)[] = [path.resolve(entryPoint)];
+    if (opts?.inMemory) data.push(true);
+    if (opts?.inMemory && opts.contents !== undefined) data.push(opts.contents);
 
-    return globalThis.fullstacked.bridge({
-        mod: Bundle,
-        fn: BundleFile,
-        data: opts?.inMemory ? [resolved, true] : [resolved]
-    });
+    return globalThis.fullstacked.bridge({ mod: Bundle, fn: BundleFile, data });
 }
 
 // 2026-06-30: removed

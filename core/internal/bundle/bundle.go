@@ -157,7 +157,9 @@ func Switch(
 		inMemory := len(data) >= 2 && data[1].Type == types.BOOLEAN && data[1].Data.(bool)
 
 		var result EsbuildResult
-		if inMemory {
+		if inMemory && len(data) >= 3 {
+			result = BundleTextInMemoryFn(ctx, entryPoint, data[2].Data.(string))
+		} else if inMemory {
 			result = BundleFileInMemoryFn(ctx, entryPoint)
 		} else {
 			result = BundleFileFn(ctx, entryPoint)
@@ -263,16 +265,18 @@ func prepareBundleStdin(ctx *types.Context, entryPoint string) (esbuild.StdinOpt
 		return stdin, errors.New("failed to read file: " + entryPoint)
 	}
 
-	// merge bundle base
-	contents, err = serialization.MergeBuffers(bundleBase, contents)
+	return bundleStdin(entryPoint, contents)
+}
+
+// bundleStdin is the entry point file, whose text is contents
+func bundleStdin(file string, contents []byte) (esbuild.StdinOptions, error) {
+	contents, err := serialization.MergeBuffers(bundleBase, contents)
 	if err != nil {
-		return stdin, errors.New("failed to merge buffers: " + entryPoint)
+		return esbuild.StdinOptions{}, errors.New("failed to merge buffers: " + file)
 	}
 
-	// find the right loader
-	ext := path.Ext(entryPoint)
 	loader := esbuild.LoaderJS
-	switch ext {
+	switch path.Ext(file) {
 	case ".ts":
 		loader = esbuild.LoaderTS
 	case ".tsx":
@@ -281,32 +285,29 @@ func prepareBundleStdin(ctx *types.Context, entryPoint string) (esbuild.StdinOpt
 		loader = esbuild.LoaderJSX
 	}
 
-	stdin.Contents = string(contents)
-	stdin.Sourcefile = entryPoint
-	stdin.ResolveDir = filepath.Dir(entryPoint)
-	stdin.Loader = loader
-
-	return stdin, nil
+	return esbuild.StdinOptions{
+		Contents:   string(contents),
+		Sourcefile: file,
+		ResolveDir: filepath.Dir(file),
+		Loader:     loader,
+	}, nil
 }
 
 func prepareBundleOptions(ctx *types.Context, entryPoint string) (esbuild.BuildOptions, error) {
-	// common options
-	esbuildBuildOptions := esbuild.BuildOptions{
+	stdin, err := prepareBundleStdin(ctx, entryPoint)
+	return bundleOptions(stdin), err
+}
+
+// bundleOptions are the options every bundle has
+func bundleOptions(stdin esbuild.StdinOptions) esbuild.BuildOptions {
+	return esbuild.BuildOptions{
 		Format:    esbuild.FormatESModule,
 		Bundle:    true,
 		Sourcemap: esbuild.SourceMapNone,
 		Write:     false,
 		Plugins:   esbuildPluginsLib,
+		Stdin:     &stdin,
 	}
-
-	stdin, err := prepareBundleStdin(ctx, entryPoint)
-	if err != nil {
-		return esbuildBuildOptions, err
-	}
-
-	esbuildBuildOptions.Stdin = &stdin
-
-	return esbuildBuildOptions, nil
 }
 
 // productionOptions is what `fullstacked --build` adds: libraries that branch on

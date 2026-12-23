@@ -15,7 +15,8 @@ execute(command: string | string[], opts?: {
         commands(project: string): string[];
         run(line: string, project: string): Promise<number>; // the exit code
     };
-    keepGlobals?: boolean; // for --file: the script owns the process, keep the core WebSocket and window globals
+    keepGlobals?: boolean; // for a script: it owns the process, keep the core WebSocket and window globals
+    onScript?: () => void; // a script starts: it may run on once execute resolved
 }): Promise<number>        // exit code: 0 or 1, or tsc's
 ```
 
@@ -26,10 +27,10 @@ await fullstacked.execute("fullstacked --build ./my-app");
 await fullstacked.execute(["fullstacked", "-e", "API=https://…", "./my-app"]);
 ```
 
-`fullstacked agent …` and `fullstacked tsc …` run those commands with the arguments after them. What each flag does is described in the [CLI reference](../cli.md). In short:
+`fullstacked agent …`, `fullstacked tsc …` and the other commands run with the arguments after them. What each flag does is described in the [CLI reference](../cli.md). In short:
 
 - **Directory mode** registers the `-p` plugins, runs [`bundle`](bundle.md#bundle), prints warnings and errors, and stops there with `-b`. Otherwise it calls [`run`](run.md), then `fullstacked.open(ctx)` (unless `-n`), then the `-l` deep link.
-- **`--file` mode** loads `.env` and `-e` into `process.env`, resolves the file with [`packages.resolve`](packages.md#resolve), runs [`bundleFile`](bundle.md#bundlefile), `import()`s the output with the arguments after the file, verbatim, as `process.argv`, waits for open readline interfaces, and deletes the bundled `.js`.
+- **A script**, by its name or with `-f`, loads `.env` and `-e` into `process.env`, runs [`bundleFile`](bundle.md#bundlefile), `import()`s the output with the arguments after the file, verbatim, as `process.argv`, waits for open readline interfaces, and deletes the bundled `.js`.
 
 ## validateCommand
 

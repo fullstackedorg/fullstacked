@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { chdir } from "../../../core/internal/bundle/lib/process/index.ts";
 import { wholeDisk } from "./args.ts";
+import { computer } from "./computer.ts";
 import { load } from "./core.ts";
 import {
     type CreateWebViewOpts,
@@ -43,6 +44,8 @@ globalThis.fullstacked.keepAlive = (delta) => {
         keepAliveHandle.unref();
     }
 };
+
+globalThis.fullstacked.bin = computer.bin;
 
 const forcefullyExit = () => {
     stop();
@@ -117,8 +120,10 @@ if (typeof module.registerHooks === "function") {
             ) {
                 return nextLoad(url, context);
             }
+            // from the root, whose drive the URL doesn't have on Windows
+            const file = fileURLToPath(parsed).replace(/^[a-z]:/i, "");
             const relative = path
-                .relative(process.cwd(), fileURLToPath(parsed))
+                .relative(root, path.resolve(root, file))
                 .split(path.sep)
                 .join("/");
             const [status, , data] = core.request(

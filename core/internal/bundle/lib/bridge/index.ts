@@ -51,6 +51,8 @@ type FullStacked = {
     // hosts that exit once nothing runs (Node): +1 while a stream is open,
     // -1 once it ended (see bridge/duplex)
     keepAlive?: (delta: 1 | -1) => void;
+    // the CLI's: a folder with this very `fullstacked`, for what it starts
+    bin?: () => string;
 
     // Node: import() loads the bundles the core keeps in memory
     // (fullstacked --file), see platform/node/src/index.ts

@@ -108,6 +108,16 @@ suite("node - fullstacked --file", () => {
         assert.ok(Date.now() - start >= 2000);
     });
 
+    // `fullstacked git log | head`
+    test("ends quietly when nothing reads its output anymore", async () => {
+        const run = await spawn(
+            [...cli, "-f", "test/node/sample/keep-alive.ts", "20"],
+            { onOutput: (_, child) => child.stdout?.destroy() }
+        );
+        assert.strictEqual(run.code, 0, run.stderr);
+        assert.strictEqual(run.stderr, "");
+    });
+
     test("a failing script exits with its code", async () => {
         const run = await spawn([...cli, "-f", "test/node/sample/missing.ts"]);
         assert.strictEqual(run.signal, null, run.stderr);
@@ -224,7 +234,8 @@ suite("node - a command that is done exits", () => {
         [0, "agent", "setup", "--help"],
         [1, "agent", "nope"],
         [0, "tsc", "--version"],
-        [1, "tsc", "-p", path.join(folder, "missing")]
+        [1, "tsc", "-p", path.join(folder, "missing")],
+        [0, "exec", "help"]
     ] as [number, ...string[]][]) {
         test(`fullstacked ${args.join(" ")}`, { timeout: 30_000 }, async () => {
             const runs = starts.map((start) => spawn([...start, ...args]));

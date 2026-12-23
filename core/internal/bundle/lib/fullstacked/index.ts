@@ -21,25 +21,24 @@ import { tscCommand } from "../typescript/cli.ts";
 import { gitCommand } from "../git/cli.ts";
 import { npmCommand } from "../packages/cli.ts";
 import type { Computer, Scripts } from "./command.ts";
+import { execCommand, type Script } from "./exec.ts";
+import { findTarget } from "./target.ts";
 
 export interface ExecuteOptions {
     stdio?: any[];
-    // the script owns the process (Node's fullstacked --file): it runs on
+    // the script owns the process (the CLI's fullstacked --file): it runs on
     // after its module settled (timers, sockets) and keeps the globals it
     // ran with (the core's WebSocket, window...). Otherwise they are
     // restored once its module settled, for the next command.
     keepGlobals?: boolean;
+    /** a script starts: it may run on once `execute` resolved */
+    onScript?: () => void;
     // cancels the command (fullstacked agent, fullstacked tsc)
     signal?: AbortSignal;
     /** the CLI's: an app's shell has none */
     computer?: Computer;
     /** what runs package.json's scripts for `npm run`: an app's shell */
     scripts?: Scripts;
-}
-
-/** The commands with options of their own: `fullstacked <command> ...` */
-export function isCommand(name: string | undefined) {
-    return ["agent", "tsc", "git", "npm"].includes(name);
 }
 
 function createConsoleStream(consoleFn: (...args: any[]) => void) {
@@ -161,84 +160,6 @@ function hasArgFlag(aliases: string[], args: string[]): boolean {
     return false;
 }
 
-function getPositionalArgs(args: string[]): string[] {
-    const positionals: string[] = [];
-    const valueFlags = [
-        ["-e", "--env"],
-        ["--port"],
-        ["-p", "--plugin"],
-        ["-f", "--file"],
-        ["-l", "--deeplink"]
-    ];
-    const booleanFlags = [
-        ["-h", "--help"],
-        ["-v", "--version"],
-        ["-o", "--open"],
-        ["-n", "--no-open"],
-        ["-b", "--build"],
-        ["-s", "--safe"],
-        ["--transform"]
-    ];
-
-    for (let i = 0; i < args.length; i++) {
-        const arg = args[i];
-        if (booleanFlags.some((aliases) => aliases.includes(arg))) {
-            continue;
-        }
-
-        let isValueFlag = false;
-        for (const aliases of valueFlags) {
-            if (aliases.includes(arg)) {
-                const next = args[i + 1];
-                if (next !== undefined && !next.startsWith("-")) {
-                    i++;
-                }
-                isValueFlag = true;
-                break;
-            }
-            let matchedPrefix = false;
-            for (const alias of aliases) {
-                if (arg.startsWith(alias + "=")) {
-                    matchedPrefix = true;
-                    break;
-                }
-            }
-            if (matchedPrefix) {
-                isValueFlag = true;
-                break;
-            }
-        }
-
-        if (isValueFlag) continue;
-        if (arg.startsWith("-")) continue;
-        positionals.push(arg);
-    }
-    return positionals;
-}
-
-// `-f <file>` ends the CLI's own options: everything after the file is the
-// script's, verbatim, even when it looks like one of the CLI's flags
-// (`-s <token>` reaches the script, it does not turn on --safe).
-export function splitFileArgs(args: string[]): {
-    cliArgs: string[];
-    scriptArgs: string[];
-} {
-    for (let i = 0; i < args.length; i++) {
-        const arg = args[i];
-        let end = -1;
-        if (arg === "-f" || arg === "--file") {
-            const next = args[i + 1];
-            end = next !== undefined && !next.startsWith("-") ? i + 2 : i + 1;
-        } else if (arg.startsWith("-f=") || arg.startsWith("--file=")) {
-            end = i + 1;
-        }
-        if (end !== -1) {
-            return { cliArgs: args.slice(0, end), scriptArgs: args.slice(end) };
-        }
-    }
-    return { cliArgs: args, scriptArgs: [] };
-}
-
 function parseEnv(src: string): Record<string, string> {
     const obj: Record<string, string> = {};
     const text = src.replace(/\r\n?/gm, "\n");
@@ -312,21 +233,20 @@ async function resolveFile(
 }
 
 async function bundleAndImportFile(
-    file: string,
-    startDir: string,
-    writeErr: (msg: any) => void,
-    extraArgs?: string[]
+    { file, contents, args }: Script,
+    writeErr: (msg: any) => void
 ): Promise<BundleImportResult | null> {
-    const targetFilePath = await resolveFile(file, startDir, writeErr);
-    if (!targetFilePath) return null;
-
     // in memory unless the host can't import it from there (Node without
     // module.registerHooks, see platform/node/src/index.ts): nothing is
     // written next to the script
     const inMemory =
         typeof document !== "undefined" ||
         !!globalThis.fullstacked?.memoryImports;
-    const result = await bundleFile(targetFilePath, { inMemory });
+    if (contents !== undefined && !inMemory) {
+        writeErr(formatMessage("A downloaded script needs Node.js 22.15"));
+        return null;
+    }
+    const result = await bundleFile(file, { inMemory, contents });
     if (result.Errors?.length > 0) {
         result.Errors.forEach((e: any) => writeErr(formatMessage(e, false)));
         return null;
@@ -359,11 +279,7 @@ async function bundleAndImportFile(
 
     const searchParams = new URLSearchParams();
     searchParams.set("t", Date.now().toString());
-    if (extraArgs && extraArgs.length > 0) {
-        for (const arg of extraArgs) {
-            searchParams.append("argv", arg);
-        }
-    }
+    for (const arg of args) searchParams.append("argv", arg);
     const importUrl = `${absoluteOutputFile}?${searchParams.toString()}`;
 
     try {
@@ -377,17 +293,18 @@ async function bundleAndImportFile(
 }
 
 async function loadModule(file: string, writeErr: (msg: any) => void) {
-    const loaded = await bundleAndImportFile(file, process.cwd(), writeErr);
+    const found = await resolveFile(file, process.cwd(), writeErr);
+    const loaded =
+        found &&
+        (await bundleAndImportFile({ file: found, args: [] }, writeErr));
     if (!loaded) throw new Error(`${file} can't be loaded`);
     await loaded.cleanup();
     return loaded.module;
 }
 
-async function runFile(
-    file: string,
-    extraArgs: string[],
+async function runScript(
+    script: Script,
     keepGlobals: boolean,
-    writeOut: (msg: any) => void,
     writeErr: (msg: any) => void
 ): Promise<number> {
     const originalWebSocket = globalThis.WebSocket;
@@ -409,12 +326,7 @@ async function runFile(
     }
 
     try {
-        const res = await bundleAndImportFile(
-            file,
-            process.cwd(),
-            writeErr,
-            extraArgs
-        );
+        const res = await bundleAndImportFile(script, writeErr);
         if (!res) return 1;
 
         try {
@@ -457,7 +369,7 @@ async function runFile(
 let transformPlugins: { unregister: () => Promise<void> }[] = [];
 
 async function runDirectory(
-    positionals: string[],
+    directory: string,
     pluginsArgs: string[],
     buildOnly: boolean,
     transform: boolean,
@@ -468,7 +380,7 @@ async function runDirectory(
     writeOut: (msg: any) => void,
     writeErr: (msg: any) => void
 ): Promise<number> {
-    const targetDirectory = path.resolve(positionals.at(-1) || ".");
+    const targetDirectory = path.resolve(directory);
 
     // a pin opened while its project runs (-l with the pin's open link, the
     // pinned directory): brought to the front and handed the link, not
@@ -665,7 +577,23 @@ export async function execute(
         });
     }
 
-    const { cliArgs: args, scriptArgs } = splitFileArgs(tokens.slice(1));
+    const run = async (script: Script, env: Record<string, string> = {}) => {
+        const fileEnv = await loadEnvFile(path.resolve(".env"));
+        Object.assign(process.env, fileEnv, env);
+        opts?.onScript?.();
+        return runScript(script, !!opts?.keepGlobals, writeErr);
+    };
+
+    if (tokens[1] === "exec") {
+        return execCommand(tokens.slice(2), {
+            stdio: opts?.stdio,
+            signal: opts?.signal,
+            run
+        });
+    }
+
+    const target = await findTarget(tokens.slice(1));
+    const args = target.options;
 
     // 2. Option & Action Parsing
     const showVersion = hasArgFlag(["-v", "--version"], args);
@@ -683,6 +611,7 @@ export async function execute(
         writeOut(`
 Usage: 
   fullstacked [options] [directory]
+  fullstacked [options] <script> [arguments]
   fullstacked agent         Work with coding agents, on this computer or
                             another one (fullstacked agent help)
   fullstacked tsc           Type-check with TypeScript, with tsc's own options
@@ -690,6 +619,7 @@ Usage:
   fullstacked git           Git, without git installed (fullstacked git help)
   fullstacked npm           Packages and scripts, without npm nor Node.js
                             installed (fullstacked npm help)
+  fullstacked exec          Run a script from a URL (fullstacked exec help)
   fullstacked docs [path]   Read a folder's Markdown docs in the browser, or
                             build a site of them (the CLI, not the apps:
                             fullstacked docs --help)
@@ -715,28 +645,36 @@ Options:
   --transform   Run without bundling first (experimental): each module is transformed
                 when the page asks for it, npm dependencies are pre-bundled
                 once and cached in node_modules/.fullstacked
-  -f, --file    Bundle and execute a single script file; every argument after
-                the file is passed to the script as is (put options before -f)
+  -f, --file    Run a script file, only: never a command nor a directory. It
+                can be a package's too.
   -s, --safe    Skip the initialDirectory config check
   -l, --deeplink Trigger a deeplink (fullstacked://...) in the project once it runs
   -h, --help    Display this help message
 
 Directory:
   The directory to bundle (defaults to ".")
+
+Script:
+  A file, with or without its .ts, .tsx or .js: "fullstacked auth" runs auth.ts,
+  unless there is a directory named auth. Every argument after it is passed to
+  the script as is: put options before it.
         `);
         return 0;
     }
 
-    const fileFlags = findArgValues(["-f", "--file"], args);
-    const file = fileFlags.length > 0 ? fileFlags[0] : undefined;
+    if (target.kind === "missing") {
+        writeErr(formatMessage(`Error: ${target.error}`));
+        return 1;
+    }
+
     const buildOnly = hasArgFlag(["-b", "--build"], args);
     const transform = !buildOnly && hasArgFlag(["--transform"], args);
-    const noOpen = hasArgFlag(["-n", "--no-open"], args);
+    // the CLI serves the page all the same, without the browser: webview.ts
+    const noOpen = !opts?.computer && hasArgFlag(["-n", "--no-open"], args);
     const envArgs = findArgValues(["-e", "--env"], args);
     const pluginsArgs = findArgValues(["-p", "--plugin"], args);
     const safe = hasArgFlag(["-s", "--safe"], args);
     const deeplink = findArgValues(["-l", "--deeplink"], args).at(0);
-    const positionals = getPositionalArgs(args);
 
     const cliEnv: Record<string, string> = {};
     for (const val of envArgs) {
@@ -748,30 +686,24 @@ Directory:
         }
     }
 
-    if (file) {
-        const envPath = path.resolve(".env");
-        const fileEnv = await loadEnvFile(envPath);
-        const env = { ...fileEnv, ...cliEnv };
-        for (const [key, value] of Object.entries(env)) {
-            process.env[key] = value;
+    if (target.kind === "script") {
+        if (buildOnly || transform) {
+            const option = buildOnly ? "--build" : "--transform";
+            writeErr(
+                formatMessage(
+                    `Error: ${option} is for a project: give its directory`
+                )
+            );
+            return 1;
         }
-
-        return runFile(
-            file,
-            scriptArgs,
-            !!opts?.keepGlobals,
-            writeOut,
-            writeErr
-        );
+        return run({ file: target.file, args: target.args }, cliEnv);
     }
 
-    const targetDirectory = path.resolve(positionals.at(-1) || ".");
-    const envPath = path.resolve(targetDirectory, ".env");
-    const fileEnv = await loadEnvFile(envPath);
+    const fileEnv = await loadEnvFile(path.resolve(target.directory, ".env"));
     const env = { ...fileEnv, ...cliEnv };
 
     return runDirectory(
-        positionals,
+        target.directory,
         pluginsArgs,
         buildOnly,
         transform,
@@ -788,6 +720,10 @@ export {
     getActiveInterfaces,
     waitForInterfaces
 } from "../readline/interface.ts";
+export {
+    FULLSTACKED_CLOUD_PUBLIC_KEY,
+    verifyFullStackedCloudCommand
+} from "./signature.ts";
 
 const fullstacked = {
     execute,

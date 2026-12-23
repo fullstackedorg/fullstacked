@@ -11,10 +11,11 @@ if (
 }
 
 /**
- * git and npm work from any folder of a project, and with paths anywhere: the
- * CLI's root is the disk's then, not the folder it runs in.
+ * git and npm work from any folder of a project, and with paths anywhere, and
+ * a script of exec chooses where it installs: the CLI's root is the disk's
+ * then, not the folder it runs in.
  */
-export const wholeDisk = args[0] === "git" || args[0] === "npm";
+export const wholeDisk = ["git", "npm", "exec"].includes(args[0]);
 
 if (wholeDisk && process.platform === "win32") {
     const here = path.parse(process.cwd()).root.toLowerCase();

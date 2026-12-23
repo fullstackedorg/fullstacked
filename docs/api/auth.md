@@ -26,4 +26,27 @@ Identity providers refuse sign-in inside embedded webviews, so the apps open the
 
 Inside the runtime, closing the popup without posting doesn't reject the promise. The closed-window check only runs outside FullStacked. Give your UI a way to cancel.
 
-The module only uses `window`, so it is for pages, not workers or `--file` scripts.
+The module only uses `window`, so it is for pages, not workers or scripts.
+
+## Test a sign-in
+
+A project of one file is enough. In `test-auth/index.ts`:
+
+```ts
+import auth from "fullstacked/auth";
+
+const button = document.createElement("button");
+button.innerText = "Sign in";
+const result = document.createElement("pre");
+document.body.append(button, result);
+
+// from a click: browsers block popups that open on their own
+button.onclick = async () => {
+    const session = await auth.authenticate(
+        "https://accounts.example.com/sign-in"
+    );
+    result.innerText = JSON.stringify(session, null, 4);
+};
+```
+
+Run it with `fullstacked test-auth`, or `run test-auth` in the app.

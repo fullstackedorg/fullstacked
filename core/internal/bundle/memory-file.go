@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	esbuild "github.com/evanw/esbuild/pkg/api"
 )
 
 // A script run with fullstacked --file is bundled in memory and served once
@@ -31,7 +33,20 @@ func BundleFileInMemoryFn(ctx *types.Context, entryPoint string) EsbuildResult {
 	if err != nil {
 		return errorResult(err)
 	}
+	return bundleInMemory(ctx, buildOptions)
+}
 
+// BundleTextInMemoryFn bundles a script that isn't on the disk (fullstacked
+// exec, of a URL) as if it were file
+func BundleTextInMemoryFn(ctx *types.Context, file string, contents string) EsbuildResult {
+	stdin, err := bundleStdin(file, []byte(contents))
+	if err != nil {
+		return errorResult(err)
+	}
+	return bundleInMemory(ctx, bundleOptions(stdin))
+}
+
+func bundleInMemory(ctx *types.Context, buildOptions esbuild.BuildOptions) EsbuildResult {
 	id := make([]byte, 8)
 	rand.Read(id)
 	buildOptions.Outfile = buildOptions.Stdin.Sourcefile + memoryFileMarker + hex.EncodeToString(id) + ".js"

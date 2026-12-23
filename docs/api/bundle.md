@@ -42,12 +42,12 @@ _Experimental._ Prepares a project to run in [transform mode](../architecture.md
 ## bundleFile
 
 ```ts
-bundleFile(entryPoint: string, opts?: { inMemory?: boolean }): Promise<EsbuildResult>
+bundleFile(entryPoint: string, opts?: { inMemory?: boolean; contents?: string }): Promise<EsbuildResult>
 ```
 
 Builds **one file** into `<file>.js` next to it (`worker.ts` → `worker.ts.js`). There is no `out/`, no `index.html`, no image loaders and no build plugins. Use it for [workers](../project-structure.md#workers) and plugins. `OutputFiles` are relative to the current working directory.
 
-With `inMemory`, nothing is written: the bundle is served once at the path in `OutputFiles` (`<file>.fullstacked-<id>.js`, next to the file), for an `import()` of it. This is how `fullstacked --file` runs scripts.
+With `inMemory`, nothing is written: the bundle is served once at the path in `OutputFiles` (`<file>.fullstacked-<id>.js`, next to the file), for an `import()` of it. This is how `fullstacked <script>` runs scripts. `contents` is then the file's text: the file doesn't have to exist, only its name and its folder count, for what it imports.
 
 ## What a build reads
 

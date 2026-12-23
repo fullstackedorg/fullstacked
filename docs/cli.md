@@ -20,9 +20,17 @@ FullStacked was published to npm up to `1.0.2-1947`; releases since are only the
 
 ```text
 fullstacked [options] [directory]
+fullstacked [options] <script> [arguments]
+fullstacked <command> …
 ```
 
-`directory` defaults to `.`. If several are given, the last one wins.
+What `fullstacked <name>` runs is the first of:
+
+1. A command: `agent`, `docs`, `exec`, `git`, `npm` or `tsc`. These names are the CLI's: a folder named `docs` is `fullstacked ./docs`.
+2. A directory, as a [project](#running-a-project). `directory` defaults to `.`, and options go before or after it.
+3. A file, as a [script](#running-a-script): `<name>`, `<name>.ts`, `<name>.tsx` or `<name>.js`. Everything after it is the script's, even what looks like an option of the CLI: put those before.
+
+So `fullstacked auth agent` runs `auth.ts` with the argument `agent`, unless there is a directory named `auth`. Anything else is an error that names what was tried.
 
 The CLI starts the core with the **current directory as its root**, which is the [sandbox](node/system.md#the-project-sandbox) of everything it runs. The project must be the current directory or below it: `fullstacked ../other-app` and absolute paths outside it fail with `entry point not found`.
 
@@ -36,7 +44,7 @@ The CLI starts the core with the **current directory as its root**, which is the
 | `-p`, `--plugin <package or file>` | Load a [build plugin](api/plugin.md#build-plugins) before bundling. Repeatable.                                                                               |
 | `--port <n>`                       | First port to serve on (default 9000). Each opened project takes the next free port.                                                                          |
 | `-n`, `--no-open`                  | Serve without opening the browser                                                                                                                             |
-| `-f`, `--file <script> [args…]`    | Run a single script in Node instead of a project (see below)                                                                                                  |
+| `-f`, `--file <script> [args…]`    | Run a script file, only: never a command nor a directory (see below)                                                                                          |
 | `-s`, `--safe`                     | Ignore the project's `initialDirectory` [config](api/config.md#initialdirectory)                                                                              |
 | `-l`, `--deeplink <url>`           | Deliver a `fullstacked://…` [deep link](api/plugin.md#deeplink) to the project once it runs                                                                   |
 
@@ -74,24 +82,32 @@ A warm start (dependencies cached) does no dependency build, so projects with ma
 
 Transform mode is experimental: bundle mode stays the default, and `--build` always bundles. See [Architecture: transform mode](architecture.md#transform-mode) for how it works and how it differs.
 
-## Running a script: --file
+## Running a script
 
 ```bash
-fullstacked --file scripts/seed.ts --count 10
+fullstacked scripts/seed --count 10
 ```
 
-`--file` bundles one file with [`bundleFile`](api/bundle.md#bundlefile) and imports it **into the Node process**, so the script runs on Node's engine with the runtime's modules:
+`fullstacked --file scripts/seed.ts --count 10` is the same, and only looks for a file: the same names, then a package's module, resolved from the current directory. A script is one file, bundled with [`bundleFile`](api/bundle.md#bundlefile) and imports it **into the Node process**, so the script runs on Node's engine with the runtime's modules:
 
 - `fs`, `net`, `crypto`, … and the runtime API (`fullstacked/git`, …) are the runtime's, calling the core in-process. The script sees the same sandbox as a project: `/` is the current directory.
 - The globals are Node's (`process`, `setImmediate`, `fetch`). `WebSocket` is replaced by the core's, and `window` is set to `globalThis`. A `DOMParser` is installed.
-- Arguments after the file become `process.argv` (as `?argv=` on the import URL), verbatim: the CLI's own options end at the file, so `fullstacked -f script.ts -s token -e x` hands `-s token -e x` to the script. Put the CLI's options before `-f`.
+- Arguments after the file become the `argv` of `node:process` (`import process from "node:process"`), verbatim: the CLI's own options end at the file, so `fullstacked script.ts -s token -e x` hands `-s token -e x` to the script. Put the CLI's options before it. The global `process` is Node's, with its own `argv`.
 - `.env` is read from the current directory, `-e` (before the file) applies, and both are set on `process.env`.
 - The script runs until nothing keeps it alive: open sockets, file streams, timers and readline interfaces hold the process, as in Node.
 - Nothing is written next to the script: the bundle stays in the core's memory and is imported once from `<file>.fullstacked-<id>.js`, a path of its own next to the file (so `import.meta.url` and `import.meta.dirname` point next to the script). Two runs of the same script don't share anything, and a script runs from a read-only folder. On Node before 22.15 (no `module.registerHooks`), the bundle is written as `<file>.js` and deleted afterward, as before.
 
-The file can also be a package's module, resolved from the current directory.
+Scripts are how builds, migrations and other one-off tasks run with the runtime's modules on a desktop. In the app's shell, `node <file>` is an alias for `fullstacked -f <file>`.
 
-`--file` is how build scripts, migrations and other one-off tasks run with the runtime's modules on a desktop. In the app's shell, `node <file>` is an alias for `fullstacked -f <file>`.
+## Scripts from a URL: fullstacked exec
+
+```bash
+fullstacked exec install.example.com
+```
+
+`fullstacked exec <url | file> [arguments]` downloads a script and runs it like one of the current directory, with the arguments after it. Without `http://` or `https://`, it is `https://`. It asks before it runs a script from a URL; `--yes` (`-y`) agrees beforehand, and is needed without a terminal. Only a command signed by FullStacked Cloud, arguments included, runs without asking. Nothing is written: the script runs from memory.
+
+Unlike other scripts, a script of `exec` isn't kept inside the current directory: `/` is the computer's disk, so an installer can write where you tell it to. Run only what you trust. It asks questions with [`node:readline`](node/index.md), in a terminal as in the app's shell, whose `exec` is the same command, inside the app's own files.
 
 ## Docs: fullstacked docs
 

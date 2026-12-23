@@ -43,6 +43,7 @@ let tests = [
     "./agent/index.ts",
     "./typescript/index.ts",
     "./command/index.ts",
+    "./script/index.ts",
     ...pluginTests(),
     ...shellTests()
 ];
