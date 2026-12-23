@@ -60,6 +60,8 @@ type GitCommit = {
 };
 ```
 
+`status` and `add(".")` leave out what the `.gitignore` files and `.git/info/exclude` (this computer's own list) ignore.
+
 ### Changes
 
 `diff` compares the index and the working tree. `{ staged: true }` compares `HEAD` and the index, `{ from }` a revision and the working tree, `{ from, to }` two revisions, `{ commit }` a commit and its parent. `paths` keeps some files or folders only, named from the repository's root.

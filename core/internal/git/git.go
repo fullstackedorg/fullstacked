@@ -612,7 +612,7 @@ func status(ctx *types.Context, directory string) (GitStatus, error) {
 		return s, err
 	}
 
-	worktree, err := repository.Worktree()
+	worktree, err := openWorktree(repository)
 
 	if err != nil {
 		return s, err
@@ -658,7 +658,7 @@ func add(ctx *types.Context, directory string, path string) error {
 		return err
 	}
 
-	worktree, err := repository.Worktree()
+	worktree, err := openWorktree(repository)
 
 	if err != nil {
 		return err
@@ -766,7 +766,7 @@ func commit(ctx *types.Context, directory string, message string, author GitAuth
 		return "", err
 	}
 
-	worktree, err := repository.Worktree()
+	worktree, err := openWorktree(repository)
 
 	if err != nil {
 		return "", err
@@ -1199,7 +1199,7 @@ func reset(ctx *types.Context, directory string, hard bool, files []string) erro
 		return err
 	}
 
-	worktree, err := repository.Worktree()
+	worktree, err := openWorktree(repository)
 
 	if err != nil {
 		return err
@@ -1396,7 +1396,7 @@ func checkout(ctx *types.Context, directory string, ref string, create bool, tun
 				return
 			}
 
-			worktree, err := repository.Worktree()
+			worktree, err := openWorktree(repository)
 			if err != nil {
 				store.StreamError(ctx, streamId, err)
 				return

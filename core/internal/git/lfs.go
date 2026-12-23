@@ -421,7 +421,7 @@ func (r *GitDirectory) lfsStoreAdded(addPath string) error {
 		return nil
 	}
 
-	worktree, err := repository.Worktree()
+	worktree, err := openWorktree(repository)
 	if err != nil {
 		return err
 	}

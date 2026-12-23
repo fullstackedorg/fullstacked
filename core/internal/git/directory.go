@@ -89,7 +89,7 @@ func (r *GitDirectory) Worktree() (*git.Worktree, error) {
 		return r.worktree, nil
 	}
 
-	worktree, err := r.repository.Worktree()
+	worktree, err := openWorktree(r.repository)
 
 	if err != nil {
 		return nil, err
