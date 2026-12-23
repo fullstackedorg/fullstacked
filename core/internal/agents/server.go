@@ -43,6 +43,10 @@ type ServeOptions struct {
 	Plugin bool `json:"plugin"`
 	// a folder with the CLI's own `fullstacked`: the harnesses find it first
 	Path string `json:"path"`
+	// what the harnesses are told about the host, after Briefing
+	Briefing string `json:"briefing"`
+	// servers of tools given to the harnesses
+	McpServers []McpServer `json:"mcpServers"`
 }
 
 // ServerInfo is what the server answers to GET /: enough to tell it is an
@@ -135,7 +139,7 @@ func StartServer(
 		return nil, fmt.Errorf("the agent of %s already runs at %s", folder, url)
 	}
 
-	threads, err := openThreads(folder, options.Path)
+	threads, err := openThreads(folder, options)
 	if err != nil {
 		return nil, err
 	}

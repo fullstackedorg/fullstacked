@@ -22,6 +22,7 @@ Run projects with the fullstacked command, from your shell tool:
 - fullstacked npm: npm's install, uninstall, run and start, without npm or Node.js (fullstacked npm help). A package.json script calls fullstacked, not npx fullstacked.
 - fullstacked git: git's clone, status, diff, add, commit, push and more, without git (fullstacked git help).
 - fullstacked --help: every option.
+When you commit or push, stay on the branch the project is on, unless the user asks for another one: it is the branch they open.
 Use these rather than the computer's own git, npm, node or tsc, even when they are installed: turn to those only for what fullstacked doesn't do. Keep node_modules out of git with a .gitignore.
 [End of context]`
 
@@ -29,6 +30,15 @@ const (
 	briefingStart = "[Context from FullStacked, not from the user]"
 	briefingEnd   = "[End of context]"
 )
+
+// briefingWith adds the host's own lines to the briefing
+func briefingWith(lines string) string {
+	lines = strings.TrimSpace(lines)
+	if lines == "" {
+		return Briefing
+	}
+	return strings.TrimSuffix(Briefing, briefingEnd) + lines + "\n" + briefingEnd
+}
 
 // withoutBriefing takes the briefing out of a session/update: a loaded
 // session replays the user's first message with it. Nil when nothing is left.

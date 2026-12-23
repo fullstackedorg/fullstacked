@@ -40,6 +40,8 @@ type Options struct {
 	// text sent ahead of the first prompt of a new session (Briefing), not
 	// in its events; a loaded session had it already
 	Briefing string
+	// the host's own servers of tools, for a new session and a loaded one
+	McpServers []McpServer
 }
 
 type Session struct {
@@ -160,7 +162,7 @@ func (s *Session) open(options Options) error {
 		loaded, err := s.conn.LoadSession(ctx, acp.LoadSessionRequest{
 			SessionId:  acp.SessionId(options.Load),
 			Cwd:        s.Root,
-			McpServers: []acp.McpServer{},
+			McpServers: s.mcpServers(options.McpServers),
 		})
 		if err != nil {
 			return s.failed("session/load", err)
@@ -170,7 +172,7 @@ func (s *Session) open(options Options) error {
 	} else {
 		created, err := s.conn.NewSession(ctx, acp.NewSessionRequest{
 			Cwd:        s.Root,
-			McpServers: []acp.McpServer{},
+			McpServers: s.mcpServers(options.McpServers),
 		})
 		if err != nil {
 			return s.failed("session/new", err)

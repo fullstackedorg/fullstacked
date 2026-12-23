@@ -403,7 +403,6 @@ async function runServe({ terminal, positionals, flags, options }: Context) {
         host,
         port,
         plugin,
-        path: options.computer?.bin(),
         onLog: (line) =>
             print(`${gray(new Date().toLocaleTimeString())} ${line}`)
     });

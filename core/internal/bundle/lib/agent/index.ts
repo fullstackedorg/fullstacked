@@ -280,10 +280,31 @@ export type ServeOptions = {
     /** the first port tried: 9000 by default */
     port?: number;
     plugin?: AgentPlugin;
-    /** a folder of programs the harnesses find before the PATH's */
+    /**
+     * a folder of programs the harnesses find before the PATH's: this very
+     * `fullstacked` by default
+     */
     path?: string;
+    /**
+     * told to the harnesses at the start of a thread, unseen by the user: what
+     * they should know about where they run
+     */
+    briefing?: string;
+    /**
+     * servers of tools (Model Context Protocol, over HTTP) given to the
+     * harnesses, on top of those their user set up. A harness that can't use
+     * them goes without. Its name must be none of the harness's own.
+     */
+    mcpServers?: McpServer[];
     /** a line for each connection and thread */
     onLog?: (line: string) => void;
+};
+
+export type McpServer = {
+    name: string;
+    url: string;
+    /** sent with every request; the harness can read them */
+    headers?: Record<string, string>;
 };
 
 export type AgentServer = Listening & {
@@ -298,6 +319,7 @@ export type AgentServer = Listening & {
  */
 export async function serve(options: ServeOptions = {}): Promise<AgentServer> {
     const { plugin, onLog, ...rest } = options;
+    rest.path ??= globalThis.fullstacked.bin?.();
     const decides = !!(plugin?.authorize || plugin?.scope);
     const duplex = (await globalThis.fullstacked.bridge({
         mod: Agents,

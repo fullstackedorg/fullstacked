@@ -84,9 +84,15 @@ func folderId(folder string) string {
 	return hex.EncodeToString(sum[:6])
 }
 
-func openThreads(folder string, path string) (*threads, error) {
+func openThreads(folder string, serve ServeOptions) (*threads, error) {
 	start := func(harness, root, load, mode string) (*Session, error) {
-		return startHarness(harness, root, load, mode, path)
+		return startHarness(harness, serve.Path, Options{
+			Root:       root,
+			Load:       load,
+			Mode:       mode,
+			Briefing:   briefingWith(serve.Briefing),
+			McpServers: serve.McpServers,
+		})
 	}
 	t := &threads{folder: folder, start: start, list: map[string]*thread{}}
 	saved := []savedThread{}
@@ -116,7 +122,7 @@ func (t *threads) save() error {
 }
 
 // startHarness gives the harness, and what it runs, the programs of path first
-func startHarness(harness, root, load, mode, path string) (*Session, error) {
+func startHarness(harness, path string, options Options) (*Session, error) {
 	e, ok := Harness(harness)
 	if !ok {
 		return nil, fmt.Errorf("no harness %s", harness)
@@ -128,17 +134,12 @@ func startHarness(harness, root, load, mode, path string) (*Session, error) {
 	if path != "" {
 		spec.Env = append(spec.Env, "PATH="+path+string(os.PathListSeparator)+os.Getenv("PATH"))
 	}
-	if mode == "" {
-		mode = e.Mode
+	options.Harness = e.Id
+	options.Spec = spec
+	if options.Mode == "" {
+		options.Mode = e.Mode
 	}
-	s, err := StartSession(Options{
-		Harness:  e.Id,
-		Spec:     spec,
-		Root:     root,
-		Briefing: Briefing,
-		Mode:     mode,
-		Load:     load,
-	})
+	s, err := StartSession(options)
 	if err != nil && isAuthRequired(err) {
 		return nil, fmt.Errorf("%s isn't signed in: run `fullstacked agent login %s` on the agent's computer", e.Name, e.Id)
 	}

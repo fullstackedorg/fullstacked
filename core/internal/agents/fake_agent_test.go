@@ -20,6 +20,7 @@ import (
 //	elicit           asks a question (a form), answers with the action
 //	write <path>     writes "written" to path (fs/write_text_file)
 //	read <path>      reads path (fs/read_text_file), answers its content
+//	mcp              answers the MCP servers of the session
 //	unknown          sends a notification and a request ACP doesn't know
 //	wait             waits until the turn is cancelled
 //	crash            exits with code 3
@@ -29,6 +30,7 @@ type fakeAgent struct {
 
 	mutex  sync.Mutex
 	mode   string
+	mcp    []acp.McpServer
 	cancel context.CancelFunc
 }
 
@@ -53,10 +55,13 @@ func runFakeAgent() {
 
 func (a *fakeAgent) Initialize(ctx context.Context, p acp.InitializeRequest) (acp.InitializeResponse, error) {
 	return acp.InitializeResponse{
-		ProtocolVersion:   acp.ProtocolVersionNumber,
-		AgentInfo:         &acp.Implementation{Name: "fake", Version: "1"},
-		AgentCapabilities: acp.AgentCapabilities{LoadSession: true},
-		AuthMethods:       []acp.AuthMethod{},
+		ProtocolVersion: acp.ProtocolVersionNumber,
+		AgentInfo:       &acp.Implementation{Name: "fake", Version: "1"},
+		AgentCapabilities: acp.AgentCapabilities{
+			LoadSession:     true,
+			McpCapabilities: acp.McpCapabilities{Http: os.Getenv("AGENTS_MCP") == "http"},
+		},
+		AuthMethods: []acp.AuthMethod{},
 	}, nil
 }
 
@@ -68,10 +73,12 @@ func (a *fakeAgent) modes() *acp.SessionModeState {
 }
 
 func (a *fakeAgent) NewSession(ctx context.Context, p acp.NewSessionRequest) (acp.NewSessionResponse, error) {
+	a.mcp = p.McpServers
 	return acp.NewSessionResponse{SessionId: "fake-1", Modes: a.modes()}, nil
 }
 
 func (a *fakeAgent) LoadSession(ctx context.Context, p acp.LoadSessionRequest) (acp.LoadSessionResponse, error) {
+	a.mcp = p.McpServers
 	// replays the history, as harnesses do
 	a.say(ctx, p.SessionId, "replayed "+string(p.SessionId))
 	return acp.LoadSessionResponse{Modes: a.modes()}, nil
@@ -109,6 +116,10 @@ func (a *fakeAgent) Prompt(ctx context.Context, p acp.PromptRequest) (acp.Prompt
 	switch command {
 	case "hello":
 		a.say(ctx, p.SessionId, "hi")
+
+	case "mcp":
+		servers, _ := json.Marshal(a.mcp)
+		a.say(ctx, p.SessionId, string(servers))
 
 	case "blocks":
 		first := ""
