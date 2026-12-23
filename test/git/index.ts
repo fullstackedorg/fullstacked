@@ -308,6 +308,37 @@ suite("git - e2e", () => {
         );
     });
 
+    test("deleteRemoteBranch", async () => {
+        await cloneRepository("test", testDirectory);
+        const name = "feature/to-delete";
+        child_process.execSync(
+            `git checkout -b ${name} && git push --set-upstream origin ${name}`,
+            { cwd: testDirectory, stdio: "ignore" }
+        );
+        const remove = async (branch: string) =>
+            (await git.deleteRemoteBranch(testDirectory, branch)).promise();
+
+        await remove(name);
+        assert.deepEqual(
+            (await git.branch(testDirectory)).find((b) => b.name === name),
+            { name, local: true, remote: false }
+        );
+        assert.ok(
+            !(await git.localBranches(testDirectory)).some(
+                (b) => b.remote && b.name === `origin/${name}`
+            )
+        );
+
+        await assert.rejects(remove(name), /origin has no branch named/);
+        // the server's default branch
+        await assert.rejects(remove("main"), /origin refuses to delete main/);
+        assert.ok(
+            (await git.branch(testDirectory)).some(
+                (b) => b.name === "main" && b.remote
+            )
+        );
+    });
+
     test("tags", async () => {
         const actualDirectory = `${testDirectory}/actual`;
         const testingDirectory = `${testDirectory}/test`;

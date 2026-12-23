@@ -134,6 +134,7 @@ fullstacked git clone https://github.com/fullstackedorg/demo.git
 `fullstacked git` is the core's [git](api/git.md) behind git's own commands and options, for a computer without git. `fullstacked git help` lists them: `init`, `clone`, `status`, `add`, `restore`, `commit`, `log`, `show`, `diff`, `branch`, `checkout`, `switch`, `merge`, `reset`, `fetch`, `pull`, `push`, `remote`, `config`, `submodule update`, `tag`, `lfs` (`track`, `untrack`, `ls-files`) and `rev-parse`. A command or an option that isn't there is an error, never ignored. The differences with git:
 
 - `origin` is the only remote, over `https://`: there is no SSH.
+- `push` sends one branch at a time, the current one by default. `push origin --delete <branch>...`, or `push origin :<branch>`, deletes branches there.
 - `merge` and `pull` only fast-forward, and there is no `rebase` or `stash`. `tag` only lists.
 - `log` prints the last 20 commits, unless `-n` says otherwise.
 - `restore` refuses a file that also has staged changes: `--staged --worktree` drops both.

@@ -30,6 +30,7 @@ import (
 	"github.com/go-git/go-git/v6/plumbing/client"
 	formatconfig "github.com/go-git/go-git/v6/plumbing/format/config"
 	"github.com/go-git/go-git/v6/plumbing/object"
+	"github.com/go-git/go-git/v6/plumbing/protocol/packp"
 	"github.com/go-git/go-git/v6/plumbing/storer"
 	"github.com/go-git/go-git/v6/plumbing/transport"
 	"github.com/go-git/go-git/v6/storage/filesystem"
@@ -68,6 +69,8 @@ const (
 	// the CLI's credentials for a host, see credentials.go
 	SetCredentials GitFn = 25
 	ResetTo        GitFn = 26
+	// like `git push origin --delete <branch>`
+	DeleteRemoteBranch GitFn = 27
 )
 
 // 2026-06-15
@@ -298,6 +301,14 @@ func Switch(
 			tunnel = data[1].Data.(string)
 		}
 		stream, err := push(ctx, directory, tunnel, optionalString(data, 2))
+		if err != nil {
+			return err
+		}
+		response.Stream = stream
+		return nil
+	case DeleteRemoteBranch:
+		response.Type = types.CoreResponseStream
+		stream, err := deleteRemoteBranch(ctx, directory, optionalString(data, 2), data[1].Data.(string))
 		if err != nil {
 			return err
 		}
@@ -1101,14 +1112,59 @@ func fetch(ctx *types.Context, directory string, tunnel string) *types.ResponseS
 
 // push sends one branch, or all of them without one
 func push(ctx *types.Context, directory string, tunnel string, branch string) (*types.ResponseStream, error) {
-	dir, err := OpenGitDirectory(ctx, directory)
-	if err == nil {
-		dir.Tunnel = tunnel
+	refSpecs := []config.RefSpec{}
+	if branch != "" {
+		ref := plumbing.NewBranchReferenceName(branch)
+		refSpecs = append(refSpecs, config.RefSpec(ref+":"+ref))
 	}
+	return onOrigin(ctx, directory, tunnel, func(dir *GitDirectory, send pushFn, progress *GitStream) error {
+		// the LFS objects go first: pushed pointers must lead somewhere
+		if err := dir.lfsPush(progress.ctx, progress); err != nil {
+			return err
+		}
+		if err := send(refSpecs...); !errors.Is(err, git.NoErrAlreadyUpToDate) {
+			return err
+		}
+		return nil
+	})
+}
 
+// deleteRemoteBranch deletes a branch on origin, and what is known of it here
+// (origin/<branch>). A local branch of that name stays.
+func deleteRemoteBranch(ctx *types.Context, directory string, tunnel string, branch string) (*types.ResponseStream, error) {
+	ref := plumbing.NewBranchReferenceName(branch)
+	if err := ref.Validate(); err != nil {
+		return nil, fmt.Errorf("%s: %w", branch, err)
+	}
+	return onOrigin(ctx, directory, tunnel, func(dir *GitDirectory, send pushFn, _ *GitStream) error {
+		err := send(config.RefSpec(":" + ref))
+		// go-git has nothing to send for a branch origin doesn't have
+		if errors.Is(err, git.NoErrAlreadyUpToDate) {
+			_ = dir.repository.Storer.RemoveReference(plumbing.NewRemoteReferenceName("origin", branch))
+			return fmt.Errorf("origin has no branch named %s", branch)
+		}
+		var refused packp.CommandStatusErr
+		if errors.As(err, &refused) {
+			return fmt.Errorf("origin refuses to delete %s: %s", branch, refused.Status)
+		}
+		return err
+	})
+}
+
+type pushFn func(refSpecs ...config.RefSpec) error
+
+// onOrigin runs an operation that pushes to origin: send signs in as needed
+func onOrigin(
+	ctx *types.Context,
+	directory string,
+	tunnel string,
+	operation func(dir *GitDirectory, send pushFn, progress *GitStream) error,
+) (*types.ResponseStream, error) {
+	dir, err := OpenGitDirectory(ctx, directory)
 	if err != nil {
 		return nil, err
 	}
+	dir.Tunnel = tunnel
 
 	urlStr, err := dir.GetUrl()
 
@@ -1134,48 +1190,40 @@ func push(ctx *types.Context, directory string, tunnel string, branch string) (*
 	return &types.ResponseStream{
 		Open: func(ctx *types.Context, streamId uint32) {
 			defer dir.Close()
-			options := git.PushOptions{
-				Progress: &GitStream{
-					ctx:      ctx,
-					streamId: streamId,
-				},
-				ClientOptions: []client.Option{localRemotes(ctx)},
-			}
-			if branch != "" {
-				ref := plumbing.NewBranchReferenceName(branch)
-				options.RefSpecs = []config.RefSpec{config.RefSpec(ref + ":" + ref)}
+			progress := &GitStream{
+				ctx:      ctx,
+				streamId: streamId,
 			}
 
-			// the LFS objects go first: pushed pointers must lead somewhere
-			if err := dir.lfsPush(ctx, options.Progress); err != nil {
-				store.StreamError(ctx, streamId, err)
-				return
-			}
+			send := func(refSpecs ...config.RefSpec) error {
+				options := git.PushOptions{
+					Progress:      progress,
+					RefSpecs:      refSpecs,
+					ClientOptions: []client.Option{localRemotes(ctx)},
+				}
 
-			clientOpts, err := dir.getClientOptions(ctx, urlStr, false)
-			if err == nil {
-				options.ClientOptions = clientOpts
-			}
-
-			err = repository.Push(&options)
-
-			if errNeedsFreshAuth(err) {
-				clientOpts, err = dir.getClientOptions(ctx, urlStr, true)
+				clientOpts, err := dir.getClientOptions(ctx, urlStr, false)
 				if err == nil {
 					options.ClientOptions = clientOpts
-					err = repository.Push(&options)
 				}
+
+				err = repository.Push(&options)
+
+				if errNeedsFreshAuth(err) {
+					clientOpts, err = dir.getClientOptions(ctx, urlStr, true)
+					if err == nil {
+						options.ClientOptions = clientOpts
+						err = repository.Push(&options)
+					}
+				}
+
+				if errNeedsFreshAuth(err) {
+					invalidateAuth(ctx, urlStr)
+				}
+				return err
 			}
 
-			if errNeedsFreshAuth(err) {
-				invalidateAuth(ctx, urlStr)
-			}
-
-			if errors.Is(err, git.NoErrAlreadyUpToDate) {
-				err = nil
-			}
-
-			if err != nil {
+			if err := operation(dir, send, progress); err != nil {
 				store.StreamError(ctx, streamId, err)
 				return
 			}

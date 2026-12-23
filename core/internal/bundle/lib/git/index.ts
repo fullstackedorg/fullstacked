@@ -7,6 +7,7 @@ import {
     Commit,
     CreateBranch,
     DeleteBranch,
+    DeleteRemoteBranch,
     Diff,
     Fetch,
     GetConfig,
@@ -375,6 +376,22 @@ export function deleteBranch(
 }
 
 /**
+ * Deletes a branch on origin, like `git push origin --delete <name>`. A local
+ * branch of that name stays.
+ */
+export function deleteRemoteBranch(
+    directory: string,
+    name: string,
+    tunnel?: string
+): Promise<Duplex> {
+    return globalThis.fullstacked.bridge({
+        mod: Git,
+        fn: DeleteRemoteBranch,
+        data: [directory, name, tunnel || ""]
+    });
+}
+
+/**
  * Who the CLI is for a git host (github.com): for this run, and the next ones
  * with `save`. An empty username forgets the host. A project registers a
  * git-auth plugin instead.
@@ -420,6 +437,7 @@ const git = {
     localBranches,
     createBranch,
     deleteBranch,
+    deleteRemoteBranch,
     createGitAuthManager
 };
 

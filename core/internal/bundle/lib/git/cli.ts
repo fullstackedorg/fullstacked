@@ -44,7 +44,7 @@ Git, without git installed. The commands and options are git's own:
   switch <branch>                  --create
   merge <branch>                   fast-forward only
   reset [revision] [-- <paths>]    --soft, --mixed, --hard
-  fetch, pull, push                push --set-upstream
+  fetch, pull, push                push --set-upstream, --delete
   remote                           add, set-url, get-url, --verbose
   config <key> [value]             --global, --get
   submodule update                 --init, --recursive
@@ -855,13 +855,18 @@ async function reset({ output, cwd, args }: Context) {
 }
 
 /** [origin] [branch], what fetch, pull and push take */
-function remoteArguments(command: string, args: string[], spec: Flags) {
-    const parsed = read(command, args, spec, 2);
-    const [name, branch] = parsed.positionals;
+function remoteArguments(
+    command: string,
+    args: string[],
+    spec: Flags,
+    most = 2
+) {
+    const parsed = read(command, args, spec, most);
+    const [name, ...branches] = parsed.positionals;
     if (name && name !== "origin") {
         throw new Error(`${command}: origin is the only remote supported`);
     }
-    return { flags: parsed.flags, branch };
+    return { flags: parsed.flags, branch: branches[0], branches };
 }
 
 async function fetch({ output, cwd, args, signedIn }: Context) {
@@ -894,10 +899,23 @@ async function pull({ output, cwd, args, signedIn }: Context) {
     );
 }
 
-async function push({ output, cwd, args, signedIn }: Context) {
-    const { flags, branch } = remoteArguments("push", args, {
-        booleans: ["set-upstream u", "quiet q"]
-    });
+async function push(context: Context) {
+    const { output, cwd, args, signedIn } = context;
+    const { flags, branch, branches } = remoteArguments(
+        "push",
+        args,
+        { booleans: ["set-upstream u", "delete d", "quiet q"] },
+        Infinity
+    );
+    if (flags.delete || branches.some((name) => name.startsWith(":"))) {
+        if (flags["set-upstream"]) {
+            throw new Error("push: --set-upstream doesn't go with a deletion");
+        }
+        return deleteOnOrigin(context, branches, !!flags.delete);
+    }
+    if (branches.length > 1) {
+        throw new Error("push: one branch at a time is supported");
+    }
     const root = rootOf(cwd);
     const url = await needOrigin(root);
     const name =
@@ -917,6 +935,32 @@ async function push({ output, cwd, args, signedIn }: Context) {
         await git.setConfig(root, `branch.${name}.merge`, `refs/heads/${name}`);
     }
     output.note(`Pushed ${name} to ${withoutPassword(url)}`);
+}
+
+/** push origin --delete <branch>..., or push origin :<branch>... */
+async function deleteOnOrigin(
+    { output, cwd, signedIn }: Context,
+    given: string[],
+    flag: boolean
+) {
+    if (given.length === 0) {
+        throw new Error("push: delete which? push origin --delete <branch>");
+    }
+    const names = given.map((name) => (flag ? name : name.replace(/^:/, "")));
+    if (
+        names.some((name) => !name || name.includes(":")) ||
+        (!flag && given.some((name) => !name.startsWith(":")))
+    ) {
+        throw new Error("push: only the names of branches to delete go there");
+    }
+    const root = rootOf(cwd);
+    const url = await needOrigin(root);
+    for (const name of names) {
+        await signedIn(url, () =>
+            follow(git.deleteRemoteBranch(root, name), output)
+        );
+        output.note(`Deleted ${name} on ${withoutPassword(url)}`);
+    }
 }
 
 function withoutPassword(url: string) {

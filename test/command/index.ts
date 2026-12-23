@@ -298,6 +298,52 @@ suite("command line", () => {
             assert.strictEqual(read("b.txt"), "b\n");
         });
 
+        test("push --delete deletes branches on the remote", async () => {
+            const remote = path.join(folder, "..", "remote.git");
+            realGit(["init", "-q", "--bare", "-b", "main", remote]);
+            await git("init");
+            write("a.txt", "one\n");
+            await git("add", ".");
+            await git("commit", "-m", "first");
+            await git("remote", "add", "origin", remote);
+            await git("push", "origin", "main");
+            const names = ["one", "two", "three", "four"];
+            for (const name of names) {
+                await git("branch", name);
+                await git("push", "origin", name);
+            }
+            // origin's branches known here in packed-refs too
+            realGit(["pack-refs", "--all"]);
+            const left = () =>
+                realGit(["branch", "--format=%(refname:short)"], remote);
+
+            await git("push", "origin", "--delete", "one", "two");
+            assert.strictEqual(left(), "four\nmain\nthree\n");
+            await git("push", "-d", "origin", "three");
+            await git("push", "origin", ":four");
+            assert.strictEqual(left(), "main\n");
+            assert.strictEqual(
+                realGit(["branch", "-r", "--format=%(refname:short)"]),
+                "origin/main\n"
+            );
+            // the ones here stay
+            assert.match(await git("branch"), /four[^]*one[^]*three[^]*two/);
+
+            for (const [args, message] of [
+                [["origin", "--delete", "one"], /origin has no branch .* one/],
+                [["origin", "--delete"], /delete which\?/],
+                [["--delete", "one"], /origin is the only remote/],
+                [["origin", "--delete", ":one"], /only the names/],
+                [["origin", ":"], /only the names/],
+                [["origin", "main", ":one"], /only the names/],
+                [["-u", "origin", ":one"], /--set-upstream/],
+                [["origin", "main", "one"], /one branch at a time/]
+            ] as [string[], RegExp][]) {
+                await fails(["git", "push", ...args], message);
+            }
+            assert.strictEqual(left(), "main\n");
+        });
+
         test("the environment says who commits", async () => {
             await git("init");
             await fails(["git", "log"], /no commit yet on main/);
