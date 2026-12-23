@@ -26,7 +26,9 @@ import {
     type Terminal
 } from "./terminal.ts";
 import { View } from "./view.ts";
+import fs from "../fs/index.ts";
 import type { Computer } from "../fullstacked/command.ts";
+import os from "../os/index.ts";
 
 // `fullstacked agent`: the same commands in the CLI and in the apps' shell
 // (docs/architecture.md#agents). An app has no agent of its own: it connects
@@ -66,9 +68,12 @@ Options of connect:
   --project <project>   a new conversation in this project of the agent
   --thread <id>         an earlier conversation
   -p <prompt>           one prompt, then exit
+  --file <file>         a file to send with -p, one option for each
 
-In a conversation: /mode [mode] lists or switches the modes, /quit leaves it
-(the agent goes on, connect comes back to it). Ctrl+C ends the agent's turn.`;
+In a conversation: /file <file> attaches a file to your next message (drop it
+in the terminal for its path), /mode [mode] lists or switches the modes, /quit
+leaves it (the agent goes on, connect comes back to it). Ctrl+C ends the
+agent's turn.`;
 
 export type AgentOptions = {
     stdio?: any[];
@@ -84,6 +89,8 @@ type Context = {
     terminal: Terminal;
     positionals: string[];
     flags: Record<string, string>;
+    /** --file, each one */
+    files: string[];
     options: AgentOptions;
 };
 
@@ -95,7 +102,7 @@ export async function agentCommand(
     const terminal = terminalOf(options.stdio);
     const print = (text: string) => terminal.write(text + "\n");
     try {
-        const { positionals, flags } = parse(args);
+        const { positionals, flags, files } = parse(args);
         const name = positionals.shift() ?? "help";
         if (name === "help" || "help" in flags) {
             print(HELP);
@@ -107,7 +114,7 @@ export async function agentCommand(
                 `no command ${name}: fullstacked agent help lists them`
             );
         }
-        return await command({ terminal, positionals, flags, options });
+        return await command({ terminal, positionals, flags, files, options });
     } catch (e: any) {
         print(red(e?.message ?? String(e)));
         return 1;
@@ -134,12 +141,14 @@ const VALUE_FLAGS = [
     "plugin",
     "project",
     "thread",
-    "p"
+    "p",
+    "file"
 ];
 
 function parse(args: string[]) {
     const positionals: string[] = [];
     const flags: Record<string, string> = {};
+    const files: string[] = [];
     for (let i = 0; i < args.length; i++) {
         const flag = /^--?([a-z]+)(?:=([\s\S]*))?$/.exec(args[i]);
         if (!flag) {
@@ -156,10 +165,11 @@ function parse(args: string[]) {
             if (given === undefined) {
                 throw new Error(`${args[i - 1]} needs a value`);
             }
-            flags[name] = given;
+            if (name === "file") files.push(given);
+            else flags[name] = given;
         }
     }
-    return { positionals, flags };
+    return { positionals, flags, files };
 }
 
 // The harnesses, or why there are none here
@@ -497,13 +507,16 @@ function ago(date: number) {
 }
 
 async function runConnect(context: Context) {
-    const { terminal, flags, options } = context;
+    const { flags, files } = context;
+    if (files.length > 0 && flags.p === undefined) {
+        throw new Error("--file goes with -p; in a conversation, use /file");
+    }
     const agent = await reach(context);
     if (!agent) return 1;
     try {
         const thread = await pickThread(agent, context);
         if (!thread) return 1;
-        return await converse(agent, thread, terminal, flags.p, options.signal);
+        return await converse(agent, thread, context);
     } finally {
         agent.close();
     }
@@ -591,10 +604,10 @@ async function pickThread(
 async function converse(
     agent: AgentConnection,
     thread: ThreadInfo,
-    terminal: Terminal,
-    once: string | undefined,
-    signal: AbortSignal | undefined
+    { terminal, flags, files, options }: Context
 ): Promise<number> {
+    const { signal } = options;
+    const once: string | undefined = flags.p;
     const view = new View(terminal, agent, thread.id, once !== undefined);
     agent.onState = (state, reason) => view.onState(state, reason);
     let left = !!signal?.aborted;
@@ -619,11 +632,28 @@ async function converse(
     // the prompt of -p was sent
     let sent = false;
 
+    // the files of the next message, on the agent's computer already
+    let attached: string[] = [];
+    const attach = async (typed: string) => {
+        try {
+            const file = await readAttached(typed, options.computer);
+            attached.push(await upload(agent, thread.id, file, terminal));
+            if (once === undefined) {
+                view.line(gray(`${file.name} goes with your next message`));
+            }
+            return true;
+        } catch (e: any) {
+            view.line(red(e.message));
+            return false;
+        }
+    };
+
     const send = async (text: string) => {
         view.sending(text);
         try {
             const started = view.change();
-            await agent.prompt(thread.id, text);
+            await agent.prompt(thread.id, text, attached);
+            attached = [];
             if (!view.working) await started;
         } catch (e: any) {
             view.sending(null);
@@ -668,6 +698,7 @@ async function converse(
 
         if (once !== undefined) {
             if (sent) return view.failed ? 1 : 0;
+            for (const file of files) if (!(await attach(file))) return 1;
             if (!(await send(once))) return 1;
             sent = true;
             continue;
@@ -690,6 +721,12 @@ async function converse(
         history.push(text);
 
         if (text === "/quit" || text === "/exit") return 0;
+        if (/^\/file(\s|$)/.test(text)) {
+            const file = text.slice(5).trim();
+            if (file) await attach(file);
+            else view.line("which one? /file <file>");
+            continue;
+        }
         if (/^\/mode(\s|$)/.test(text)) {
             await switchMode(agent, thread.id, view, text.split(/\s+/)[1]);
             continue;
@@ -697,6 +734,48 @@ async function converse(
         if (!(await send(text))) draft = text;
     }
     return 0;
+}
+
+type LocalFile = { name: string; data: Uint8Array };
+
+/** A file as typed, or as a terminal writes the path of one dropped in it. */
+async function readAttached(
+    typed: string,
+    computer: Computer | undefined
+): Promise<LocalFile> {
+    const quoted = /^(["'])(.*)\1$/.exec(typed);
+    let file = quoted ? quoted[2] : typed;
+    // "My\ photo.png", but not C:\Users
+    if (!quoted && os.platform() !== "win32") {
+        file = file.replace(/\\(.)/g, "$1");
+    }
+    try {
+        // an app's shell reads what is in its folder
+        const data = await (computer?.read(file) ?? fs.promises.readFile(file));
+        return { name: file.split(/[\\/]/).pop(), data };
+    } catch {
+        throw new Error(`${file} can't be read`);
+    }
+}
+
+/** Sends it to the agent's computer: its id there. */
+function upload(
+    agent: AgentConnection,
+    thread: string,
+    { name, data }: LocalFile,
+    terminal: Terminal
+) {
+    const size = data.byteLength;
+    let shown = 0;
+    return agent.attach(thread, name, data, (sent) => {
+        const percent = Math.floor((sent / size) * 100);
+        // every quarter of a large one
+        if (size < 8 << 20 || !terminal.interactive || percent < shown + 25) {
+            return;
+        }
+        shown = percent;
+        if (percent < 100) terminal.write(gray(`  ${name}: ${percent}%\n`));
+    });
 }
 
 async function switchMode(

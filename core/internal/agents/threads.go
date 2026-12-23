@@ -58,6 +58,10 @@ type thread struct {
 	starting sync.Mutex
 	// its harness's session, the last one; under the threads' mutex
 	session *Session
+
+	filesMutex sync.Mutex
+	// the files attached and not sent yet, by id
+	unsent map[string]*Attached
 }
 
 type savedThread struct {
@@ -102,6 +106,7 @@ func openThreads(folder string, serve ServeOptions) (*threads, error) {
 	for _, s := range saved {
 		t.list[s.Id] = &thread{info: s.ThreadInfo, acpId: s.AcpId, mode: s.Mode}
 	}
+	t.removeUnsent()
 	return t, nil
 }
 
@@ -194,6 +199,7 @@ func (t *threads) create(harness, project string) (*thread, error) {
 		acpId:   s.AcpId(),
 		session: s,
 	}
+	s.setFiles(created.info.Id)
 	t.mutex.Lock()
 	closed := t.closed
 	if !closed {
@@ -261,6 +267,7 @@ func (t *threads) resume(th *thread) (*Session, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the thread can't be resumed: %w", err)
 	}
+	s.setFiles(th.info.Id)
 	t.mutex.Lock()
 	defer t.mutex.Unlock()
 	if t.closed {
@@ -271,13 +278,30 @@ func (t *threads) resume(th *thread) (*Session, error) {
 	return s, nil
 }
 
-func (t *threads) prompt(th *thread, text string) error {
+// prompt sends text with the files attached under these ids; either can be
+// left out
+func (t *threads) prompt(th *thread, text string, ids []string) error {
 	s, err := t.resume(th)
 	if err != nil {
 		return err
 	}
-	if err := s.Prompt([]acp.ContentBlock{acp.TextBlock(text)}); err != nil {
+	th.filesMutex.Lock()
+	files, err := th.toSend(ids)
+	if err == nil {
+		blocks := []acp.ContentBlock{}
+		if text != "" {
+			blocks = append(blocks, acp.TextBlock(text))
+		}
+		if err = s.Prompt(blocks, files...); err == nil {
+			th.sent(files)
+		}
+	}
+	th.filesMutex.Unlock()
+	if err != nil {
 		return err
+	}
+	if text == "" {
+		text = files[0].Name
 	}
 	t.mutex.Lock()
 	defer t.mutex.Unlock()

@@ -19,7 +19,8 @@ import (
 //	         {thread, session, end}     its harness ended
 //
 // Requests are answered as they complete, not in order. What a client may
-// ask is the methods below and nothing else: no files, no commands.
+// ask is the methods below and nothing else: no commands, and no files but
+// those it attaches to a prompt.
 
 type clientMessage struct {
 	Id     int64           `json:"id"`
@@ -49,6 +50,14 @@ type params struct {
 	Mode    string `json:"mode"`
 
 	Answer json.RawMessage `json:"answer"`
+
+	// a file to attach, then its parts (base64), then the ids of a prompt's
+	Name   string   `json:"name"`
+	Size   int64    `json:"size"`
+	File   string   `json:"file"`
+	Offset int64    `json:"offset"`
+	Data   []byte   `json:"data"`
+	Files  []string `json:"files"`
 }
 
 // AgentHarness is a harness of the agent, one of those it can start
@@ -197,10 +206,18 @@ func (c *connection) call(method string, p params) (any, func(), error) {
 		c.unfollow(p.Thread)
 		return nil, nil, nil
 	case "prompt":
-		if p.Text == "" {
+		if p.Text == "" && len(p.Files) == 0 {
 			return nil, nil, errors.New("a prompt is required")
 		}
-		return nil, nil, threads.prompt(t, p.Text)
+		return nil, nil, threads.prompt(t, p.Text, p.Files)
+	case "attach":
+		file, err := threads.attach(t, p.Name, p.Size)
+		return file, nil, err
+	case "write":
+		file, err := threads.write(t, p.File, p.Offset, p.Data)
+		return file, nil, err
+	case "detach":
+		return nil, nil, threads.detach(t, p.File)
 	}
 
 	// what follows is for a running harness only

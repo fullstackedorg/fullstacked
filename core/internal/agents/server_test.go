@@ -405,20 +405,20 @@ func TestBriefingIsNotReplayed(t *testing.T) {
 		}})
 		return raw
 	}
-	if left := withoutBriefing(message(Briefing)); left != nil {
+	if left := shownUpdate(message(Briefing)); len(left) > 0 {
 		t.Fatalf("left %s", left)
 	}
-	if left := string(withoutBriefing(message(Briefing + "\nhello"))); strings.Contains(left, "Context") || !strings.Contains(left, `"hello"`) {
+	if left := shownUpdate(message(Briefing + "\nhello")); len(left) != 1 || strings.Contains(string(left[0]), "Context") || !strings.Contains(string(left[0]), `"hello"`) {
 		t.Fatalf("left %s", left)
 	}
 	withHost := briefingWith("Push what works.")
 	if !strings.Contains(withHost, "Push what works.\n[End of context]") {
 		t.Fatalf("the host's lines aren't in %s", withHost)
 	}
-	if left := withoutBriefing(message(withHost)); left != nil {
+	if left := shownUpdate(message(withHost)); len(left) > 0 {
 		t.Fatalf("left %s", left)
 	}
-	if own := message("hello"); string(withoutBriefing(own)) != string(own) {
+	if own := message("hello"); string(shownUpdate(own)[0]) != string(own) {
 		t.Fatal("changed the user's own message")
 	}
 }

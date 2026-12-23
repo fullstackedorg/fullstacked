@@ -446,6 +446,51 @@ suite("agent", () => {
         await server.stop();
     });
 
+    test("files go with a prompt, even when the connection drops", async () => {
+        const server = await serveAgent("files");
+        const client = await connect(server.url);
+        const thread = await client.start("opencode", "demo");
+        const reader = await read(client, thread.id);
+        const data = new Uint8Array(1_000_000).fill(7);
+        const progress: number[] = [];
+        const film = await client.attach(thread.id, "a film.mov", data, (n) => {
+            if (progress.length === 1) (client as any).socket.close();
+            progress.push(n);
+        });
+        assert.strictEqual(progress.at(-1), data.length);
+        const other = await client.attach(thread.id, "b.pdf", data);
+        await client.detach(thread.id, other);
+        await assert.rejects(
+            client.prompt(thread.id, "files", [other]),
+            /attach it again/
+        );
+        await client.prompt(thread.id, "files", [film]);
+        await reader.says("a film.mov: 1000000");
+        const { prompt } = (await reader.event("prompt")).data as any;
+        assert.strictEqual(prompt[0].name, "a film.mov");
+        assert.deepStrictEqual(
+            fs.readdirSync(path.join(server.projects, "demo")),
+            []
+        );
+        client.close();
+
+        // from the terminal, of anywhere on the computer
+        const photo = path.join(root, "my photo.png");
+        fs.writeFileSync(photo, "1234");
+        const once = await agent("files", [
+            ...["connect", server.url, "--project", "demo"],
+            ...["-p", "files", "--file", photo, "--file", photo]
+        ]);
+        assert.match(once.output, /my photo.png: 4[^]*my photo.png: 4/);
+        assert.strictEqual(once.code, 0);
+        const none = await agent("files", [
+            ...["connect", server.url, "-p", "files", "--file", "none.png"]
+        ]);
+        assert.match(none.output, /none.png can't be read/);
+        assert.strictEqual(none.code, 1);
+        await server.stop();
+    });
+
     test("a plugin decides who connects, and to what", async () => {
         fs.writeFileSync(
             path.join(root, "plugin.ts"),

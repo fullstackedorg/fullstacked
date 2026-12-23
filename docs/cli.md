@@ -193,6 +193,8 @@ It lists the conversations and starts or resumes one. Leaving with `/quit` doesn
 
 `connect` takes `--with <harness>` and `--project <project>` for a new conversation, `--thread <id>` for an earlier one, and `-p "<prompt>"` to send one prompt, print the answer and exit (with 1 if the turn failed).
 
+To give the agent a file (an image, a video, a PDF, a spreadsheet...), type `/file <file>` before your message, or add `--file <file>` next to `-p`, once for each file. Dropping a file in the terminal types its path. In the app's shell, the file must be in the shell's folder. A file can have 200 MB. It is copied to the agent's computer, outside of the project, and the agent opens it with its own tools: what it can read depends on the harness and its model.
+
 ### From another computer
 
 The agent server has **no login**, and agents start with full permission. It answers on its own computer only, unless you give an address to listen on:

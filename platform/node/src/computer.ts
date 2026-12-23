@@ -158,6 +158,10 @@ export const computer: Computer = {
         name: process.env.GIT_AUTHOR_NAME,
         email: process.env.GIT_AUTHOR_EMAIL
     }),
+    read: (file) =>
+        fs.promises.readFile(
+            path.resolve(file.replace(/^~(?=[\\/]|$)/, () => os.homedir()))
+        ),
     commands: (project) => [...installedCommands(project).keys()],
     run
 };

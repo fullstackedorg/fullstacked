@@ -1,5 +1,6 @@
 // A harness for the tests: ACP over stdio, driven by the words of the prompt.
 import fs from "node:fs";
+import { basename } from "node:path";
 import { createInterface } from "node:readline";
 
 const send = (message) =>
@@ -41,6 +42,14 @@ async function prompt({ sessionId, prompt }) {
         case "folder":
             say(fs.realpathSync(process.cwd()));
             break;
+        case "files": {
+            const told = prompt.find((b) => b.text.startsWith("[Files from"));
+            const files = told?.text.matchAll(/^- (.+) \(\d+ bytes\)$/gm);
+            for (const [, file] of files ?? []) {
+                say(`${basename(file)}: ${fs.statSync(file).size}`);
+            }
+            break;
+        }
         case "ask": {
             const answer = new Promise((resolve) => (answered = resolve));
             send({

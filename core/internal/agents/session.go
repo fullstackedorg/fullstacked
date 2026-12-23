@@ -71,6 +71,8 @@ type Session struct {
 	mode        string
 	// sent with the next prompt, then never again (Options.Briefing)
 	briefing string
+	// the folder of the files attached to its thread, "" for none: see readable
+	files string
 	// closed once the running prompt reached the harness: a cancel must not
 	// overtake the prompt it cancels
 	promptSent chan struct{}
@@ -211,9 +213,9 @@ func (s *Session) AcpId() string {
 	return string(s.acpId)
 }
 
-// Prompt sends a prompt (ACP content blocks) and returns at once: the turn's
-// updates, requests and end are events.
-func (s *Session) Prompt(blocks []acp.ContentBlock) error {
+// Prompt sends a prompt (ACP content blocks), with the files attached to it,
+// and returns at once: the turn's updates, requests and end are events.
+func (s *Session) Prompt(blocks []acp.ContentBlock, files ...Attached) error {
 	s.mutex.Lock()
 	if s.prompting {
 		s.mutex.Unlock()
@@ -221,14 +223,22 @@ func (s *Session) Prompt(blocks []acp.ContentBlock) error {
 	}
 	s.prompting = true
 	s.promptSent = make(chan struct{})
-	sent := blocks
+	// what the harness gets, and what the thread's readers see of it
+	sent, shown := []acp.ContentBlock{}, []acp.ContentBlock{}
 	if s.briefing != "" {
-		sent = append([]acp.ContentBlock{acp.TextBlock(s.briefing)}, blocks...)
+		sent = append(sent, acp.TextBlock(s.briefing))
 		s.briefing = ""
 	}
+	if len(files) > 0 {
+		sent = append(sent, acp.TextBlock(filesText(files)))
+		for _, file := range files {
+			shown = append(shown, file.link())
+		}
+	}
+	sent, shown = append(sent, blocks...), append(shown, blocks...)
 	s.mutex.Unlock()
 
-	s.log.add(EventPrompt, map[string]any{"prompt": blocks})
+	s.log.add(EventPrompt, map[string]any{"prompt": shown})
 
 	go func() {
 		result, err := s.conn.Prompt(s.ctx, acp.PromptRequest{SessionId: s.acpId, Prompt: sent})

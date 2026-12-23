@@ -413,9 +413,11 @@ type AgentInfo struct {
 	Platform string `json:"platform"`
 	// the harness a new thread takes when none is named
 	Harness string `json:"harness"`
+	// the largest file a prompt takes, in bytes; an older agent takes none
+	MaxFile int64 `json:"maxFile"`
 }
 
 func (s *Server) agent() AgentInfo {
 	settings, _ := ReadSettings()
-	return AgentInfo{ServerInfo: s.Info, Platform: runtime.GOOS, Harness: settings.Harness}
+	return AgentInfo{ServerInfo: s.Info, Platform: runtime.GOOS, Harness: settings.Harness, MaxFile: MaxFile}
 }

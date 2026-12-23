@@ -20,6 +20,7 @@ import (
 //	elicit           asks a question (a form), answers with the action
 //	write <path>     writes "written" to path (fs/write_text_file)
 //	read <path>      reads path (fs/read_text_file), answers its content
+//	files            answers what it was told of the files attached
 //	mcp              answers the MCP servers of the session
 //	unknown          sends a notification and a request ACP doesn't know
 //	wait             waits until the turn is cancelled
@@ -127,6 +128,13 @@ func (a *fakeAgent) Prompt(ctx context.Context, p acp.PromptRequest) (acp.Prompt
 			first = p.Prompt[0].Text.Text
 		}
 		a.say(ctx, p.SessionId, fmt.Sprintf("%d %s", len(p.Prompt), first))
+
+	case "files":
+		for _, block := range p.Prompt {
+			if block.Text != nil && strings.HasPrefix(block.Text.Text, filesStart) {
+				a.say(ctx, p.SessionId, block.Text.Text)
+			}
+		}
 
 	case "permission":
 		answer, err := a.conn.RequestPermission(ctx, acp.RequestPermissionRequest{

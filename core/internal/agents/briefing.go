@@ -40,32 +40,43 @@ func briefingWith(lines string) string {
 	return strings.TrimSuffix(Briefing, briefingEnd) + lines + "\n" + briefingEnd
 }
 
-// withoutBriefing takes the briefing out of a session/update: a loaded
-// session replays the user's first message with it. Nil when nothing is left.
-func withoutBriefing(params json.RawMessage) json.RawMessage {
-	if !strings.Contains(string(params), briefingStart) {
-		return params
+// shownUpdate is a session/update as the thread's readers see it. A loaded
+// session replays the user's messages as the harness got them: the briefing
+// goes, and the files attached are links again (Attached.link). None when
+// nothing is left.
+func shownUpdate(params json.RawMessage) []json.RawMessage {
+	raw := string(params)
+	if !strings.Contains(raw, briefingStart) && !strings.Contains(raw, filesStart) {
+		return []json.RawMessage{params}
 	}
 	var notification map[string]any
 	if json.Unmarshal(params, &notification) != nil {
-		return params
+		return []json.RawMessage{params}
 	}
 	update, _ := notification["update"].(map[string]any)
 	content, _ := update["content"].(map[string]any)
 	text, _ := content["text"].(string)
 	if update["sessionUpdate"] != "user_message_chunk" {
-		return params
+		return []json.RawMessage{params}
 	}
-	before, rest, found := strings.Cut(text, briefingStart)
-	if !found {
-		return params
+
+	shown := []json.RawMessage{}
+	add := func(content any) {
+		update["content"] = content
+		message, _ := json.Marshal(notification)
+		shown = append(shown, message)
 	}
-	_, after, _ := strings.Cut(rest, briefingEnd)
-	text = strings.TrimSpace(before + after)
-	if text == "" {
-		return nil
+	if before, rest, found := strings.Cut(text, briefingStart); found {
+		_, after, _ := strings.Cut(rest, briefingEnd)
+		text = before + after
 	}
-	content["text"] = text
-	stripped, _ := json.Marshal(notification)
-	return stripped
+	text, files := filesIn(text)
+	for _, file := range files {
+		add(file.link())
+	}
+	if text = strings.TrimSpace(text); text != "" {
+		content["text"] = text
+		add(content)
+	}
+	return shown
 }

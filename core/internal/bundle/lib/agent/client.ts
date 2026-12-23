@@ -5,6 +5,7 @@ import type {
     Followed,
     ThreadInfo
 } from "../@types/agents.ts";
+import { Buffer } from "buffer";
 import WebSocketCore from "../websocket/index.ts";
 
 export type { AgentHarness, AgentInfo, Event, Followed, ThreadInfo };
@@ -41,7 +42,20 @@ export interface AgentConnection {
     /** Reads a thread's events, all of them first; one reader per thread. */
     follow(thread: string, handlers: FollowHandlers): Promise<Followed>;
     unfollow(thread: string): Promise<void>;
-    prompt(thread: string, text: string): Promise<void>;
+    /** Sends a prompt, with the files attached for it. */
+    prompt(thread: string, text: string, files?: string[]): Promise<void>;
+    /**
+     * Sends a file to the agent's computer, for a prompt of this thread: its
+     * id. `agent.maxFile` is the largest one, in bytes.
+     */
+    attach(
+        thread: string,
+        name: string,
+        data: Uint8Array,
+        onProgress?: (sent: number) => void
+    ): Promise<string>;
+    /** Removes an attached file that wasn't sent with a prompt. */
+    detach(thread: string, file: string): Promise<void>;
     /** Answers a `request` event; the first answer of any client wins. */
     answer(thread: string, request: number, answer: object): Promise<void>;
     /** Ends the running turn. */
@@ -89,6 +103,9 @@ export async function connect(
     return client;
 }
 
+// how much of a file goes in a message: the others wait for it
+const FILE_PART = 256 * 1024;
+
 // the port of `connect("studio.local")`
 const DEFAULT_PORT = 9000;
 
@@ -114,6 +131,8 @@ class Client implements AgentConnection {
         { resolve: (result: any) => void; reject: (e: Error) => void }
     >();
     private following = new Map<string, Following>();
+    // what waits for the connection to come back, or to end
+    private returning: (() => void)[] = [];
 
     url: string;
     private reconnectFor: number;
@@ -173,6 +192,13 @@ class Client implements AgentConnection {
         );
     }
 
+    // it comes back, or `returned` tells that it won't
+    private lost() {
+        return (
+            this.reconnecting || this.socket?.readyState !== WebSocketCore.OPEN
+        );
+    }
+
     private async reconnect() {
         if (this.closed || this.reconnecting) return;
         this.reconnecting = true;
@@ -195,6 +221,7 @@ class Client implements AgentConnection {
                 if (!this.socket) continue;
                 this.reconnecting = false;
                 this.onState?.("connected");
+                this.returned();
                 return;
             } catch (e: any) {
                 reason = e?.message ?? String(e);
@@ -204,6 +231,13 @@ class Client implements AgentConnection {
         if (this.closed) return;
         this.closed = true;
         this.onState?.("closed", reason);
+        this.returned();
+    }
+
+    private returned() {
+        const returning = this.returning;
+        this.returning = [];
+        returning.forEach((resolve) => resolve());
     }
 
     private receive(m: Message) {
@@ -296,11 +330,52 @@ class Client implements AgentConnection {
         return this.call("unfollow", { thread });
     }
 
-    async prompt(thread: string, text: string) {
+    async prompt(thread: string, text: string, files?: string[]) {
         // a thread whose harness ended starts it again, read from there
         const following = this.following.get(thread);
         if (following?.ended) await this.read(thread, following);
-        await this.call("prompt", { thread, text });
+        await this.call("prompt", { thread, text, files });
+    }
+
+    async attach(
+        thread: string,
+        name: string,
+        data: Uint8Array,
+        onProgress?: (sent: number) => void
+    ) {
+        const size = data.byteLength;
+        if (!this.agent.maxFile) {
+            throw new Error(
+                "this agent takes no files: update FullStacked on its computer"
+            );
+        }
+        const { id } = await this.call("attach", { thread, name, size });
+        let written = 0;
+        while (written < size) {
+            const part = data.subarray(written, written + FILE_PART);
+            try {
+                const file = await this.call("write", {
+                    thread,
+                    file: id,
+                    offset: written,
+                    data: Buffer.from(part).toString("base64")
+                });
+                written = file.written;
+            } catch (e) {
+                // lost on the way: the same part again once it is back
+                if (this.closed || !this.lost()) throw e;
+                await new Promise<void>((resolve) =>
+                    this.returning.push(resolve)
+                );
+                continue;
+            }
+            onProgress?.(written);
+        }
+        return id;
+    }
+
+    detach(thread: string, file: string) {
+        return this.call("detach", { thread, file });
     }
 
     answer(thread: string, request: number, answer: object) {
@@ -319,6 +394,7 @@ class Client implements AgentConnection {
     close() {
         this.closed = true;
         this.leaveSocket();
+        this.returned();
     }
 }
 

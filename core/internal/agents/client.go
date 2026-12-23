@@ -43,7 +43,7 @@ func (c *client) CompleteElicitation(ctx context.Context, params acp.CompleteEli
 }
 
 func (c *client) ReadTextFile(ctx context.Context, params acp.ReadTextFileRequest) (acp.ReadTextFileResponse, error) {
-	path, err := c.session.inside(params.Path)
+	path, err := c.session.readable(params.Path)
 	if err != nil {
 		return acp.ReadTextFileResponse{}, err
 	}

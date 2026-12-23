@@ -32,6 +32,8 @@ export type Computer = Scripts & {
     bin: () => string;
     /** who commits, where the environment says it like for git */
     author(): { name?: string; email?: string };
+    /** a file anywhere on it, from where the CLI runs or from ~ */
+    read(file: string): Promise<Uint8Array>;
 };
 
 export type Output = {

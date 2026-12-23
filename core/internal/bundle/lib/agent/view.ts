@@ -196,8 +196,13 @@ export class View implements FollowHandlers {
                 return;
             case "prompt": {
                 const text = textOf(data?.prompt);
-                if (this.sent === text) this.sent = null;
-                else this.userSaid(text);
+                if (this.sent === text) {
+                    this.sent = null;
+                } else {
+                    for (const block of data?.prompt ?? [])
+                        this.attached(block);
+                    if (text) this.userSaid(text);
+                }
                 this.working = true;
                 this.changed();
                 return;
@@ -230,6 +235,12 @@ export class View implements FollowHandlers {
         this.line(cyan("› ") + text);
     }
 
+    // a file sent with a prompt
+    private attached(block: any) {
+        if (block?.type !== "resource_link") return;
+        this.line(cyan("› ") + gray(`[${block.name}]`));
+    }
+
     private update(update: any) {
         switch (update?.sessionUpdate) {
             case "agent_message_chunk":
@@ -240,8 +251,11 @@ export class View implements FollowHandlers {
             case "user_message_chunk":
                 // of a conversation loaded again; a harness may also echo
                 // the prompt it works on
-                if (!this.working && update.content?.type === "text") {
+                if (this.working) return;
+                if (update.content?.type === "text") {
                     this.userSaid(update.content.text);
+                } else {
+                    this.attached(update.content);
                 }
                 return;
             case "tool_call":

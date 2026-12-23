@@ -53,7 +53,7 @@ func (t *tap) message(line []byte) {
 	}
 	switch {
 	case m.Method == acp.ClientMethodSessionUpdate:
-		if params := withoutBriefing(m.Params); params != nil {
+		for _, params := range shownUpdate(m.Params) {
 			t.session.log.add(EventUpdate, params)
 		}
 	case asked[m.Method]:
