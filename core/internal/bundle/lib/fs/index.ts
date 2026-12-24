@@ -13,7 +13,8 @@ import {
     Rm,
     Stats,
     WriteFile,
-    AppendFile
+    AppendFile,
+    RealPath
 } from "../@types/fs.ts";
 import { Fs } from "../@types/index.ts";
 import { Readable, Writable } from "stream";
@@ -33,7 +34,6 @@ import {
 } from "./common.ts";
 import promises from "./promises.ts";
 import { FSWatcher, watch } from "./watch.ts";
-import { resolve } from "../path/index.ts";
 import * as allConstants from "../constants/index.ts";
 
 // fs.constants: the fs part of the constants table (macOS values), for
@@ -374,8 +374,26 @@ export function rename(
         .catch((e) => callback(e));
 }
 
-export function realpathSync(path: PathLike) {
-    return resolve(formatPathLike(path));
+/** Where a path really is, its links followed: an error when there is nothing. */
+export function realpathSync(path: PathLike): string {
+    return globalThis.fullstacked.bridge(
+        {
+            mod: Fs,
+            fn: RealPath,
+            data: [formatPathLike(path)]
+        },
+        true
+    );
+}
+
+export function realpath(
+    path: PathLike,
+    callback: (err: Error, resolvedPath?: string) => void
+) {
+    promises
+        .realpath(path)
+        .then((resolvedPath) => callback(null, resolvedPath))
+        .catch((e) => callback(e));
 }
 
 export function cpSync(src: PathLike, dst: PathLike) {
@@ -608,6 +626,7 @@ export default {
     renameSync,
     rename,
     realpathSync,
+    realpath,
     cpSync,
     cp,
     createWriteStream,

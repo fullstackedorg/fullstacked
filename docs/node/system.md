@@ -51,7 +51,7 @@ A worktree made with `git worktree add` has its repository in another folder. A 
 | `unlink`            | `unlinkSync`     | ✓        | ✓             |                                                                                                                                             |
 | `rename`            | `renameSync`     | ✓        | ✓             |                                                                                                                                             |
 | `cp`                | `cpSync`         | ✓        | ✓             | Files and directories, recursive                                                                                                            |
-| `realpath`          | `realpathSync`   |          |               | Same as `path.resolve`. No symlink resolution.                                                                                              |
+| `realpath`          | `realpathSync`   | ✓        | ✓             | Where the path really is, its [links](#links) followed. An error when nothing is there, or when it is outside the root.                     |
 | `createReadStream`  |                  |          |               | A core stream, read in `highWaterMark` chunks (64 KiB default), `start`/`end`, `encoding`, `signal`                                         |
 | `createWriteStream` |                  |          |               | A core stream; emits `open`, then writes in order                                                                                           |
 | `constants`         |                  |          |               | `F_OK`, `O_*`, `S_I*`, `COPYFILE_*`, … (macOS values)                                                                                       |
@@ -76,7 +76,7 @@ watcher.close();
 - `ready` is an event of FullStacked's: what changes from then on is told.
 - `encoding: "buffer"` isn't there, nor are `fs.watchFile` and `fs.unwatchFile`.
 
-**Not provided**: file descriptors (`open`, `read`, `write`, `close`, `FileHandle`), `lstat`, `access`, `chmod`/`chown`, `utimes`, `symlink`/`readlink`/`link`, `truncate`, `watchFile`/`unwatchFile`, `mkdtemp`, `opendir`, `copyFile` (use `cp`), `exists` (callback form), and `fs.promises.realpath`.
+**Not provided**: file descriptors (`open`, `read`, `write`, `close`, `FileHandle`), `lstat`, `access`, `chmod`/`chown`, `utimes`, `symlink`/`readlink`/`link`, `truncate`, `watchFile`/`unwatchFile`, `mkdtemp`, `opendir`, `copyFile` (use `cp`), and `exists` (callback form).
 
 **Errors.** A failed core call rejects or throws an `Error` whose message is `error from bridge: [<Go error>]`, for example `error from bridge: [open /…/missing.json: no such file or directory]`. These errors have **no `code` property** (`ENOENT`, `EEXIST`, …). Only `createReadStream` and `createWriteStream` map the open error to Node's `code` and message. Use `existsSync`, or check the message, when you need to tell "missing" apart from other errors.
 

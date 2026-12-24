@@ -32,6 +32,7 @@ const (
 	CreateReadStream  FsFn = 11
 	// what changes in a folder, or to a file: "changes" events
 	WatchPath FsFn = 12
+	RealPath  FsFn = 13
 )
 
 func Switch(
@@ -202,6 +203,14 @@ func Switch(
 				}
 			},
 		}
+		return nil
+	case RealPath:
+		real, err := path.Real(ctx, data[0].Data.(string))
+		if err != nil {
+			return err
+		}
+		response.Type = types.CoreResponseData
+		response.Data = real
 		return nil
 	case WatchPath:
 		if len(data) < 2 {

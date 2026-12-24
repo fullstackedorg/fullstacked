@@ -63,7 +63,13 @@ suite("fs - links", () => {
             assert.equal(results["inside write"], "undefined");
             assert.equal(results["exists"], "false");
             assert.equal(results["page"], "404");
-            for (const name of ["read", "write", "write stream"]) {
+            assert.equal(results["real path"], path.normalize("/own/file"));
+            for (const name of [
+                "read",
+                "real path outside",
+                "write",
+                "write stream"
+            ]) {
                 assert.match(results[name], /outside of the project/, name);
             }
             assert.equal(results["remove the link"], "undefined");

@@ -31,6 +31,25 @@ func FollowParent(ctx *types.Context, paths ...string) (string, error) {
 	return resolved, CheckParentInside(ctx, resolved)
 }
 
+// Real is where a path of ctx really is, every link on its way followed: a path
+// of ctx too, so an error when it leads outside of the root.
+func Real(ctx *types.Context, paths ...string) (string, error) {
+	resolved, err := Follow(ctx, paths...)
+	if err != nil {
+		return "", err
+	}
+	real, err := filepath.EvalSymlinks(resolved)
+	if err != nil || ctx == nil || ctx.Directories.Root == "" {
+		return real, err
+	}
+	root := realPath(ctx.Directories.Root)
+	if !isUnder(root, real) {
+		return "", errors.New("Could not open \"" + filepath.Join(paths...) + "\": " + errOutside.Error())
+	}
+	rel, err := filepath.Rel(root, real)
+	return filepath.Join(string(filepath.Separator), rel), err
+}
+
 // ReadsAbove tells whether ctx is the CLI itself, with the rights of the user
 // who runs it, and not a project it runs nor an app.
 func ReadsAbove(ctx *types.Context) bool {

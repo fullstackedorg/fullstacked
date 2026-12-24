@@ -206,6 +206,34 @@ func BenchmarkFollow(b *testing.B) {
 	}
 }
 
+func TestReal(t *testing.T) {
+	workspace, root, ctx := app(t)
+	link(t, "../outside", filepath.Join(root, "there"))
+	link(t, "a/b", filepath.Join(root, "in"))
+	link(t, "../../own", filepath.Join(root, "a/b/file"))
+	link(t, "app", filepath.Join(workspace, "alias"))
+	aliased := &types.Context{Directories: types.ContextDirectories{Root: filepath.Join(workspace, "alias")}}
+	host := &types.Context{Host: true, Directories: ctx.Directories}
+
+	for _, ctx := range []*types.Context{ctx, aliased, host} {
+		for file, expected := range map[string]string{
+			".":            "/",
+			"own":          "/own",
+			"/a/../own":    "/own",
+			"in":           "/a/b",
+			"in/file":      "/own",
+			"there":        "",
+			"there/secret": "",
+			"not-there":    "",
+		} {
+			real, err := Real(ctx, file)
+			if real != filepath.FromSlash(expected) || (err == nil) != (expected != "") {
+				t.Errorf("%s: %q, %v", file, real, err)
+			}
+		}
+	}
+}
+
 // CheckInside is for the paths a project's files name: nothing clamped them
 func TestCheckInside(t *testing.T) {
 	workspace, root, ctx := app(t)

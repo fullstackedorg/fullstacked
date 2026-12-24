@@ -20,7 +20,8 @@ import {
     WriteFile,
     AppendFile,
     Rename,
-    Copy
+    Copy,
+    RealPath
 } from "../@types/fs.ts";
 import { Fs } from "../@types/index.ts";
 import { watchChanges as watch } from "./watch.ts";
@@ -130,6 +131,15 @@ export function cp(src: PathLike, dst: PathLike) {
     });
 }
 
+/** Where a path really is, its links followed: an error when there is nothing. */
+export function realpath(path: PathLike): Promise<string> {
+    return globalThis.fullstacked.bridge({
+        mod: Fs,
+        fn: RealPath,
+        data: [formatPathLike(path)]
+    });
+}
+
 export { watch };
 
 export default {
@@ -143,5 +153,6 @@ export default {
     appendFile,
     rename,
     cp,
+    realpath,
     watch
 };
