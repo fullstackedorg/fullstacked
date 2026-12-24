@@ -6,6 +6,7 @@ import { finished, pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
 import process from "../../core/internal/bundle/lib/process/index.ts";
 import "./links.ts";
+import "./watch.ts";
 
 suite("fs - e2e", () => {
     test("existsSync", () => {

@@ -56,7 +56,27 @@ A worktree made with `git worktree add` has its repository in another folder. A 
 | `createWriteStream` |                  |          |               | A core stream; emits `open`, then writes in order                                                                                           |
 | `constants`         |                  |          |               | `F_OK`, `O_*`, `S_I*`, `COPYFILE_*`, … (macOS values)                                                                                       |
 
-**Not provided**: file descriptors (`open`, `read`, `write`, `close`, `FileHandle`), `lstat`, `access`, `chmod`/`chown`, `utimes`, `symlink`/`readlink`/`link`, `truncate`, `watch`/`watchFile`, `mkdtemp`, `opendir`, `copyFile` (use `cp`), `exists` (callback form), and `fs.promises.realpath`.
+### Watching files
+
+`fs.watch(path, options?, listener?)` and `fs.promises.watch(path, options?)` tell what changes in a folder, or to a file, whoever writes there: the project, another program or an agent.
+
+```ts
+const watcher = fs.watch(
+    "src",
+    { recursive: true, ignore: "node_modules" },
+    (eventType, filename) => console.log(eventType, filename)
+);
+watcher.close();
+```
+
+- `rename` is a name that appears or disappears, `change` is new contents. A folder moved in or out has an event for each file in it.
+- `filename` is relative to the watched folder. It is never `null`: after more changes than the system keeps, the folder is read again and nothing is missed.
+- Changes usually arrive within a few tens of milliseconds, together when there are many. On iOS and on network drives, the folder is read again every second instead.
+- `ignore` takes names of files or folders, at any depth, regular expressions and functions, or a list of these. Node's globs are refused with an error.
+- `ready` is an event of FullStacked's: what changes from then on is told.
+- `encoding: "buffer"` isn't there, nor are `fs.watchFile` and `fs.unwatchFile`.
+
+**Not provided**: file descriptors (`open`, `read`, `write`, `close`, `FileHandle`), `lstat`, `access`, `chmod`/`chown`, `utimes`, `symlink`/`readlink`/`link`, `truncate`, `watchFile`/`unwatchFile`, `mkdtemp`, `opendir`, `copyFile` (use `cp`), `exists` (callback form), and `fs.promises.realpath`.
 
 **Errors.** A failed core call rejects or throws an `Error` whose message is `error from bridge: [<Go error>]`, for example `error from bridge: [open /…/missing.json: no such file or directory]`. These errors have **no `code` property** (`ENOENT`, `EEXIST`, …). Only `createReadStream` and `createWriteStream` map the open error to Node's `code` and message. Use `existsSync`, or check the message, when you need to tell "missing" apart from other errors.
 

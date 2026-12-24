@@ -95,7 +95,12 @@ function link() {
 
     const outDir = path.join(tsc, "cmd", "fullstacked");
     fs.mkdirSync(outDir, { recursive: true });
-    for (const name of ["fullstacked.go", "files.go", "modules.go"]) {
+    for (const name of [
+        "fullstacked.go",
+        "files.go",
+        "modules.go",
+        "watch.go"
+    ]) {
         const source = fs.readFileSync(path.join(here, name));
         const out = path.join(outDir, name);
         if (!fs.existsSync(out) || !source.equals(fs.readFileSync(out))) {

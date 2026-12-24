@@ -30,6 +30,8 @@ const (
 	CreateWriteStream FsFn = 9
 	AppendFile        FsFn = 10
 	CreateReadStream  FsFn = 11
+	// what changes in a folder, or to a file: "changes" events
+	WatchPath FsFn = 12
 )
 
 func Switch(
@@ -200,6 +202,24 @@ func Switch(
 				}
 			},
 		}
+		return nil
+	case WatchPath:
+		if len(data) < 2 {
+			return errors.New("watch requires a path and if it is recursive")
+		}
+		watched, err := path.Follow(ctx, data[0].Data.(string))
+		if err != nil {
+			return err
+		}
+		if _, err := os.Stat(watched); err != nil {
+			return err
+		}
+		ignored := []string{}
+		for _, name := range data[2:] {
+			ignored = append(ignored, name.Data.(string))
+		}
+		response.Type = types.CoreResponseStream
+		response.Stream = watchStream(watched, data[1].Data.(bool), ignored)
 		return nil
 	case CreateReadStream:
 		// path, start, end (inclusive, -1 for the end of the file), chunk

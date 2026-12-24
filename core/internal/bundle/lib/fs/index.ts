@@ -32,6 +32,7 @@ import {
     type Stats as StatsInterface
 } from "./common.ts";
 import promises from "./promises.ts";
+import { FSWatcher, watch } from "./watch.ts";
 import { resolve } from "../path/index.ts";
 import * as allConstants from "../constants/index.ts";
 
@@ -581,6 +582,8 @@ export function createReadStream(
 }
 
 export type { Stats, Dirent } from "./common.ts";
+export { FSWatcher, watch };
+export type { WatchEventType, WatchListener, WatchOptions } from "./watch.ts";
 
 export * as promises from "./promises.ts";
 
@@ -611,6 +614,8 @@ export default {
     createReadStream,
     WriteStream,
     ReadStream,
+    watch,
+    FSWatcher,
     constants,
     promises
 };

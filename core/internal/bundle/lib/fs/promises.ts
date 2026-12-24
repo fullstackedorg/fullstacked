@@ -23,6 +23,7 @@ import {
     Copy
 } from "../@types/fs.ts";
 import { Fs } from "../@types/index.ts";
+import { watchChanges as watch } from "./watch.ts";
 
 export async function readFile(path: PathLike): Promise<Buffer<ArrayBuffer>>;
 export async function readFile(
@@ -129,6 +130,8 @@ export function cp(src: PathLike, dst: PathLike) {
     });
 }
 
+export { watch };
+
 export default {
     stat,
     readFile,
@@ -139,5 +142,6 @@ export default {
     writeFile,
     appendFile,
     rename,
-    cp
+    cp,
+    watch
 };
