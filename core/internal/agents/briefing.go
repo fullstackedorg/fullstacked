@@ -42,7 +42,7 @@ func briefingWith(lines string) string {
 
 // shownUpdate is a session/update as the thread's readers see it. A loaded
 // session replays the user's messages as the harness got them: the briefing
-// goes, and the files attached are links again (Attached.link). None when
+// and the notes go, and the files attached are links again (Attached.link). None when
 // nothing is left.
 func shownUpdate(params json.RawMessage) []json.RawMessage {
 	raw := string(params)
@@ -66,7 +66,12 @@ func shownUpdate(params json.RawMessage) []json.RawMessage {
 		message, _ := json.Marshal(notification)
 		shown = append(shown, message)
 	}
-	if before, rest, found := strings.Cut(text, briefingStart); found {
+	// the briefing, and a note
+	for {
+		before, rest, found := strings.Cut(text, briefingStart)
+		if !found {
+			break
+		}
 		_, after, _ := strings.Cut(rest, briefingEnd)
 		text = before + after
 	}

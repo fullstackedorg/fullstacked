@@ -209,7 +209,7 @@ func (c *connection) call(method string, p params) (any, func(), error) {
 		if p.Text == "" && len(p.Files) == 0 {
 			return nil, nil, errors.New("a prompt is required")
 		}
-		return nil, nil, threads.prompt(t, p.Text, p.Files)
+		return nil, nil, threads.prompt(t, p.Text, p.Files, c.server.noteFor)
 	case "attach":
 		file, err := threads.attach(t, p.Name, p.Size)
 		return file, nil, err

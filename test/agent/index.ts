@@ -545,6 +545,7 @@ suite("agent", () => {
                 authorize: ({ url }) =>
                     url.endsWith("?token=good") ? { name: "sam" } : null,
                 scope: () => ({ projects: ["demo"] }),
+                note: ({ project }) => project && "changed in " + project,
                 expose: ({ port }) => console.log("exposed", port)
             };`
         );
@@ -558,8 +559,11 @@ suite("agent", () => {
         const client = await connect(`${server.url}?token=good`);
         assert.deepStrictEqual(await client.projects(), ["demo"]);
         await assert.rejects(client.start("opencode"), /no project/);
-        await client.start("opencode", "demo");
+        const { id } = await client.start("opencode", "demo");
         await until(() => server.output().includes("sam"));
+        const reader = await read(client, id);
+        await client.prompt(id, "note");
+        await reader.says("changed in demo");
         client.close();
         await server.stop();
     });

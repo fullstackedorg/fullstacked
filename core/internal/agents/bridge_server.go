@@ -80,7 +80,7 @@ func switchServer(
 	}
 	options.Folder = fromRoot(ctx, options.Folder)
 
-	bridge := &serverBridge{asked: map[int]chan Authorization{}}
+	bridge := &serverBridge{asked: map[int]chan string{}}
 	response.Type = types.CoreResponseStream
 	response.Stream = &types.ResponseStream{
 		Open:       func(ctx *types.Context, streamId uint32) { go bridge.open(ctx, streamId, options) },
@@ -120,32 +120,51 @@ type serverBridge struct {
 	mutex  sync.Mutex
 	server *Server
 	closed bool
-	asked  map[int]chan Authorization
+	// the plugin's answers awaited, in JSON
+	asked map[int]chan string
+}
+
+// ask sends the plugin an event, and reads its answer into answer
+func (b *serverBridge) ask(
+	ctx *types.Context, streamId uint32, waiting context.Context,
+	event string, id int, request types.SerializableData, answer any,
+) error {
+	answered := make(chan string, 1)
+	b.mutex.Lock()
+	b.asked[id] = answered
+	b.mutex.Unlock()
+	defer func() {
+		b.mutex.Lock()
+		delete(b.asked, id)
+		b.mutex.Unlock()
+	}()
+	store.StreamEvent(ctx, streamId, event, []types.SerializableData{request}, false)
+	select {
+	case raw := <-answered:
+		return json.Unmarshal([]byte(raw), answer)
+	case <-waiting.Done():
+		return waiting.Err()
+	}
 }
 
 func (b *serverBridge) open(ctx *types.Context, streamId uint32, options ServeOptions) {
 	var authorize func(context.Context, ConnectionRequest) (Authorization, error)
 	if options.Plugin {
 		authorize = func(waiting context.Context, request ConnectionRequest) (Authorization, error) {
-			answer := make(chan Authorization, 1)
-			b.mutex.Lock()
-			b.asked[request.Id] = answer
-			b.mutex.Unlock()
-			defer func() {
-				b.mutex.Lock()
-				delete(b.asked, request.Id)
-				b.mutex.Unlock()
-			}()
-			store.StreamEvent(ctx, streamId, "authorize", []types.SerializableData{request}, false)
-			select {
-			case a := <-answer:
-				return a, nil
-			case <-waiting.Done():
-				return Authorization{}, waiting.Err()
-			}
+			answer := Authorization{}
+			err := b.ask(ctx, streamId, waiting, "authorize", request.Id, request, &answer)
+			return answer, err
 		}
 	}
-	server, err := StartServer(options, authorize, func(line string) {
+	var note func(context.Context, NoteRequest) (string, error)
+	if options.Notes {
+		note = func(waiting context.Context, request NoteRequest) (string, error) {
+			answer := ""
+			err := b.ask(ctx, streamId, waiting, "note", request.Id, request, &answer)
+			return answer, err
+		}
+	}
+	server, err := StartServer(options, authorize, note, func(line string) {
 		store.StreamEvent(ctx, streamId, "log", []types.SerializableData{line}, false)
 	})
 	if err != nil {
@@ -170,13 +189,12 @@ func (b *serverBridge) open(ctx *types.Context, streamId uint32, options ServeOp
 }
 
 func (b *serverBridge) event(ctx *types.Context, streamId uint32, event string, data []types.DeserializedData) {
-	if event != "authorized" {
+	if event != "answer" {
 		return
 	}
 	id, ok := argNumber(data, 0)
-	raw, err := argString(data, 1, "an authorization")
-	var answer Authorization
-	if !ok || err != nil || json.Unmarshal([]byte(raw), &answer) != nil {
+	raw, err := argString(data, 1, "an answer")
+	if !ok || err != nil {
 		return
 	}
 	b.mutex.Lock()
@@ -184,7 +202,7 @@ func (b *serverBridge) event(ctx *types.Context, streamId uint32, event string, 
 	delete(b.asked, int(id))
 	b.mutex.Unlock()
 	if asked != nil {
-		asked <- answer
+		asked <- raw
 	}
 }
 

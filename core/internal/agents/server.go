@@ -41,6 +41,8 @@ type ServeOptions struct {
 	Port int `json:"port"`
 	// a plugin decides who connects
 	Plugin bool `json:"plugin"`
+	// the plugin has something to add to a prompt
+	Notes bool `json:"notes"`
 	// a folder with the CLI's own `fullstacked`: the harnesses find it first
 	Path string `json:"path"`
 	// what the harnesses are told about the host, after Briefing
@@ -75,6 +77,15 @@ type ConnectionRequest struct {
 	Headers map[string]string `json:"headers"`
 }
 
+// NoteRequest asks a plugin what the harness should know before a prompt
+type NoteRequest struct {
+	Id int `json:"id"`
+	// the thread's id
+	Thread string `json:"thread"`
+	// its project folder, "" for the agent's folder itself
+	Project string `json:"project"`
+}
+
 // Scope is what a connection may reach. A nil list allows everything.
 type Scope struct {
 	// project folders, "" for the agent's folder itself
@@ -101,7 +112,9 @@ type Server struct {
 
 	// who may connect, everyone when nil
 	authorize func(context.Context, ConnectionRequest) (Authorization, error)
-	log       func(string)
+	// what a harness is told ahead of a prompt, nothing when nil
+	note func(context.Context, NoteRequest) (string, error)
+	log  func(string)
 
 	threads *threads
 	http    *http.Server
@@ -118,6 +131,7 @@ type Server struct {
 func StartServer(
 	options ServeOptions,
 	authorize func(context.Context, ConnectionRequest) (Authorization, error),
+	note func(context.Context, NoteRequest) (string, error),
 	log func(string),
 ) (*Server, error) {
 	folder, err := filepath.Abs(options.Folder)
@@ -155,6 +169,7 @@ func StartServer(
 		Port:      port,
 		Url:       "http://" + net.JoinHostPort(reachableHost(options.Host), strconv.Itoa(port)),
 		authorize: authorize,
+		note:      note,
 		log:       log,
 		threads:   threads,
 		ctx:       ctx,
@@ -229,12 +244,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // how long a plugin has to decide (a sign-in service to ask)
 const authorizeTimeout = 30 * time.Second
 
-func (s *Server) ask(r *http.Request, address string) (Authorization, error) {
+func (s *Server) requestId() int {
 	s.mutex.Lock()
+	defer s.mutex.Unlock()
 	s.nextRequest++
-	id := s.nextRequest
-	s.mutex.Unlock()
+	return s.nextRequest
+}
 
+func (s *Server) ask(r *http.Request, address string) (Authorization, error) {
 	headers := map[string]string{}
 	for name, values := range r.Header {
 		headers[strings.ToLower(name)] = strings.Join(values, ", ")
@@ -242,11 +259,29 @@ func (s *Server) ask(r *http.Request, address string) (Authorization, error) {
 	ctx, cancel := context.WithTimeout(s.ctx, authorizeTimeout)
 	defer cancel()
 	return s.authorize(ctx, ConnectionRequest{
-		Id:      id,
+		Id:      s.requestId(),
 		Address: address,
 		Url:     r.URL.RequestURI(),
 		Headers: headers,
 	})
+}
+
+// the prompt waits for the note
+const noteTimeout = 5 * time.Second
+
+// noteFor is the plugin's note ahead of a prompt in t. The prompt goes
+// without one when the plugin fails.
+func (s *Server) noteFor(t ThreadInfo) string {
+	if s.note == nil {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(s.ctx, noteTimeout)
+	defer cancel()
+	note, err := s.note(ctx, NoteRequest{Id: s.requestId(), Thread: t.Id, Project: t.Project})
+	if err != nil {
+		s.log("no note for a prompt: " + err.Error())
+	}
+	return note
 }
 
 func (s Scope) harness(id string) bool {

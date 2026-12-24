@@ -23,6 +23,7 @@ import {
     type FoundServer,
     type HarnessInfo,
     type Listening,
+    type NoteRequest,
     type Scope,
     type SessionInfo,
     type Settings
@@ -37,6 +38,7 @@ export type {
     FoundServer,
     HarnessInfo,
     Listening,
+    NoteRequest,
     Scope,
     SessionInfo,
     Settings
@@ -265,6 +267,14 @@ export type AgentPlugin<Identity = any> = {
     ): Identity | null | undefined | Promise<Identity | null | undefined>;
     /** What an identity reaches: a list left out allows everything. */
     scope?(identity: Identity): Partial<Scope> | Promise<Partial<Scope>>;
+    /**
+     * What the harness should know before a prompt, such as what changed in
+     * the project since the last one. It goes ahead of the prompt, unseen by
+     * the user, who waits for it: 5 seconds at most.
+     */
+    note?(
+        prompt: Pick<NoteRequest, "thread" | "project">
+    ): string | null | undefined | Promise<string | null | undefined>;
     /** Called once it listens; what it returns is called when it closes. */
     expose?(
         server: Listening
@@ -324,12 +334,15 @@ export async function serve(options: ServeOptions = {}): Promise<AgentServer> {
     const duplex = (await globalThis.fullstacked.bridge({
         mod: Agents,
         fn: Serve,
-        data: [JSON.stringify({ ...rest, plugin: decides })]
+        data: [
+            JSON.stringify({ ...rest, plugin: decides, notes: !!plugin?.note })
+        ]
     })) as Duplex;
     const emitter: EventEmitter<{
         listening: [Listening];
         log: [string];
         authorize: [ConnectionRequest];
+        note: [NoteRequest];
     }> = duplex.eventEmitter();
 
     if (onLog) emitter.on("log", onLog);
@@ -338,7 +351,16 @@ export async function serve(options: ServeOptions = {}): Promise<AgentServer> {
             onLog?.(`plugin: ${e?.message ?? e}`);
             return { allowed: false };
         });
-        duplex.writeEvent("authorized", request.id, JSON.stringify(answer));
+        duplex.writeEvent("answer", request.id, JSON.stringify(answer));
+    });
+    emitter.on("note", async ({ id, thread, project }) => {
+        let note = "";
+        try {
+            note = (await plugin?.note?.({ thread, project })) ?? "";
+        } catch (e: any) {
+            onLog?.(`plugin: ${e?.message ?? e}`);
+        }
+        duplex.writeEvent("answer", id, JSON.stringify(note));
     });
 
     const closed = new Promise<void>((resolve) => duplex.on("close", resolve));

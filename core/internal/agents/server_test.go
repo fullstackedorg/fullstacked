@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -35,7 +36,7 @@ type authorizer = func(context.Context, ConnectionRequest) (Authorization, error
 func serveFake(t *testing.T, folder string, authorize authorizer) *Server {
 	t.Helper()
 	needsProcesses(t)
-	s, err := StartServer(ServeOptions{Folder: folder, Name: "test", Port: 19000}, authorize, nil)
+	s, err := StartServer(ServeOptions{Folder: folder, Name: "test", Port: 19000}, authorize, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,6 +47,46 @@ func serveFake(t *testing.T, folder string, authorize authorizer) *Server {
 
 func useConfigDir(t *testing.T) {
 	t.Setenv("FULLSTACKED_AGENT_DIR", t.TempDir())
+}
+
+// A plugin's note goes ahead of the prompt it was asked for: the harness gets
+// it, the thread's readers don't
+func TestNoteAheadOfEachPrompt(t *testing.T) {
+	folder := t.TempDir()
+	if err := os.Mkdir(filepath.Join(folder, "demo"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	s := serveFake(t, folder, nil)
+	asked := []NoteRequest{}
+	s.note = func(_ context.Context, r NoteRequest) (string, error) {
+		asked = append(asked, r)
+		if len(asked) == 3 {
+			return "", errors.New("broken")
+		}
+		return fmt.Sprintf("note %d", len(asked)), nil
+	}
+	c := connect(t, s, "/")
+	var thread ThreadInfo
+	c.call("start", map[string]any{"harness": "claude", "project": "demo"}, &thread)
+	c.call("follow", map[string]any{"thread": thread.Id}, nil)
+	// the first prompt has the briefing too
+	for turn, blocks := range []string{"3 ", "2 ", "1 "} {
+		c.call("prompt", map[string]any{"thread": thread.Id, "text": "blocks"}, nil)
+		c.until(func(m serverMessage) bool {
+			raw, _ := json.Marshal(m)
+			if strings.Contains(string(raw), "note ") && turn != 1 {
+				t.Fatalf("a reader sees the note: %s", raw)
+			}
+			return strings.Contains(string(raw), `"text":"`+blocks)
+		})
+		c.until(func(m serverMessage) bool {
+			raw, _ := json.Marshal(m)
+			return strings.Contains(string(raw), string(EventTurnEnd))
+		})
+	}
+	if len(asked) != 3 || asked[0].Thread != thread.Id || asked[0].Project != "demo" || asked[0].Id == asked[1].Id {
+		t.Fatalf("asked: %+v", asked)
+	}
 }
 
 type testClient struct {
@@ -150,7 +191,7 @@ func TestServerTellsWhatItIs(t *testing.T) {
 	if found := FindServers(19000); len(found) == 0 || found[0].Id != s.Info.Id {
 		t.Fatalf("found %+v", found)
 	}
-	if _, err := StartServer(ServeOptions{Folder: s.Folder, Port: 19000}, nil, nil); err == nil || !strings.Contains(err.Error(), "already runs") {
+	if _, err := StartServer(ServeOptions{Folder: s.Folder, Port: 19000}, nil, nil, nil); err == nil || !strings.Contains(err.Error(), "already runs") {
 		t.Fatalf("a second server of the folder: %v", err)
 	}
 }
@@ -314,7 +355,7 @@ func TestThreadsOutliveTheServer(t *testing.T) {
 		t.Fatalf("threads %+v", threads)
 	}
 	// following starts its harness again, with the conversation loaded
-	c.call("follow", params{Thread: thread.Id}, nil)
+	c.call("follow", map[string]any{"thread": thread.Id}, nil)
 	c.until(saying("replayed fake-1"))
 	c.call("prompt", params{Thread: thread.Id, Text: "hello"}, nil)
 	c.until(saying("hi"))
@@ -326,11 +367,11 @@ func TestCloseEndsTheHarnessNotTheThread(t *testing.T) {
 	c := connect(t, s, "")
 	var thread ThreadInfo
 	c.call("start", params{Harness: "fake"}, &thread)
-	c.call("follow", params{Thread: thread.Id}, nil)
+	c.call("follow", map[string]any{"thread": thread.Id}, nil)
 	c.call("close", params{Thread: thread.Id}, nil)
 	c.until(func(m serverMessage) bool { return m.End })
 	c.call("prompt", params{Thread: thread.Id, Text: "hello"}, nil)
-	c.call("follow", params{Thread: thread.Id}, nil)
+	c.call("follow", map[string]any{"thread": thread.Id}, nil)
 	c.until(saying("hi"))
 }
 

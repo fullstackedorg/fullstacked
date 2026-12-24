@@ -216,6 +216,12 @@ func (s *Session) AcpId() string {
 // Prompt sends a prompt (ACP content blocks), with the files attached to it,
 // and returns at once: the turn's updates, requests and end are events.
 func (s *Session) Prompt(blocks []acp.ContentBlock, files ...Attached) error {
+	return s.PromptWith("", blocks, files...)
+}
+
+// PromptWith sends a note ahead of the prompt, which the thread's readers
+// don't see
+func (s *Session) PromptWith(note string, blocks []acp.ContentBlock, files ...Attached) error {
 	s.mutex.Lock()
 	if s.prompting {
 		s.mutex.Unlock()
@@ -228,6 +234,9 @@ func (s *Session) Prompt(blocks []acp.ContentBlock, files ...Attached) error {
 	if s.briefing != "" {
 		sent = append(sent, acp.TextBlock(s.briefing))
 		s.briefing = ""
+	}
+	if note = strings.TrimSpace(note); note != "" {
+		sent = append(sent, acp.TextBlock(briefingStart+"\n"+note+"\n"+briefingEnd))
 	}
 	if len(files) > 0 {
 		sent = append(sent, acp.TextBlock(filesText(files)))

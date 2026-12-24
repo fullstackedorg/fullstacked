@@ -279,12 +279,16 @@ func (t *threads) resume(th *thread) (*Session, error) {
 }
 
 // prompt sends text with the files attached under these ids; either can be
-// left out
-func (t *threads) prompt(th *thread, text string, ids []string) error {
+// left out. noteFor tells what goes ahead of it.
+func (t *threads) prompt(th *thread, text string, ids []string, noteFor func(ThreadInfo) string) error {
 	s, err := t.resume(th)
 	if err != nil {
 		return err
 	}
+	if s.State() == ThreadWorking || s.State() == ThreadWaiting {
+		return ErrBusy
+	}
+	note := noteFor(t.info(th))
 	th.filesMutex.Lock()
 	files, err := th.toSend(ids)
 	if err == nil {
@@ -292,7 +296,7 @@ func (t *threads) prompt(th *thread, text string, ids []string) error {
 		if text != "" {
 			blocks = append(blocks, acp.TextBlock(text))
 		}
-		if err = s.Prompt(blocks, files...); err == nil {
+		if err = s.PromptWith(note, blocks, files...); err == nil {
 			th.sent(files)
 		}
 	}

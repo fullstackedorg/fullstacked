@@ -42,6 +42,12 @@ async function prompt({ sessionId, prompt }) {
         case "folder":
             say(fs.realpathSync(process.cwd()));
             break;
+        case "note": {
+            // what came ahead of the prompt
+            const told = prompt.slice(0, -1).map((b) => b.text);
+            say(told.join("\n").match(/changed in .+/)?.[0] ?? "nothing");
+            break;
+        }
         case "files": {
             const told = prompt.find((b) => b.text.startsWith("[Files from"));
             const files = told?.text.matchAll(/^- (.+) \(\d+ bytes\)$/gm);
