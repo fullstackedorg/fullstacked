@@ -44,7 +44,7 @@ The core also keeps a registry of the contexts (`core/internal/store/registry.go
 - **Parent and children.** A context started with `run` records the context that ran it as its parent. When a parent ends, its children are released: they keep running without one. Only a recursive close (`kill -r`, `exit --all`) takes them along.
 - **Serials.** Ids are reused, so every context also gets a serial that is never reused. A link between contexts, and a close or reload by `{ id, serial }`, never reaches a context that took the id of one that ended.
 - **Lookup by directory.** `find(directory)` returns the running contexts of a project, released ones included and safe mode excluded: how the shell resumes a [pinned project](pin-a-project.md) instead of starting it twice.
-- **Control stream.** Each page opens one stream on which the core sends `exit` (close the window) and `reload` (load the page again in place).
+- **Control stream.** Each page opens one stream on which the core sends `exit` (close the window), `reload` (load the page again in place) and `styles` (load only its stylesheets again).
 
 A context sees and acts on the contexts of its root and below only, the same rule as `run`.
 

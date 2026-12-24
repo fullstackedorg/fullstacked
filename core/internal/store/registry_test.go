@@ -299,13 +299,22 @@ func TestRegistryReloadKeepsTheId(t *testing.T) {
 	if err := ReloadContext(ctx); err == nil {
 		t.Fatal("reload without a page")
 	}
+	if err := ReloadStyles(ctx); err == nil {
+		t.Fatal("styles reloaded without a page")
+	}
 
 	control := openControl(t, ctx)
 	serial := ctx.Serial
-	if err := ReloadContext(ctx); err != nil {
+	if err := ReloadStyles(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if streams.count(control) != 1 {
+		t.Fatal("the page wasn't told to load its styles")
+	}
+	if err := ReloadContext(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if streams.count(control) != 2 {
 		t.Fatalf("the page got %d events", streams.count(control))
 	}
 	after := ctxOf(t, id)

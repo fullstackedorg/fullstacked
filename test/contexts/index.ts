@@ -3,12 +3,14 @@
 import assert from "node:assert";
 import test, { suite } from "node:test";
 import run from "../../core/internal/bundle/lib/run/index.ts";
+import bundler from "../../core/internal/bundle/lib/bundle/index.ts";
 import contexts from "../../core/internal/bundle/lib/contexts/index.ts";
 import nodeFs from "node:fs";
 import {
     mergeUint8Arrays,
     serialize
 } from "../../core/internal/bundle/lib/bridge/serialization.ts";
+import { createBrowser } from "../browser.ts";
 
 async function waitGone(id: number) {
     for (let i = 0; i < 100; i++) {
@@ -134,6 +136,66 @@ suite("contexts - registry", () => {
             await assert.rejects(contexts.reload(child), /no page to reload/);
         } finally {
             await contexts.close(child);
+            nodeFs.rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test("reload with styles restyles the page and keeps its state", async () => {
+        const dir = "test/contexts/styles-check";
+        const write = (color: string, text: string) => {
+            nodeFs.mkdirSync(dir, { recursive: true });
+            nodeFs.writeFileSync(
+                `${dir}/index.css`,
+                `body { background-color: ${color}; }\n`
+            );
+            nodeFs.writeFileSync(
+                `${dir}/index.ts`,
+                `import "./index.css";\ndocument.title = "${text}";\n`
+            );
+            return bundler.bundle(dir);
+        };
+        await write("rgb(1, 1, 1)", "first");
+        const browser = await createBrowser(dir);
+        try {
+            const { page } = await browser.createPage();
+            const wait = (color: string, title: string) =>
+                page.waitForFunction(
+                    (color, title) =>
+                        document.title === title &&
+                        getComputedStyle(document.body).backgroundColor ===
+                            color,
+                    { timeout: 10_000 },
+                    color,
+                    title
+                );
+            await wait("rgb(1, 1, 1)", "first");
+            const [context] = await contexts.find(dir);
+            await page.evaluate(() => ((window as any).state = "typed"));
+            const state = () => page.evaluate(() => (window as any).state);
+            const links = () =>
+                page.$$eval("link[rel=stylesheet]", (all) => all.length);
+            const before = await links();
+
+            for (const color of ["rgb(2, 2, 2)", "rgb(3, 3, 3)"]) {
+                await write(color, "first");
+                await contexts.reload(context, { styles: true });
+                await wait(color, "first");
+            }
+            assert.strictEqual(await state(), "typed");
+            await page.waitForFunction(
+                (count) =>
+                    document.querySelectorAll("link[rel=stylesheet]").length ===
+                    count,
+                { timeout: 5_000 },
+                before
+            );
+
+            await write("rgb(4, 4, 4)", "second");
+            await contexts.reload(context);
+            await wait("rgb(4, 4, 4)", "second");
+            assert.strictEqual(await state(), undefined);
+        } finally {
+            await browser.end();
             nodeFs.rmSync(dir, { recursive: true, force: true });
         }
     });

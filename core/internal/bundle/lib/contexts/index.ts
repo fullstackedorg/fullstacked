@@ -83,12 +83,17 @@ export async function close(
  * Reloads the page of a context in place, like a browser reload: same
  * context id and window. Nothing is built. Its plugins and streams reset as
  * on any page reload, the contexts it ran keep running without a parent.
+ * With `styles`, only its stylesheets load again and the page keeps its
+ * state: what to call when nothing but CSS changed.
  */
-export async function reload(context: ContextRef): Promise<void> {
+export async function reload(
+    context: ContextRef,
+    options?: { styles?: boolean }
+): Promise<void> {
     await globalThis.fullstacked.bridge({
         mod: Contexts,
         fn: Reload,
-        data: refData(context)
+        data: [...refData(context), !!options?.styles]
     });
 }
 
@@ -194,6 +199,24 @@ export function exit(options?: { all?: boolean }) {
     globalThis.fullstacked.exit?.();
 }
 
+// Each stylesheet of the project loads again next to the one it replaces,
+// which goes once the new one applies: the page is never without styles.
+function reloadStyles() {
+    const links = document.querySelectorAll<HTMLLinkElement>(
+        "link[rel=stylesheet][href]"
+    );
+    for (const link of links) {
+        const url = new URL(link.href);
+        if (url.origin !== location.origin) continue;
+        url.searchParams.set("fullstacked-reload", String(Date.now()));
+        const next = link.cloneNode() as HTMLLinkElement;
+        next.href = url.href;
+        next.onload = () => link.remove();
+        next.onerror = () => next.remove();
+        link.after(next);
+    }
+}
+
 // The page's control stream: the core asks the page to close or to reload
 // itself (another context called close or reload). One per page, the
 // bundles of the page share it.
@@ -208,6 +231,7 @@ export async function watchControl() {
         const emitter = duplex.eventEmitter() as EventEmitter<{
             exit: [];
             reload: [];
+            styles: [];
             logs: [];
         }>;
         emitter.on("exit", () => {
@@ -220,6 +244,7 @@ export async function watchControl() {
         emitter.on("reload", () => {
             globalThis.location?.reload();
         });
+        emitter.on("styles", reloadStyles);
         // its logs are asked for: they are kept from now on
         emitter.on("logs", () => {
             const script = document.createElement("script");

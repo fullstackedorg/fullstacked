@@ -19,9 +19,10 @@ const (
 	Find ContextsFn = 1
 	// close a context (id, serial?, recursive?)
 	Close ContextsFn = 2
-	// reload a context's page in place (id, serial?)
+	// reload a context's page in place (id, serial?, styles?), or only its
+	// stylesheets
 	Reload ContextsFn = 3
-	// the page's control stream: "exit" and "reload" events
+	// the page's control stream: "exit", "reload" and "styles" events
 	Watch ContextsFn = 4
 	// one context (id, serial?), to check it before focusing its window
 	Get ContextsFn = 5
@@ -100,6 +101,9 @@ func Switch(
 			return err
 		}
 		response.Type = types.CoreResponseData
+		if len(data) > 2 && data[2].Type == types.BOOLEAN && data[2].Data.(bool) {
+			return store.ReloadStyles(t)
+		}
 		return store.ReloadContext(t)
 	case WriteLogs:
 		if len(data) == 0 || data[0].Type != types.STRING {

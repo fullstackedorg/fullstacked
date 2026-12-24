@@ -284,6 +284,15 @@ func ReloadContext(ctx *types.Context) error {
 	return nil
 }
 
+// ReloadStyles asks the page of ctx to load its stylesheets again: the page
+// stays as it is
+func ReloadStyles(ctx *types.Context) error {
+	if !sendControl(ctx, "styles") {
+		return errors.New("context " + itoa(ctx.Id) + " has no page to reload")
+	}
+	return nil
+}
+
 // OpenControlStream records the control stream of the page of ctx; a page
 // that loads again replaces the stream of the previous one, which ends
 func OpenControlStream(ctx *types.Context, streamId uint32) {
@@ -308,7 +317,7 @@ func CloseControlStream(ctx *types.Context, streamId uint32) {
 	}
 }
 
-// sendControl sends event (exit, reload) to the page of ctx, false without
+// sendControl sends event (exit, reload, styles) to the page of ctx, false without
 // a page
 func sendControl(ctx *types.Context, event string) bool {
 	ctxMutex.Lock()
