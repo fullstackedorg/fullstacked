@@ -37,4 +37,8 @@ std::string getAppDir();
 void registerDesktopApp();
 std::string gen_random(const int len);
 
+// text as a JavaScript string literal, quotes included: what comes from outside
+// the app reaches a page as data, never as code
+std::string jsString(const std::string &text);
+
 #endif

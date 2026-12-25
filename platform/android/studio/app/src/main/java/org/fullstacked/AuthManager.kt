@@ -3,6 +3,7 @@ package org.fullstacked
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import org.json.JSONObject
 import java.util.concurrent.CopyOnWriteArrayList
 
 object AuthManager {
@@ -53,22 +54,22 @@ object AuthManager {
     // Auth results come on fullstacked-auth:// (fullstacked:// carries deeplinks)
     fun isAuthRedirect(uri: Uri): Boolean = uri.scheme == "fullstacked-auth"
 
+    // The answer of the sign-in page, for the page that opened it. Any app or web page can open
+    // this link: without a sign-in waiting it is dropped, and its text only reaches the page as
+    // a JSON string, never as code.
     @Synchronized
     fun handleAuthRedirect(uri: Uri): Boolean {
-        val targetWebView: FullStackedWebView? = activeWebView ?: activeMainActivity?.stackedWebViews?.lastOrNull() ?: activeActivities.lastOrNull()?.stackedWebViews?.lastOrNull()
-        val targetActivity: MainActivity? = activeMainActivity ?: targetWebView?.ctx
+        val targetWebView: FullStackedWebView = activeWebView ?: return false
+        val targetActivity: MainActivity? = activeMainActivity ?: targetWebView.ctx
 
         activeMainActivity = null
         activeWebView = null
 
-        if (targetWebView == null) {
-            return false
-        }
-
-        val query: String = (if (!uri.query.isNullOrEmpty()) {
-            uri.query
-        } else if (!uri.fragment.isNullOrEmpty()) {
-            uri.fragment
+        // still encoded: the page's URLSearchParams decodes it
+        val query: String = (if (!uri.encodedQuery.isNullOrEmpty()) {
+            uri.encodedQuery
+        } else if (!uri.encodedFragment.isNullOrEmpty()) {
+            uri.encodedFragment
         } else {
             val raw = uri.toString()
             if (raw.contains("?")) raw.substringAfter("?")
@@ -90,15 +91,13 @@ object AuthManager {
             }
 
             if (error != null) {
-                val escapedError = error.replace("\\", "\\\\").replace("`", "\\`")
                 targetWebView.webView.evaluateJavascript(
-                    "window.postMessage(new Error(`$escapedError`), \"*\")",
+                    "window.postMessage(new Error(${JSONObject.quote(error)}), \"*\")",
                     null
                 )
             } else {
-                val escapedQuery = query.replace("\\", "\\\\").replace("`", "\\`")
                 targetWebView.webView.evaluateJavascript(
-                    "window.postMessage(Object.fromEntries(new URLSearchParams(`$escapedQuery`)), \"*\")",
+                    "window.postMessage(Object.fromEntries(new URLSearchParams(${JSONObject.quote(query)})), \"*\")",
                     null
                 )
             }

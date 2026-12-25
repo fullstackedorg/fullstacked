@@ -31,6 +31,7 @@ let tests = [
     "./multi-bundle/index.ts",
     "./readline/index.ts",
     "./config/index.ts",
+    "./auth/index.ts",
     "./deeplink/index.ts",
     "./fullstacked/index.ts",
     "./shim/index.ts",

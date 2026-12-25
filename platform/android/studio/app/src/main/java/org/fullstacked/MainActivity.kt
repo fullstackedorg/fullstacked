@@ -94,7 +94,6 @@ class MainActivity : ComponentActivity() {
     // the window follows the front page's background (syncPageBackground)
     private val pageBackgroundHandler = Handler(Looper.getMainLooper())
     private var pageBackgroundSync: Runnable? = null
-    private var activeAuthWebView: FullStackedWebView? = null
 
     lateinit var root: String
         private set
@@ -248,6 +247,12 @@ class MainActivity : ComponentActivity() {
         mainHandler.postDelayed(r, 600)
     }
 
+    // A sign-in opened within the delay above covers the activity: it is not the one to cancel
+    override fun onPause() {
+        super.onPause()
+        pendingCancelRunnable?.let { mainHandler.removeCallbacks(it) }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         pendingCancelRunnable?.let { mainHandler.removeCallbacks(it) }
@@ -295,7 +300,6 @@ class MainActivity : ComponentActivity() {
         }
         lastAuthOpenTime = now
 
-        activeAuthWebView = originatingWebView
         AuthManager.registerAuthSession(this, originatingWebView)
 
         var builder = uri.buildUpon()

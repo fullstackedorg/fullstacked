@@ -22,10 +22,21 @@ namespace FullStacked
         // auth window of the other platforms
         public void postAuthResult(string query)
         {
-            string escaped = query.Replace("\\", "\\\\").Replace("`", "\\`");
+            // a JSON string: the query comes from outside the app, never as code
+            string json = System.Text.Json.JsonSerializer.Serialize(query);
             _ = this.coreWebView2?.ExecuteScriptAsync(
-                "window.postMessage(Object.fromEntries(new URLSearchParams(`" + escaped + "`)), \"*\")");
+                "window.postMessage(Object.fromEntries(new URLSearchParams(" + json + ")), \"*\")");
         }
+
+        private static bool hasQueryParam(Uri url, string name)
+        {
+            foreach (string part in url.Query.TrimStart('?').Split('&'))
+            {
+                if (part.Split('=')[0] == name) return true;
+            }
+            return false;
+        }
+
         private CoreWebView2Controller controller;
         // held for the lifetime of the window: CsWinRT drops the event handlers of a
         // collected projection, so once the GC runs WebResourceRequested stops firing
@@ -614,11 +625,12 @@ namespace FullStacked
                 // auth windows open in the system browser, like ASWebAuthenticationSession on
                 // Apple and Custom Tabs on Android (identity providers refuse embedded
                 // webviews); the page answers on fullstacked-auth://, see postAuthResult
-                if (url.Query.Contains("auth")) {
+                if (hasQueryParam(url, "auth")) {
                     string query = url.Query.TrimStart('?');
-                    if (!query.Contains("native=")) query += "&native=1";
-                    if (!query.Contains("callback_scheme=")) query += "&callback_scheme=fullstacked-auth";
+                    if (!hasQueryParam(url, "native")) query += "&native=1";
+                    if (!hasQueryParam(url, "callback_scheme")) query += "&callback_scheme=fullstacked-auth";
                     var native = new UriBuilder(url) { Query = query };
+                    App.Singleton.authCtx = this.ctx;
                     _ = Windows.System.Launcher.LaunchUriAsync(native.Uri);
                     return;
                 }

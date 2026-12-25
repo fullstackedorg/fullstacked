@@ -7,6 +7,7 @@
 #include <QLocalSocket>
 #include <QMainWindow>
 #include <QObject>
+#include <QPointer>
 #include <QPrinter>
 #include <QTimer>
 #include <QWebEnginePage>
@@ -56,6 +57,9 @@ class AuthWindow : public QMainWindow {
 
         AuthWindow(QtWindow *pOpener, QWidget *parent = nullptr);
         ~AuthWindow() override;
+
+        void startAuthFlow();
+        void cancel();
 
         void handleAuthResult(const QString &query);
         void handleAuthError(const QString &error);
@@ -126,6 +130,9 @@ class QtWindow : public Window {
             return windowQt;
         }
         void handleSchemeRequest(QWebEngineUrlRequestJob *job);
+
+        // the sign-in window open for this page, if any
+        QPointer<AuthWindow> authWindow;
 };
 
 class QtGUI : public GUI {

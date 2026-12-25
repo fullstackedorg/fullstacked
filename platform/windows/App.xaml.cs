@@ -23,6 +23,8 @@ namespace FullStacked
         // webviews is changed on the UI thread, onStreamData reads it from core threads
         private readonly object webviewsLock = new();
         public byte lastActiveCtx;
+        // the window whose sign-in page is open in the browser: its answer is for it
+        public byte? authCtx;
         private string appDataFolder;
         private string buildFolder;
         private bool isSafeRunning = false;
@@ -43,6 +45,9 @@ namespace FullStacked
             AppInstance mainInstance = AppInstance.FindOrRegisterForKey("main");
             if (!mainInstance.IsCurrent)
             {
+                // started by the user's click, this process may come to the front: the
+                // running one, which shows the window, may only with its leave
+                AllowSetForegroundWindow(mainInstance.ProcessId);
                 await mainInstance.RedirectActivationToAsync(activation);
                 System.Diagnostics.Process.GetCurrentProcess().Kill();
                 return;
@@ -73,6 +78,9 @@ namespace FullStacked
             // was closed, from the shell or the cloud client)
             _ = Pins.UpdateJumpList();
         }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool AllowSetForegroundWindow(uint processId);
 
         // Activation redirected from another launch of the app
         private void onActivated(object sender, AppActivationArguments activation)
@@ -110,6 +118,8 @@ namespace FullStacked
             }
         }
 
+        // The answer of the sign-in page, for the window that opened it, which comes back in
+        // front of the browser. Any other (nothing asked, or its window is closed) is dropped.
         private void authResult(string query)
         {
             if (dispatcherQueue != null && !dispatcherQueue.HasThreadAccess)
@@ -118,9 +128,12 @@ namespace FullStacked
                 return;
             }
 
-            if (this.webviews.TryGetValue(this.lastActiveCtx, out WebView webview))
+            byte? ctx = this.authCtx;
+            this.authCtx = null;
+            if (ctx.HasValue && this.webviews.TryGetValue(ctx.Value, out WebView webview))
             {
                 webview.postAuthResult(query);
+                webview.BringToFront();
             }
         }
 
