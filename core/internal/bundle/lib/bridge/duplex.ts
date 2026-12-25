@@ -1,6 +1,12 @@
 import { toByteArray } from "./base64.ts";
 import { type SerializableData, Stream } from "../@types/index.ts";
-import { Close, Open, Write, WriteEvent } from "../@types/stream.ts";
+import {
+    Close,
+    CloseWrite,
+    Open,
+    Write,
+    WriteEvent
+} from "../@types/stream.ts";
 import { concatUint8Arrays, mergeUint8Arrays } from "./serialization.ts";
 import { createEventEmitter } from "./eventEmitter.ts";
 import { shared } from "./shared.ts";
@@ -214,6 +220,7 @@ export interface Duplex extends ReadableStream<Uint8Array<ArrayBuffer>> {
     on(event: "error", callback: (err: Error) => void): void;
     write(data: StreamData): Promise<any>;
     writeEvent(event: string, ...args: SerializableData[]): Promise<any>;
+    closeWrite(): Promise<any>;
     end(): Promise<any>;
     promise(): Promise<any>;
     eventEmitter(): ReturnType<typeof createEventEmitter>;
@@ -406,6 +413,19 @@ function newDuplex(id: number): Duplex {
             mod: Stream,
             fn: WriteEvent,
             data: [id, event, ...args]
+        });
+    };
+
+    // ends this side once the writes are done, the other side still sends
+    // (sockets: a FIN); end() closes both
+    stream.closeWrite = async () => {
+        if (!duplex.open) {
+            await open();
+        }
+        return globalThis.fullstacked.bridge({
+            mod: Stream,
+            fn: CloseWrite,
+            data: [id]
         });
     };
 

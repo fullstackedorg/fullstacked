@@ -1,4 +1,4 @@
-// node:stream (Node 24), improvements/shim/plan.md 5.4: written from Node's behavior and
+// node:stream (Node 26), improvements/shim/plan.md 5.4: written from Node's behavior and
 // lib/internal/streams, not from readable-stream. The classes are function
 // constructors, so that both `class X extends Transform` and the npm way,
 // `Transform.call(this)` with `inherits(X, Transform)`, work.

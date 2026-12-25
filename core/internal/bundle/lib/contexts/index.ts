@@ -1,13 +1,23 @@
 import { Contexts } from "../@types/index.ts";
-import { Close, Find, Get, List, Reload, Watch } from "../@types/contexts.ts";
+import {
+    Close,
+    Find,
+    Get,
+    List,
+    ReadLogs,
+    Reload,
+    Watch,
+    WatchLogs
+} from "../@types/contexts.ts";
 import { Exit } from "../@types/router.ts";
 import { Core } from "../@types/index.ts";
+import type { LogEntry } from "../@types/index.ts";
 import type { ContextInfo } from "../@types/store.ts";
 import type { Duplex } from "../bridge/duplex.ts";
 import type { EventEmitter } from "../bridge/eventEmitter.ts";
 import path from "../path/index.ts";
 
-export type { ContextInfo };
+export type { ContextInfo, LogEntry };
 
 type ContextRef = number | Pick<ContextInfo, "id" | "serial">;
 
@@ -73,13 +83,90 @@ export async function close(
  * Reloads the page of a context in place, like a browser reload: same
  * context id and window. Nothing is built. Its plugins and streams reset as
  * on any page reload, the contexts it ran keep running without a parent.
+ * With `styles`, only its stylesheets load again and the page keeps its
+ * state: what to call when nothing but CSS changed.
  */
-export async function reload(context: ContextRef): Promise<void> {
+export async function reload(
+    context: ContextRef,
+    options?: { styles?: boolean }
+): Promise<void> {
     await globalThis.fullstacked.bridge({
         mod: Contexts,
         fn: Reload,
-        data: refData(context)
+        data: [...refData(context), !!options?.styles]
     });
+}
+
+export type LogOptions = {
+    /** only the entries after the one with this id */
+    after?: number;
+    /** only this level and the worse ones */
+    level?: "debug" | "log" | "info" | "warn" | "error";
+};
+
+function logsData(context: ContextRef, options?: LogOptions) {
+    return [
+        ...refData(context),
+        options?.after ?? 0,
+        ...(options?.level ? [options.level] : [])
+    ];
+}
+
+/**
+ * What the page of a context logged: its console, uncaught errors, failed
+ * requests, and where in the project's files. The last 1000 entries, until
+ * the context ends. They are kept from its start when it was run with `logs`,
+ * otherwise from the first time they are asked for.
+ */
+export async function logs(
+    context: ContextRef,
+    options?: LogOptions
+): Promise<LogEntry[]> {
+    return (await globalThis.fullstacked.bridge({
+        mod: Contexts,
+        fn: ReadLogs,
+        data: logsData(context, options)
+    })) as LogEntry[];
+}
+
+/**
+ * Calls `onEntries` with what `logs` returns, then with each new batch.
+ * `ended` resolves once the context ended, or `stop` was called.
+ */
+export async function watchLogs(
+    context: ContextRef,
+    onEntries: (entries: LogEntry[]) => void,
+    options?: LogOptions
+): Promise<{ stop(): void; ended: Promise<void> }> {
+    const duplex = (await globalThis.fullstacked.bridge({
+        mod: Contexts,
+        fn: WatchLogs,
+        data: logsData(context, options)
+    })) as Duplex;
+    const emitter = duplex.eventEmitter() as EventEmitter<{
+        entries: [LogEntry[]];
+    }>;
+    let stopped = false;
+    emitter.on("entries", (entries) => {
+        if (!stopped) onEntries(entries);
+    });
+    const ended = new Promise<void>((resolve) => duplex.on("close", resolve));
+    await duplex.open();
+    return {
+        stop() {
+            if (stopped) return;
+            stopped = true;
+            duplex.end();
+        },
+        ended
+    };
+}
+
+/** An entry as a line of text: its time, its level, its text and its source. */
+export function formatLog(entry: LogEntry): string {
+    const time = new Date(entry.time).toTimeString().slice(0, 8);
+    const source = entry.source ? `  (${entry.source})` : "";
+    return `${time} ${entry.level.padEnd(5)} ${entry.text}${source}`;
 }
 
 /**
@@ -112,6 +199,24 @@ export function exit(options?: { all?: boolean }) {
     globalThis.fullstacked.exit?.();
 }
 
+// Each stylesheet of the project loads again next to the one it replaces,
+// which goes once the new one applies: the page is never without styles.
+function reloadStyles() {
+    const links = document.querySelectorAll<HTMLLinkElement>(
+        "link[rel=stylesheet][href]"
+    );
+    for (const link of links) {
+        const url = new URL(link.href);
+        if (url.origin !== location.origin) continue;
+        url.searchParams.set("fullstacked-reload", String(Date.now()));
+        const next = link.cloneNode() as HTMLLinkElement;
+        next.href = url.href;
+        next.onload = () => link.remove();
+        next.onerror = () => next.remove();
+        link.after(next);
+    }
+}
+
 // The page's control stream: the core asks the page to close or to reload
 // itself (another context called close or reload). One per page, the
 // bundles of the page share it.
@@ -126,6 +231,8 @@ export async function watchControl() {
         const emitter = duplex.eventEmitter() as EventEmitter<{
             exit: [];
             reload: [];
+            styles: [];
+            logs: [];
         }>;
         emitter.on("exit", () => {
             if (globalThis.fullstacked.exit) {
@@ -137,6 +244,13 @@ export async function watchControl() {
         emitter.on("reload", () => {
             globalThis.location?.reload();
         });
+        emitter.on("styles", reloadStyles);
+        // its logs are asked for: they are kept from now on
+        emitter.on("logs", () => {
+            const script = document.createElement("script");
+            script.src = "/@fullstacked/logs.js";
+            document.head.append(script);
+        });
         await duplex.open();
     } catch (e) {
         globalThis.fullstacked.controlStream = false;
@@ -144,6 +258,17 @@ export async function watchControl() {
     }
 }
 
-const contexts = { list, find, get, close, reload, focus, exit };
+const contexts = {
+    list,
+    find,
+    get,
+    logs,
+    watchLogs,
+    formatLog,
+    close,
+    reload,
+    focus,
+    exit
+};
 
 export default contexts;

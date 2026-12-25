@@ -43,7 +43,7 @@ func packGitCheckout(dir string) {
 		})
 	}
 
-	for _, name := range []string{".git", ".gitignore", ".npmignore", "package-lock.json"} {
+	for _, name := range []string{".git", ".gitignore", ".npmignore", "package-lock.json", "node_modules"} {
 		fs.RmFn(filepath.Join(dir, name))
 	}
 }

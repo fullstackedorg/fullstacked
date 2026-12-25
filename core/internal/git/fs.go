@@ -1,6 +1,11 @@
 // Package git provides Git operations.
 // fs.go implements CustomFS (a billy.Filesystem using standard 'os' package functions)
 // to avoid macOS sandbox permission issues with go-billy's default os.Root usage.
+//
+// It also keeps the git of a project in its folder. The .git folder is the
+// project's to write, and what it holds names other places: gitdir, commondir,
+// remotes, links. go-git reads and writes everything through a CustomFS, which
+// opens nothing outside of the context's directories (path.CheckInside).
 package git
 
 import (
@@ -14,9 +19,15 @@ import (
 	"strings"
 	"time"
 
+	corefs "fullstackedorg/fullstacked/internal/fs"
+	"fullstackedorg/fullstacked/internal/path"
+	"fullstackedorg/fullstacked/types"
+
 	"github.com/go-git/go-billy/v6"
 	git "github.com/go-git/go-git/v6"
+	"github.com/go-git/go-git/v6/plumbing"
 	"github.com/go-git/go-git/v6/plumbing/cache"
+	"github.com/go-git/go-git/v6/plumbing/client"
 	"github.com/go-git/go-git/v6/plumbing/transport"
 	"github.com/go-git/go-git/v6/storage/filesystem"
 	"github.com/go-git/go-git/v6/storage/filesystem/dotgit"
@@ -24,18 +35,40 @@ import (
 
 // CustomFS is a billy.Filesystem implementation that uses the default Go os package functions.
 type CustomFS struct {
+	ctx     *types.Context // whose directories it stays in, nil for anywhere
 	baseDir string
+	parent  *CustomFS // the one it was opened from (Chroot), if any
 }
 
-// NewCustomFS creates a new CustomFS filesystem rooted at baseDir.
-func NewCustomFS(baseDir string) billy.Filesystem {
-	return &CustomFS{baseDir: filepath.Clean(baseDir)}
+// NewCustomFS creates a new CustomFS filesystem rooted at baseDir, an error
+// when ctx can't go there.
+func NewCustomFS(ctx *types.Context, baseDir string) (billy.Filesystem, error) {
+	baseDir = filepath.Clean(baseDir)
+	if err := path.CheckInside(ctx, baseDir); err != nil {
+		return nil, err
+	}
+	return &CustomFS{ctx: ctx, baseDir: baseDir}, nil
 }
 
-// resolve resolves the given path relative to the virtual filesystem root.
-func (fsys *CustomFS) resolve(path string) string {
-	clean := filepath.Clean(filepath.Join("/", path))
-	return filepath.Join(fsys.baseDir, clean)
+// locate is the given path relative to the virtual filesystem root.
+func (fsys *CustomFS) locate(name string) string {
+	return filepath.Join(fsys.baseDir, filepath.Clean(filepath.Join("/", name)))
+}
+
+// resolve locates a path to open: its links stay in the context's directories.
+func (fsys *CustomFS) resolve(name string) (string, error) {
+	resolved := fsys.locate(name)
+	return resolved, path.CheckInside(fsys.ctx, resolved)
+}
+
+// resolveEntry is resolve for what acts on a link itself, not on what it leads
+// to: git reads, removes and renames the links of a repository.
+func (fsys *CustomFS) resolveEntry(name string) (string, error) {
+	resolved := fsys.locate(name)
+	if resolved == fsys.baseDir {
+		return resolved, nil // checked when it opened
+	}
+	return resolved, path.CheckParentInside(fsys.ctx, resolved)
 }
 
 // customFile wraps an *os.File to implement the billy.File interface.
@@ -59,7 +92,10 @@ func (fsys *CustomFS) Open(filename string) (billy.File, error) {
 }
 
 func (fsys *CustomFS) OpenFile(filename string, flag int, perm fs.FileMode) (billy.File, error) {
-	resolved := fsys.resolve(filename)
+	resolved, err := fsys.resolve(filename)
+	if err != nil {
+		return nil, err
+	}
 	if flag&os.O_CREATE != 0 {
 		if err := os.MkdirAll(filepath.Dir(resolved), 0777); err != nil {
 			return nil, err
@@ -69,17 +105,52 @@ func (fsys *CustomFS) OpenFile(filename string, flag int, perm fs.FileMode) (bil
 	if err != nil {
 		return nil, err
 	}
+	if filepath.Clean(filename) == alternatesFile && fsys.followsAlternates(f) {
+		_ = f.Close()
+		return nil, &os.PathError{Op: "open", Path: filename, Err: os.ErrNotExist}
+	}
 	return &customFile{File: f, name: filename}, nil
 }
 
+// alternatesFile lists other folders of objects, each of which may have its own
+var alternatesFile = filepath.Join("objects", "info", "alternates")
+
+// followsAlternates tells whether f, the alternates of this repository, is what
+// led here. go-git opens a repository's alternates from it (Chroot), then theirs,
+// without an end when they lead back to one of them: the stack overflow ends the
+// whole app. Such a repository has no alternates the second time, like in git,
+// and nothing is lost: they are searched from the first.
+func (fsys *CustomFS) followsAlternates(f *os.File) bool {
+	info, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	for parent := fsys.parent; parent != nil; parent = parent.parent {
+		parentInfo, err := parent.Stat(alternatesFile)
+		if err == nil && os.SameFile(info, parentInfo) {
+			return true
+		}
+	}
+	return false
+}
+
 func (fsys *CustomFS) Stat(filename string) (fs.FileInfo, error) {
-	resolved := fsys.resolve(filename)
+	resolved, err := fsys.resolve(filename)
+	if err != nil {
+		return nil, err
+	}
 	return os.Stat(resolved)
 }
 
 func (fsys *CustomFS) Rename(oldpath, newpath string) error {
-	oldResolved := fsys.resolve(oldpath)
-	newResolved := fsys.resolve(newpath)
+	oldResolved, err := fsys.resolveEntry(oldpath)
+	if err != nil {
+		return err
+	}
+	newResolved, err := fsys.resolveEntry(newpath)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(newResolved), 0777); err != nil {
 		return err
 	}
@@ -87,7 +158,10 @@ func (fsys *CustomFS) Rename(oldpath, newpath string) error {
 }
 
 func (fsys *CustomFS) Remove(filename string) error {
-	resolved := fsys.resolve(filename)
+	resolved, err := fsys.resolveEntry(filename)
+	if err != nil {
+		return err
+	}
 	return os.Remove(resolved)
 }
 
@@ -98,7 +172,10 @@ func (fsys *CustomFS) Join(elem ...string) string {
 // TempFile interface implementation
 
 func (fsys *CustomFS) TempFile(dir, prefix string) (billy.File, error) {
-	resolvedDir := fsys.resolve(dir)
+	resolvedDir, err := fsys.resolve(dir)
+	if err != nil {
+		return nil, err
+	}
 	if err := os.MkdirAll(resolvedDir, 0777); err != nil {
 		return nil, err
 	}
@@ -115,25 +192,39 @@ func (fsys *CustomFS) TempFile(dir, prefix string) (billy.File, error) {
 
 // Dir interface implementation
 
-func (fsys *CustomFS) ReadDir(path string) ([]fs.DirEntry, error) {
-	resolved := fsys.resolve(path)
+func (fsys *CustomFS) ReadDir(name string) ([]fs.DirEntry, error) {
+	resolved, err := fsys.resolve(name)
+	if err != nil {
+		return nil, err
+	}
 	return os.ReadDir(resolved)
 }
 
 func (fsys *CustomFS) MkdirAll(filename string, perm fs.FileMode) error {
-	resolved := fsys.resolve(filename)
+	resolved, err := fsys.resolve(filename)
+	if err != nil {
+		return err
+	}
 	return os.MkdirAll(resolved, perm)
 }
 
 // Symlink interface implementation
 
 func (fsys *CustomFS) Lstat(filename string) (fs.FileInfo, error) {
-	resolved := fsys.resolve(filename)
+	resolved, err := fsys.resolveEntry(filename)
+	if err != nil {
+		return nil, err
+	}
 	return os.Lstat(resolved)
 }
 
+// Symlink makes the links a repository has, wherever they lead: they are
+// checked when something is opened through them.
 func (fsys *CustomFS) Symlink(target, link string) error {
-	linkResolved := fsys.resolve(link)
+	linkResolved, err := fsys.resolveEntry(link)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(linkResolved), 0777); err != nil {
 		return err
 	}
@@ -141,7 +232,10 @@ func (fsys *CustomFS) Symlink(target, link string) error {
 }
 
 func (fsys *CustomFS) Readlink(link string) (string, error) {
-	resolved := fsys.resolve(link)
+	resolved, err := fsys.resolveEntry(link)
+	if err != nil {
+		return "", err
+	}
 	target, err := os.Readlink(resolved)
 	if err != nil {
 		return "", err
@@ -151,9 +245,12 @@ func (fsys *CustomFS) Readlink(link string) (string, error) {
 
 // Chroot interface implementation
 
-func (fsys *CustomFS) Chroot(path string) (billy.Filesystem, error) {
-	resolved := fsys.resolve(path)
-	return NewCustomFS(resolved), nil
+func (fsys *CustomFS) Chroot(name string) (billy.Filesystem, error) {
+	baseDir := fsys.locate(name)
+	if err := path.CheckInside(fsys.ctx, baseDir); err != nil {
+		return nil, err
+	}
+	return &CustomFS{ctx: fsys.ctx, baseDir: baseDir, parent: fsys}, nil
 }
 
 func (fsys *CustomFS) Root() string {
@@ -169,28 +266,67 @@ func (fsys *CustomFS) Capabilities() billy.Capability {
 // Change interface implementation
 
 func (fsys *CustomFS) Chmod(name string, mode fs.FileMode) error {
-	return os.Chmod(fsys.resolve(name), mode)
+	resolved, err := fsys.resolve(name)
+	if err != nil {
+		return err
+	}
+	return os.Chmod(resolved, mode)
 }
 
 func (fsys *CustomFS) Lchown(name string, uid, gid int) error {
-	return os.Lchown(fsys.resolve(name), uid, gid)
+	resolved, err := fsys.resolveEntry(name)
+	if err != nil {
+		return err
+	}
+	return os.Lchown(resolved, uid, gid)
 }
 
 func (fsys *CustomFS) Chown(name string, uid, gid int) error {
-	return os.Chown(fsys.resolve(name), uid, gid)
+	resolved, err := fsys.resolve(name)
+	if err != nil {
+		return err
+	}
+	return os.Chown(resolved, uid, gid)
 }
 
 func (fsys *CustomFS) Chtimes(name string, atime time.Time, mtime time.Time) error {
-	return os.Chtimes(fsys.resolve(name), atime, mtime)
+	resolved, err := fsys.resolve(name)
+	if err != nil {
+		return err
+	}
+	return os.Chtimes(resolved, atime, mtime)
+}
+
+// localRemotes is the option of every request to a remote: one with a local
+// path (or a file:// url) opens in the context's directories only. It goes by
+// what go-git ends up opening, whatever the config says (url.<base>.insteadOf).
+// The CLI's go anywhere, but through a CustomFS too: see followsAlternates.
+func localRemotes(ctx *types.Context) client.Option {
+	return client.WithLoader(transport.NewFilesystemLoader(disk{ctx: ctx}, false))
+}
+
+// disk is the whole disk, of which only ctx's directories open: the loader of
+// local remotes takes nothing else from it than the folder of a repository.
+type disk struct {
+	billy.Filesystem
+	ctx *types.Context
+}
+
+func (d disk) Chroot(name string) (billy.Filesystem, error) {
+	dir, err := filepath.Abs(filepath.FromSlash(name))
+	if err != nil {
+		return nil, err
+	}
+	return NewCustomFS(d.ctx, dir)
 }
 
 // Custom Git helper operations
 
-func CustomOpen(path string) (*git.Repository, error) {
-	return CustomOpenWithOptions(path, &git.PlainOpenOptions{})
+func CustomOpen(ctx *types.Context, path string) (*git.Repository, error) {
+	return CustomOpenWithOptions(ctx, path, &git.PlainOpenOptions{})
 }
 
-func CustomOpenWithOptions(path string, o *git.PlainOpenOptions) (*git.Repository, error) {
+func CustomOpenWithOptions(ctx *types.Context, path string, o *git.PlainOpenOptions) (*git.Repository, error) {
 	if o == nil {
 		o = &git.PlainOpenOptions{}
 	}
@@ -211,7 +347,10 @@ func CustomOpenWithOptions(path string, o *git.PlainOpenOptions) (*git.Repositor
 	currPath := path
 
 	for {
-		fsRoot := NewCustomFS(currPath)
+		fsRoot, err := NewCustomFS(ctx, currPath)
+		if err != nil {
+			return nil, err
+		}
 
 		pathinfo, err := fsRoot.Stat("/")
 		if !errors.Is(err, os.ErrNotExist) {
@@ -219,7 +358,10 @@ func CustomOpenWithOptions(path string, o *git.PlainOpenOptions) (*git.Repositor
 				return nil, err
 			}
 			if !pathinfo.IsDir() && o.DetectDotGit {
-				fsRoot = NewCustomFS(filepath.Dir(currPath))
+				fsRoot, err = NewCustomFS(ctx, filepath.Dir(currPath))
+				if err != nil {
+					return nil, err
+				}
 			}
 		}
 
@@ -242,18 +384,17 @@ func CustomOpenWithOptions(path string, o *git.PlainOpenOptions) (*git.Repositor
 	}
 
 	if fi != nil {
+		wt, err = NewCustomFS(ctx, currPath)
+		if err != nil {
+			return nil, err
+		}
 		if fi.IsDir() {
-			dot, err = NewCustomFS(currPath).Chroot(git.GitDirName)
-			if err != nil {
-				return nil, err
-			}
-			wt = NewCustomFS(currPath)
+			dot, err = wt.Chroot(git.GitDirName)
 		} else {
-			dot, err = dotGitFileToCustomFilesystem(currPath, NewCustomFS(currPath))
-			if err != nil {
-				return nil, err
-			}
-			wt = NewCustomFS(currPath)
+			dot, err = dotGitFileToCustomFilesystem(ctx, currPath, wt)
+		}
+		if err != nil {
+			return nil, err
 		}
 	}
 
@@ -264,7 +405,7 @@ func CustomOpenWithOptions(path string, o *git.PlainOpenOptions) (*git.Repositor
 		return nil, err
 	}
 
-	dotGitCommon, err := dotGitCommonDirectory(dot)
+	dotGitCommon, err := dotGitCommonDirectory(ctx, dot)
 	if err != nil {
 		return nil, err
 	}
@@ -280,7 +421,7 @@ func CustomOpenWithOptions(path string, o *git.PlainOpenOptions) (*git.Repositor
 	return r, nil
 }
 
-func CustomInit(path string, isBare bool, options ...git.InitOption) (*git.Repository, error) {
+func CustomInit(ctx *types.Context, path string, isBare bool, options ...git.InitOption) (*git.Repository, error) {
 	var err error
 	if !filepath.IsAbs(path) {
 		path, err = filepath.Abs(path)
@@ -293,12 +434,18 @@ func CustomInit(path string, isBare bool, options ...git.InitOption) (*git.Repos
 	var initFn func(s *filesystem.Storage) (*git.Repository, error)
 
 	if isBare {
-		dot = NewCustomFS(path)
+		dot, err = NewCustomFS(ctx, path)
+		if err != nil {
+			return nil, err
+		}
 		initFn = func(s *filesystem.Storage) (*git.Repository, error) {
 			return git.Init(s, options...)
 		}
 	} else {
-		wt = NewCustomFS(path)
+		wt, err = NewCustomFS(ctx, path)
+		if err != nil {
+			return nil, err
+		}
 		dot, err = wt.Chroot(git.GitDirName)
 		if err != nil {
 			return nil, err
@@ -332,7 +479,8 @@ func CustomInit(path string, isBare bool, options ...git.InitOption) (*git.Repos
 	return r, nil
 }
 
-func CustomCloneContext(ctx context.Context, path string, o *git.CloneOptions) (*git.Repository, error) {
+// CustomCloneContext clones in a directory of ctx, nil for anywhere
+func CustomCloneContext(cloneCtx context.Context, ctx *types.Context, path string, o *git.CloneOptions) (*git.Repository, error) {
 	if o == nil {
 		o = &git.CloneOptions{}
 	}
@@ -355,9 +503,15 @@ func CustomCloneContext(ctx context.Context, path string, o *git.CloneOptions) (
 
 	var wt, dot billy.Filesystem
 	if isBare {
-		dot = NewCustomFS(path)
+		dot, err = NewCustomFS(ctx, path)
+		if err != nil {
+			return nil, err
+		}
 	} else {
-		wt = NewCustomFS(path)
+		wt, err = NewCustomFS(ctx, path)
+		if err != nil {
+			return nil, err
+		}
 		dot, err = wt.Chroot(git.GitDirName)
 		if err != nil {
 			return nil, err
@@ -365,10 +519,10 @@ func CustomCloneContext(ctx context.Context, path string, o *git.CloneOptions) (
 	}
 
 	s := filesystem.NewStorage(dot, cache.NewObjectLRUDefault())
-	r, err := git.CloneContext(ctx, s, wt, o)
+	r, err := git.CloneContext(cloneCtx, s, wt, o)
 	if err != nil {
-		if o.AllowEmptyRepo && errors.Is(err, transport.ErrEmptyRemoteRepository) {
-			return r, nil
+		if r != nil && o.AllowEmptyRepo && errors.Is(err, transport.ErrEmptyRemoteRepository) {
+			return r, startOnMain(r)
 		}
 		if r != nil {
 			_ = r.Close()
@@ -376,14 +530,23 @@ func CustomCloneContext(ctx context.Context, path string, o *git.CloneOptions) (
 			_ = s.Close()
 		}
 		if dirPreexisted {
-			_ = os.RemoveAll(filepath.Join(path, git.GitDirName))
+			_ = corefs.RmInside(ctx, filepath.Join(path, git.GitDirName))
 		} else {
-			_ = os.RemoveAll(path)
+			_ = corefs.RmInside(ctx, path)
 		}
 		return nil, err
 	}
 
-	return r, nil
+	return r, startOnMain(r)
+}
+
+// startOnMain names the first branch of an empty clone like init does: go-git
+// leaves it on master, and the git hosts' new repositories expect main.
+func startOnMain(r *git.Repository) error {
+	if _, err := r.Head(); !errors.Is(err, plumbing.ErrReferenceNotFound) {
+		return err
+	}
+	return r.Storer.SetReference(plumbing.NewSymbolicReference(plumbing.HEAD, plumbing.Main))
 }
 
 func checkTargetDirIsEmpty(path string) (bool, error) {
@@ -403,7 +566,7 @@ func checkTargetDirIsEmpty(path string) (bool, error) {
 	return false, err
 }
 
-func dotGitFileToCustomFilesystem(path string, fsys billy.Filesystem) (billy.Filesystem, error) {
+func dotGitFileToCustomFilesystem(ctx *types.Context, path string, fsys billy.Filesystem) (billy.Filesystem, error) {
 	f, err := fsys.Open(git.GitDirName)
 	if err != nil {
 		return nil, err
@@ -424,13 +587,13 @@ func dotGitFileToCustomFilesystem(path string, fsys billy.Filesystem) (billy.Fil
 	gitdir := strings.Split(line[len(prefix):], "\n")[0]
 	gitdir = strings.TrimSpace(gitdir)
 	if filepath.IsAbs(gitdir) {
-		return NewCustomFS(gitdir), nil
+		return NewCustomFS(ctx, gitdir)
 	}
 
-	return NewCustomFS(fsys.Join(path, gitdir)), nil
+	return NewCustomFS(ctx, fsys.Join(path, gitdir))
 }
 
-func dotGitCommonDirectory(fsys billy.Filesystem) (billy.Filesystem, error) {
+func dotGitCommonDirectory(ctx *types.Context, fsys billy.Filesystem) (billy.Filesystem, error) {
 	f, err := fsys.Open("commondir")
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -448,10 +611,12 @@ func dotGitCommonDirectory(fsys billy.Filesystem) (billy.Filesystem, error) {
 	var commonDir billy.Filesystem
 	if len(b) > 0 {
 		path := strings.TrimSpace(string(b))
-		if filepath.IsAbs(path) {
-			commonDir = NewCustomFS(path)
-		} else {
-			commonDir = NewCustomFS(filepath.Join(fsys.Root(), path))
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(fsys.Root(), path)
+		}
+		commonDir, err = NewCustomFS(ctx, path)
+		if err != nil {
+			return nil, err
 		}
 		if _, err := commonDir.Stat(""); err != nil {
 			if errors.Is(err, os.ErrNotExist) {

@@ -20,8 +20,9 @@ CoreLib lib;
 
 // Once ended (end(), or the env tearing down), the stream data of the core
 // is dropped and the calls throw: the core threads keep running and a call
-// to the released callback aborts the process.
-std::recursive_mutex endedMutex;
+// to the released callback aborts the process. Never destroyed: they still
+// take it while the process exits, after the static destructors.
+std::recursive_mutex &endedMutex = *new std::recursive_mutex;
 bool ended = false;
 
 bool throwIfEnded(Napi::Env env) {
@@ -67,15 +68,25 @@ using FinalizerDataType = void;
 
 void CallJs(Napi::Env env, Function callback, Context *context,
             DataType *data) {
+    bool drop;
+    {
+        std::lock_guard<std::recursive_mutex> lock(endedMutex);
+        drop = ended;
+    }
     // no env once the callback is finalized with chunks left in its queue
-    if (env == nullptr || callback == nullptr) {
+    if (drop || env == nullptr || callback == nullptr) {
         delete data;
         return;
     }
     // the page copies what it keeps during the call (onStreamData)
-    callback.Call({Number::New(env, data->ctx), Number::New(env, data->id),
-                   Napi::ArrayBuffer::New(env, data->buffer.data(),
-                                          data->buffer.size())});
+    napi_value args[] = {Number::New(env, data->ctx),
+                         Number::New(env, data->id),
+                         Napi::ArrayBuffer::New(env, data->buffer.data(),
+                                                data->buffer.size())};
+    // not callback.Call: when the process exits, Node empties this queue but
+    // refuses to run JavaScript, which the wrapper turns into an abort. What
+    // the callback throws stays pending, Node reports it.
+    napi_call_function(env, env.Undefined(), callback, 3, args, nullptr);
     delete data;
 }
 using TSFN = TypedThreadSafeFunction<Context, DataType, CallJs>;

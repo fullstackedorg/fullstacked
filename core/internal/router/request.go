@@ -3,6 +3,7 @@ package router
 import (
 	"encoding/json"
 	"fullstackedorg/fullstacked/internal/bundle"
+	"fullstackedorg/fullstacked/internal/logs"
 	"fullstackedorg/fullstacked/internal/store"
 	"fullstackedorg/fullstacked/types"
 	"strconv"
@@ -60,6 +61,10 @@ func HandleRequest(ctxId uint8, path string, body []byte) (status int, mimeType 
 		return 200, "text/plain", nil
 	}
 
+	if path == logs.ScriptPath {
+		return 200, "text/javascript", logs.Script
+	}
+
 	if path == "/stream/detach" {
 		// the page did not get the hello frame, it keeps the evaluated chunks
 		ctx.Frames.Detach(0)
@@ -72,7 +77,7 @@ func HandleRequest(ctxId uint8, path string, body []byte) (status int, mimeType 
 				return 404, "text/plain", []byte("Not Found")
 			}
 			if strings.HasPrefix(mimeType, "text/html") {
-				contents = firstPaintPage(ctx, contents)
+				contents = logsPage(ctx, firstPaintPage(ctx, contents))
 			} else if path == bundle.TransformEntryPath {
 				// only the entry waits: the page's other modules are asked
 				// for once it runs, a held request each would take every
@@ -88,7 +93,7 @@ func HandleRequest(ctxId uint8, path string, body []byte) (status int, mimeType 
 		return 404, "text/plain", []byte("Not Found")
 	}
 	if strings.HasPrefix(mimeType, "text/html") {
-		contents = firstPaintPage(ctx, contents)
+		contents = logsPage(ctx, firstPaintPage(ctx, contents))
 	} else if isScript(mimeType) {
 		waitFirstPaint(ctx)
 	}

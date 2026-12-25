@@ -13,7 +13,8 @@ import {
     Rm,
     Stats,
     WriteFile,
-    AppendFile
+    AppendFile,
+    RealPath
 } from "../@types/fs.ts";
 import { Fs } from "../@types/index.ts";
 import { Readable, Writable } from "stream";
@@ -32,7 +33,7 @@ import {
     type Stats as StatsInterface
 } from "./common.ts";
 import promises from "./promises.ts";
-import { resolve } from "../path/index.ts";
+import { FSWatcher, watch } from "./watch.ts";
 import * as allConstants from "../constants/index.ts";
 
 // fs.constants: the fs part of the constants table (macOS values), for
@@ -373,8 +374,26 @@ export function rename(
         .catch((e) => callback(e));
 }
 
-export function realpathSync(path: PathLike) {
-    return resolve(formatPathLike(path));
+/** Where a path really is, its links followed: an error when there is nothing. */
+export function realpathSync(path: PathLike): string {
+    return globalThis.fullstacked.bridge(
+        {
+            mod: Fs,
+            fn: RealPath,
+            data: [formatPathLike(path)]
+        },
+        true
+    );
+}
+
+export function realpath(
+    path: PathLike,
+    callback: (err: Error, resolvedPath?: string) => void
+) {
+    promises
+        .realpath(path)
+        .then((resolvedPath) => callback(null, resolvedPath))
+        .catch((e) => callback(e));
 }
 
 export function cpSync(src: PathLike, dst: PathLike) {
@@ -399,36 +418,41 @@ export function cp(
         .catch((e) => callback(e));
 }
 
+// A Writable over a stream of the core (Fs CreateWriteStream), which creates
+// the file when its stream opens and closes it with the stream.
 export class WriteStream extends Writable {
+    path: string;
     private duplex: Duplex | null = null;
-    private eventEmitter: any = null;
+    private closing: Promise<void> | null = null;
 
     constructor(path: string, options?: any) {
         super(options);
+        this.path = formatPathLike(path);
+    }
 
+    // _write, _final and _destroy wait for the callback
+    _construct(callback: (error?: Error | null) => void) {
         globalThis.fullstacked
             .bridge({
                 mod: Fs,
                 fn: CreateWriteStream,
-                data: [formatPathLike(path)]
+                data: [this.path]
             })
-            .then((d) => {
-                this.duplex = d;
-                this.eventEmitter = d.eventEmitter();
-                this.eventEmitter.on("error", (err: string) => {
-                    this.emit("error", new Error(err));
-                });
-                this.duplex.on("close", () => {
-                    if (!this.destroyed && !this.closed) {
-                        this.destroy();
-                    }
-                });
-                this.emit("open");
-                this.emit("ready");
-            })
-            .catch((err) => {
-                this.emit("error", err);
-            });
+            .then(
+                (duplex: Duplex) => {
+                    this.duplex = duplex;
+                    // the core ends its stream with the error
+                    duplex.eventEmitter().on("error", (message: string) => {
+                        this.closing = Promise.resolve();
+                        this.destroy(new Error(message));
+                    });
+                    callback();
+                    if (this.destroyed) return;
+                    this.emit("open");
+                    this.emit("ready");
+                },
+                (error: any) => callback(error)
+            );
     }
 
     _write(
@@ -436,37 +460,25 @@ export class WriteStream extends Writable {
         encoding: string,
         callback: (error?: Error | null) => void
     ) {
-        if (!this.duplex) {
-            this.once("open", () => this._write(chunk, encoding, callback));
-            return;
-        }
-
-        this.duplex
-            .write(chunk)
-            .then(() => callback())
-            .catch(callback);
+        this.duplex.write(chunk).then(() => callback(), callback);
     }
 
     _final(callback: (error?: Error | null) => void) {
-        if (this.duplex) {
-            this.duplex
-                .end()
-                .then(() => callback())
-                .catch(callback);
-        } else {
-            callback();
-        }
+        this.closeFile().then(() => callback(), callback);
     }
 
     _destroy(error: Error | null, callback: (error?: Error | null) => void) {
-        if (this.duplex) {
-            this.duplex
-                .end()
-                .then(() => callback(error))
-                .catch((err: any) => callback(err || error));
-        } else {
-            callback(error);
-        }
+        this.closeFile().then(
+            () => callback(error),
+            (closeError) => callback(error ?? closeError)
+        );
+    }
+
+    // once: _destroy comes after _final. The end of the core's stream does
+    // not destroy this one, "finish" would never come.
+    private closeFile() {
+        this.closing ??= this.duplex ? this.duplex.end() : Promise.resolve();
+        return this.closing;
     }
 }
 
@@ -588,6 +600,8 @@ export function createReadStream(
 }
 
 export type { Stats, Dirent } from "./common.ts";
+export { FSWatcher, watch };
+export type { WatchEventType, WatchListener, WatchOptions } from "./watch.ts";
 
 export * as promises from "./promises.ts";
 
@@ -612,12 +626,15 @@ export default {
     renameSync,
     rename,
     realpathSync,
+    realpath,
     cpSync,
     cp,
     createWriteStream,
     createReadStream,
     WriteStream,
     ReadStream,
+    watch,
+    FSWatcher,
     constants,
     promises
 };

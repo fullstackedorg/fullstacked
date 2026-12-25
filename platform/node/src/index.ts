@@ -2,6 +2,9 @@ import "../../../core/internal/bundle/lib/fullstacked/index.ts";
 import module from "node:module";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { chdir } from "../../../core/internal/bundle/lib/process/index.ts";
+import { wholeDisk } from "./args.ts";
+import { computer } from "./computer.ts";
 import { load } from "./core.ts";
 import {
     type CreateWebViewOpts,
@@ -42,6 +45,8 @@ globalThis.fullstacked.keepAlive = (delta) => {
     }
 };
 
+globalThis.fullstacked.bin = computer.bin;
+
 const forcefullyExit = () => {
     stop();
     process.exit();
@@ -50,7 +55,9 @@ const forcefullyExit = () => {
     process.on(signal, forcefullyExit);
 });
 
-const ctxId = core.start(process.cwd(), process.cwd());
+const folder = process.cwd();
+const root = wholeDisk ? path.parse(folder).root : folder;
+const ctxId = core.start(root, folder);
 globalThis.bridge = {
     ctxId,
     Sync: (payload: ArrayBuffer) => core.call(ctxId, payload),
@@ -58,6 +65,7 @@ globalThis.bridge = {
     // a link as if the OS opened it (tests: the CLI gets none from the OS)
     openURL: (link: string) => core.openURL(link)
 };
+if (wholeDisk) chdir("/" + path.relative(root, folder));
 
 export async function createWebView(ctx: number, opts?: CreateWebViewOpts) {
     const webview = await createWebViewWithCore(core, ctx, {
@@ -76,9 +84,16 @@ export function staticFileResolve(ctx: number, pathname: string) {
 }
 
 // a window is a browser tab: no pin identity for it (the pin key is ignored)
+let serving = false;
 globalThis.fullstacked.open = (ctx: number) => {
+    serving = true;
     createWebView(ctx);
 };
+
+/** A project was opened: the CLI serves its page. */
+export function isServing() {
+    return serving;
+}
 
 // fullstacked --file: the core bundles the script in memory and serves it
 // once at <file>.fullstacked-<id>.js, next to it (see
@@ -105,8 +120,10 @@ if (typeof module.registerHooks === "function") {
             ) {
                 return nextLoad(url, context);
             }
+            // from the root, whose drive the URL doesn't have on Windows
+            const file = fileURLToPath(parsed).replace(/^[a-z]:/i, "");
             const relative = path
-                .relative(process.cwd(), fileURLToPath(parsed))
+                .relative(root, path.resolve(root, file))
                 .split(path.sep)
                 .join("/");
             const [status, , data] = core.request(
@@ -133,11 +150,13 @@ export function keepRunning() {
 }
 
 // ends the core (its stream data is dropped, calls into it throw) and
-// lets the process exit
+// lets the process exit. The CLI's context ends first, with what it started:
+// the agent server and its harnesses.
 export function stop() {
     if (ended) return;
     ended = true;
     keepAliveHandle.unref();
     clearInterval(keepAliveHandle);
+    core.stop(ctxId);
     core.end();
 }

@@ -1,4 +1,4 @@
-import test, { suite } from "node:test";
+import test, { after, before, suite } from "node:test";
 import assert from "node:assert";
 import child_process from "node:child_process";
 import fs from "node:fs";
@@ -108,6 +108,16 @@ suite("node - fullstacked --file", () => {
         assert.ok(Date.now() - start >= 2000);
     });
 
+    // `fullstacked git log | head`
+    test("ends quietly when nothing reads its output anymore", async () => {
+        const run = await spawn(
+            [...cli, "-f", "test/node/sample/keep-alive.ts", "20"],
+            { onOutput: (_, child) => child.stdout?.destroy() }
+        );
+        assert.strictEqual(run.code, 0, run.stderr);
+        assert.strictEqual(run.stderr, "");
+    });
+
     test("a failing script exits with its code", async () => {
         const run = await spawn([...cli, "-f", "test/node/sample/missing.ts"]);
         assert.strictEqual(run.signal, null, run.stderr);
@@ -168,7 +178,7 @@ suite("node - net", () => {
     // the core closed the connection: one close, after the end of the data
     async function closes(endFirst: boolean) {
         const server = nodeNet.createServer((socket) => {
-            // the core closes both ways on end(), no half-close
+            // the core closes both ways once the server ended
             socket.on("error", () => {});
             socket.write("bye");
             socket.end();
@@ -200,6 +210,40 @@ suite("node - net", () => {
     test("closed by the server: close once", () => closes(false));
 
     test("ended, then closed by the server: close once", () => closes(true));
+});
+
+// the CLI only stays for a project it serves (or a script's open handles)
+suite("node - a command that is done exits", () => {
+    const folder = path.join("test", "node", "out-exit");
+    before(() => {
+        fs.mkdirSync(folder, { recursive: true });
+        fs.writeFileSync(path.join(folder, "index.ts"), "export {};");
+    });
+    after(() => fs.rmSync(folder, { recursive: true, force: true }));
+
+    // with and without the "fullstacked" token
+    const starts = packaged ? [cli] : [cli, cli.slice(0, 1)];
+    for (const [code, ...args] of [
+        [0, "--help"],
+        [0, "--version"],
+        [0, "--build", folder],
+        [1, "--build", path.join(folder, "missing")],
+        [1, path.join(folder, "missing")],
+        [0, "agent"],
+        [0, "agent", "help"],
+        [0, "agent", "setup", "--help"],
+        [1, "agent", "nope"],
+        [0, "tsc", "--version"],
+        [1, "tsc", "-p", path.join(folder, "missing")],
+        [0, "exec", "help"]
+    ] as [number, ...string[]][]) {
+        test(`fullstacked ${args.join(" ")}`, { timeout: 30_000 }, async () => {
+            const runs = starts.map((start) => spawn([...start, ...args]));
+            for (const run of await Promise.all(runs)) {
+                assert.strictEqual(run.code, code, run.stdout + run.stderr);
+            }
+        });
+    }
 });
 
 suite("node - dev server", () => {

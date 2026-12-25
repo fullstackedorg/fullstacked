@@ -94,7 +94,6 @@ class MainActivity : ComponentActivity() {
     // the window follows the front page's background (syncPageBackground)
     private val pageBackgroundHandler = Handler(Looper.getMainLooper())
     private var pageBackgroundSync: Runnable? = null
-    private var activeAuthWebView: FullStackedWebView? = null
 
     lateinit var root: String
         private set
@@ -248,6 +247,12 @@ class MainActivity : ComponentActivity() {
         mainHandler.postDelayed(r, 600)
     }
 
+    // A sign-in opened within the delay above covers the activity: it is not the one to cancel
+    override fun onPause() {
+        super.onPause()
+        pendingCancelRunnable?.let { mainHandler.removeCallbacks(it) }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         pendingCancelRunnable?.let { mainHandler.removeCallbacks(it) }
@@ -295,7 +300,6 @@ class MainActivity : ComponentActivity() {
         }
         lastAuthOpenTime = now
 
-        activeAuthWebView = originatingWebView
         AuthManager.registerAuthSession(this, originatingWebView)
 
         var builder = uri.buildUpon()
@@ -451,7 +455,7 @@ class MainActivity : ComponentActivity() {
     // close button and the bars' icons readable on it (the same contrast rule
     // as iOS). The system's background until the page has painted its first
     // frame; then read at once, and again as the page changes it.
-    private fun syncPageBackground(webView: FullStackedWebView, rootLayout: ViewGroup, topBar: FrameLayout?) {
+    private fun syncPageBackground(webView: FullStackedWebView, behind: List<View>, topBar: FrameLayout?) {
         pageBackgroundSync?.let { pageBackgroundHandler.removeCallbacks(it) }
         val insetsController = WindowInsetsControllerCompat(window, window.decorView)
         val closeButton = topBar?.getChildAt(0) as? TextView
@@ -459,7 +463,7 @@ class MainActivity : ComponentActivity() {
         val apply = { color: Int ->
             if (color != applied) {
                 applied = color
-                rootLayout.setBackgroundColor(color)
+                behind.forEach { it.setBackgroundColor(color) }
                 topBar?.setBackgroundColor(color)
                 // where the app is not drawn behind the bars (before Android 15)
                 @Suppress("DEPRECATION")
@@ -516,8 +520,6 @@ class MainActivity : ComponentActivity() {
             )
         }
 
-        (currentWebView.webView.parent as? ViewGroup)?.removeView(currentWebView.webView)
-
         var topBar: FrameLayout? = null
         if (stackedWebViews.size > 1) {
             val density = resources.displayMetrics.density
@@ -553,14 +555,33 @@ class MainActivity : ComponentActivity() {
             topBar.addView(closeButton, btnParams)
             rootLayout.addView(topBar)
         }
-        syncPageBackground(currentWebView, rootLayout, topBar)
 
-        val webViewParams = LinearLayout.LayoutParams(
+        // Every page stays in the window, the front one over the others:
+        // Android freezes a page out of it after a minute, its timers and its
+        // streams with it. Between them, the front page's background.
+        val pages = FrameLayout(this)
+        val backdrop = View(this)
+        for (stacked in stackedWebViews) {
+            val page = stacked.webView
+            val isFront = stacked === currentWebView
+            (page.parent as? ViewGroup)?.removeView(page)
+            // the front one only gets the keyboard, and is read aloud
+            page.isFocusable = isFront
+            page.isFocusableInTouchMode = isFront
+            page.importantForAccessibility =
+                if (isFront) View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                else View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            if (isFront) pages.addView(backdrop)
+            pages.addView(page)
+        }
+        syncPageBackground(currentWebView, listOf(rootLayout, backdrop), topBar)
+
+        val pagesParams = LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             0,
             1.0f
         )
-        rootLayout.addView(currentWebView.webView, webViewParams)
+        rootLayout.addView(pages, pagesParams)
 
         ViewCompat.setOnApplyWindowInsetsListener(rootLayout) { _, insets ->
             val systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())

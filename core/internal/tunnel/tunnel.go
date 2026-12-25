@@ -207,6 +207,14 @@ func (tunnel *Tunnel) Connect() *types.ResponseStream {
 				stream.Close()
 			}
 		},
+		// a FIN: the hub hands the bytes sent before it to the target, then
+		// closes both sides (its spec has no half-close), so a reply the
+		// target sends after the end is lost
+		CloseWrite: func(ctx *types.Context, streamId uint32) {
+			if stream, ok := dialing.Wait(); ok {
+				stream.CloseWrite()
+			}
+		},
 		Close: func(ctx *types.Context, streamId uint32) {
 			if stream, ok := dialing.Close(); ok {
 				stream.Close()

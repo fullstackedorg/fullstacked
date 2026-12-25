@@ -1,8 +1,12 @@
-import test, { suite } from "node:test";
+import test, { afterEach, beforeEach, suite } from "node:test";
 import assert from "node:assert";
 import * as fs from "../../core/internal/bundle/lib/fs/index.ts";
 import * as nodeFs from "node:fs";
+import { finished, pipeline } from "node:stream/promises";
+import { Readable } from "node:stream";
 import process from "../../core/internal/bundle/lib/process/index.ts";
+import "./links.ts";
+import "./watch.ts";
 
 suite("fs - e2e", () => {
     test("existsSync", () => {
@@ -536,6 +540,108 @@ suite("fs - e2e", () => {
 
         stream.once("error", (err) => {
             done(err);
+        });
+    });
+
+    suite("createWriteStream events", () => {
+        const path = "test-create-write-stream-events";
+        const clean = () => nodeFs.rmSync(path, { force: true });
+        beforeEach(clean);
+        afterEach(clean);
+
+        // the events of a stream, in order, once it closed
+        const eventsOf = (stream: fs.WriteStream) =>
+            new Promise<string[]>((resolve) => {
+                const events: string[] = [];
+                for (const name of ["open", "finish", "error"]) {
+                    stream.on(name, () => events.push(name));
+                }
+                stream.on("close", () => resolve([...events, "close"]));
+            });
+
+        test("data ended before open", async () => {
+            const stream = fs.createWriteStream(path);
+            stream.end("written");
+            assert.deepEqual(await eventsOf(stream), [
+                "open",
+                "finish",
+                "close"
+            ]);
+            assert.equal(nodeFs.readFileSync(path, "utf-8"), "written");
+        });
+
+        test("data ended after open", async () => {
+            const stream = fs.createWriteStream(path);
+            stream.on("open", () => {
+                stream.write("hello ");
+                stream.end("world");
+            });
+            assert.deepEqual(await eventsOf(stream), [
+                "open",
+                "finish",
+                "close"
+            ]);
+            assert.equal(nodeFs.readFileSync(path, "utf-8"), "hello world");
+        });
+
+        test("ended without data", async () => {
+            const stream = fs.createWriteStream(path);
+            stream.end();
+            assert.deepEqual(await eventsOf(stream), [
+                "open",
+                "finish",
+                "close"
+            ]);
+            assert.equal(nodeFs.readFileSync(path, "utf-8"), "");
+        });
+
+        test("the file is written on finish", async () => {
+            const stream = fs.createWriteStream(path);
+            stream.end("written");
+            await new Promise((resolve) => stream.on("finish", resolve));
+            assert.equal(nodeFs.readFileSync(path, "utf-8"), "written");
+        });
+
+        test("destroyed before open", async () => {
+            const stream = fs.createWriteStream(path);
+            const events = eventsOf(stream);
+            stream.destroy();
+            assert.ok(!(await events).includes("finish"));
+        });
+
+        test("pipeline", async () => {
+            const chunks = ["one ", "two ", "three"];
+            await pipeline(Readable.from(chunks), fs.createWriteStream(path));
+            assert.equal(nodeFs.readFileSync(path, "utf-8"), chunks.join(""));
+        });
+
+        test("finished", async () => {
+            const stream = fs.createWriteStream(path);
+            stream.end("written");
+            await finished(stream);
+            assert.equal(nodeFs.readFileSync(path, "utf-8"), "written");
+        });
+
+        // a directory cannot be opened to write
+        test("open error", async () => {
+            const stream = fs.createWriteStream("test");
+            const events = eventsOf(stream);
+            stream.end("written");
+            // the core opens the file after the call that made the stream
+            assert.deepEqual(
+                (await events).filter((name) => name !== "open"),
+                ["error", "close"]
+            );
+        });
+
+        test("open error of a pipeline", async () => {
+            await assert.rejects(
+                pipeline(
+                    Readable.from(["written"]),
+                    fs.createWriteStream("test")
+                ),
+                /directory/
+            );
         });
     });
 

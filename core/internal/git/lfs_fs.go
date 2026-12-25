@@ -24,6 +24,8 @@ import (
 	"sync"
 	"time"
 
+	"fullstackedorg/fullstacked/types"
+
 	"github.com/go-git/go-billy/v6"
 	git "github.com/go-git/go-git/v6"
 	"github.com/go-git/go-git/v6/plumbing"
@@ -61,11 +63,11 @@ type hashedPointer struct {
 
 // openRepository opens the repository at directory, with its worktree seen
 // through the LFS filter when its .gitattributes use it.
-func openRepository(directory string) (*git.Repository, error) {
+func openRepository(ctx *types.Context, directory string) (*git.Repository, error) {
 	var repository *git.Repository
 	var err error
 	if USE_CUSTOM_FS {
-		repository, err = CustomOpen(directory)
+		repository, err = CustomOpen(ctx, directory)
 	} else {
 		repository, err = git.PlainOpen(directory)
 	}

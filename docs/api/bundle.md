@@ -42,12 +42,23 @@ _Experimental._ Prepares a project to run in [transform mode](../architecture.md
 ## bundleFile
 
 ```ts
-bundleFile(entryPoint: string, opts?: { inMemory?: boolean }): Promise<EsbuildResult>
+bundleFile(entryPoint: string, opts?: { inMemory?: boolean; contents?: string }): Promise<EsbuildResult>
 ```
 
 Builds **one file** into `<file>.js` next to it (`worker.ts` → `worker.ts.js`). There is no `out/`, no `index.html`, no image loaders and no build plugins. Use it for [workers](../project-structure.md#workers) and plugins. `OutputFiles` are relative to the current working directory.
 
-With `inMemory`, nothing is written: the bundle is served once at the path in `OutputFiles` (`<file>.fullstacked-<id>.js`, next to the file), for an `import()` of it. This is how `fullstacked --file` runs scripts.
+With `inMemory`, nothing is written: the bundle is served once at the path in `OutputFiles` (`<file>.fullstacked-<id>.js`, next to the file), for an `import()` of it. This is how `fullstacked <script>` runs scripts. `contents` is then the file's text: the file doesn't have to exist, only its name and its folder count, for what it imports.
+
+## What a build reads
+
+A build reads the files of the calling context's root, as [`fs`](../node/system.md#the-project-sandbox) does: an import that leads above it (`../other-project/data.json`) is an error, `it is outside of the project`. Two things above the project are part of it:
+
+- **Packages**, in the `node_modules` of the folders above, where an npm workspace hoists them.
+- **Linked packages**: a link in a `node_modules` folder, made by `npm link` or by a workspace, to a folder with a `package.json`. Any other [link that leads outside](../node/system.md#links) is an error.
+
+The [CLI](../cli.md) itself (`fullstacked ./app`, a `--file` script) reads above the folder it runs in, so a monorepo's projects can share sources. A project it runs doesn't, when it calls `bundle` or `bundleFile`.
+
+The outputs stay in the project too: one that a build plugin names outside of it (`../../file`) is an error.
 
 ## esbuildVersion
 

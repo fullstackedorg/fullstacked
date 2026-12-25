@@ -8,13 +8,14 @@ Starts another project in a new **[context](../architecture.md#contexts)**: its 
 
 ```ts
 run(directory?: string): Promise<number>
-run(options?: { directory?: string; env?: Record<string, string>; safe?: boolean; mode?: "bundle" | "transform" }): Promise<number>
+run(options?: { directory?: string; env?: Record<string, string>; safe?: boolean; mode?: "bundle" | "transform"; logs?: boolean | { file: string } }): Promise<number>
 ```
 
-- `directory`: the project, relative to the caller's project (default `"."`). The new context's root is `<caller root>/<directory>` and its build directory is `<root>/out`. It must be the caller's root or a directory under it: `run` resolves `..` at the root, and the core refuses any directory outside it ("outside the context's root").
+- `directory`: the project, relative to the caller's project (default `"."`). The new context's root is `<caller root>/<directory>` and its build directory is `<root>/out`. It must be the caller's root or a directory under it: `run` resolves `..` at the root, and the core refuses any directory outside it ("outside the context's root"). Putting a [link](../node/system.md#links) in its place later doesn't move the project that runs.
 - `env`: the new project's `process.env`.
 - `safe`: ignore the project's `initialDirectory` [config](config.md#initialdirectory).
 - `mode`: how the page is served, see [mode](#mode). `"bundle"` when left out.
+- `logs`: keep what the page logs, see [logs](#logs). Not kept when left out.
 
 It resolves with the new context id. `run` **doesn't bundle** and **doesn't open a window**. Do both yourself:
 
@@ -57,3 +58,13 @@ if (result.Errors.length === 0) {
 ```
 
 A project without sources (shipped pre-built in `out/`) runs in bundle mode either way.
+
+## logs
+
+```ts
+const ctx = await run({ directory: "/projects/todo", logs: true });
+globalThis.fullstacked.open?.(ctx);
+await contexts.logs(ctx); // later
+```
+
+`true` keeps the page's console, uncaught errors and failed requests from its start, for [`contexts.logs` and `contexts.watchLogs`](contexts.md#logs). `{ file: "/todo.jsonl" }` also adds them to that file, one entry in JSON on each line. The file is relative to the caller's working directory, like `directory`, and in its root. Past 10 MB, it keeps its newer half.

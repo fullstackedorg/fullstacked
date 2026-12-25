@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"fullstackedorg/fullstacked/internal/fs"
-	"fullstackedorg/fullstacked/internal/git"
 	fspath "fullstackedorg/fullstacked/internal/path"
 	"fullstackedorg/fullstacked/internal/store"
 	"fullstackedorg/fullstacked/types"
@@ -48,6 +47,25 @@ type Progress struct {
 
 type ProgressCallback func(Progress)
 
+// projectDirectory is the directory of a project to manage: nothing is read or
+// installed through links that lead outside of the context's root.
+func projectDirectory(ctx *types.Context, directory string) (string, error) {
+	directory = fspath.ResolveWithContext(ctx, directory)
+	return directory, checkProject(ctx, directory)
+}
+
+// checkProject is an error when a link leads what an install reads and writes
+// outside. An install takes a while and the project goes on meanwhile: it is
+// checked again before each step.
+func checkProject(ctx *types.Context, directory string) error {
+	for _, name := range []string{"", "package.json", "package-lock.json", "node_modules"} {
+		if err := fspath.CheckInside(ctx, filepath.Join(directory, name)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func Switch(
 	ctx *types.Context,
 	header types.CoreCallHeader,
@@ -63,7 +81,10 @@ func Switch(
 		if !ok {
 			return errors.New("directory must be a string")
 		}
-		directory = fspath.ResolveWithContext(ctx, directory)
+		directory, err := projectDirectory(ctx, directory)
+		if err != nil {
+			return err
+		}
 
 		saveDev := false
 		packagesStartIndex := 1
@@ -108,7 +129,10 @@ func Switch(
 		if !ok {
 			return errors.New("directory must be a string")
 		}
-		directory = fspath.ResolveWithContext(ctx, directory)
+		directory, err := projectDirectory(ctx, directory)
+		if err != nil {
+			return err
+		}
 
 		packagesName := []string{}
 		if len(data) > 1 {
@@ -143,7 +167,10 @@ func Switch(
 		if !ok {
 			return errors.New("directory must be a string")
 		}
-		directory = fspath.ResolveWithContext(ctx, directory)
+		directory, err := projectDirectory(ctx, directory)
+		if err != nil {
+			return err
+		}
 
 		report, err := audit(directory)
 		if err != nil {
@@ -167,7 +194,10 @@ func Switch(
 				startDir = s
 			}
 		}
-		startDir = fspath.ResolveWithContext(ctx, startDir)
+		startDir, err := fspath.Follow(ctx, startDir)
+		if err != nil {
+			return err
+		}
 
 		resolvedPath, err := resolveModule(ctx, moduleName, startDir)
 		if err != nil {
@@ -301,9 +331,20 @@ type LockDependency struct {
 	Deprecated           string                 `json:"deprecated,omitempty"`
 }
 
+// Node's names for the platform, the ones package.json's os and cpu use
+var nodeOS = map[string]string{"windows": "win32"}
+var nodeCPU = map[string]string{"amd64": "x64", "386": "ia32"}
+
+func nodeName(names map[string]string, goName string) string {
+	if name, ok := names[goName]; ok {
+		return name
+	}
+	return goName
+}
+
 func isPlatformSupported(oss, cpus []string) bool {
-	currentOS := runtime.GOOS
-	currentCPU := runtime.GOARCH
+	currentOS := nodeName(nodeOS, runtime.GOOS)
+	currentCPU := nodeName(nodeCPU, runtime.GOARCH)
 
 	if len(oss) > 0 {
 		supported := false
@@ -353,11 +394,29 @@ func install(
 	skipFastPath bool,
 	onProgress ProgressCallback,
 ) {
+	installOmitting(ctx, directory, packagesName, saveDev, maxConcurrent, skipFastPath, false, onProgress)
+}
+
+// omitOptional is npm's --omit=optional
+func installOmitting(
+	ctx *types.Context,
+	directory string,
+	packagesName []string,
+	saveDev bool,
+	maxConcurrent int,
+	skipFastPath bool,
+	omitOptional bool,
+	onProgress ProgressCallback,
+) {
 	if onProgress == nil {
 		onProgress = func(p Progress) {}
 	}
 
 	onProgress(Progress{Stage: "Initialization"})
+	if err := checkProject(ctx, directory); err != nil {
+		onProgress(Progress{Stage: "Error", Error: err.Error()})
+		return
+	}
 
 	// 1. Read package.json
 	packageJsonPath := filepath.Join(directory, "package.json")
@@ -398,22 +457,16 @@ func install(
 				continue
 			}
 			rangeStr := "latest"
-			gitUrl, isGit := isGithubRepo(nameWithVersion)
+			repo, isGit := parseGithubRepo(nameWithVersion)
 			var meta PackageMetadata
 			var err error
 			var ver PackageVersion
 
 			if isGit {
-				meta, err = fetchGithubPackageMetadata(ctx, gitUrl)
+				meta, err = fetchGithubPackageMetadata(ctx, repo)
 				if err == nil {
 					name = meta.Name
-					if strings.HasPrefix(gitUrl, "https://github.com/") {
-						repoPart := strings.TrimPrefix(gitUrl, "https://github.com/")
-						repoPart = strings.TrimSuffix(repoPart, ".git")
-						rangeStr = "github:" + repoPart
-					} else {
-						rangeStr = gitUrl
-					}
+					rangeStr = repo.spec()
 				} else {
 					onProgress(Progress{Stage: "Error", Error: err.Error()})
 					return
@@ -600,9 +653,15 @@ func install(
 		prefetchSem := make(chan struct{}, 32)
 		for _, item := range currentLevel {
 			for _, dep := range item.Items {
+				if dep.Optional && omitOptional {
+					continue
+				}
 				pName := dep.Name
+				if name, _, ok := npmAlias(dep.Range); ok {
+					pName = name
+				}
 				if _, cached := packageMetaCache.Load(registryBaseUrl + pName); !cached {
-					if _, isGit := isGithubRepo(dep.Range); !isGit {
+					if _, isGit := parseGithubRepo(dep.Range); !isGit {
 						prefetchWG.Add(1)
 						go func(name string) {
 							defer prefetchWG.Done()
@@ -623,7 +682,16 @@ func install(
 				pName := dep.Name
 				pRange := dep.Range
 				pOpt := dep.Optional
+				if pOpt && omitOptional {
+					continue
+				}
 				parentPath := item.ParentPath
+
+				// an alias ("npm:<name>@<range>") installs <name> in pName's folder
+				realName := pName
+				if name, r, ok := npmAlias(pRange); ok {
+					realName, pRange = name, r
+				}
 
 				stateMu.Lock()
 				// 1. Check ancestor satisfaction
@@ -631,7 +699,7 @@ func install(
 				curr := parentPath
 				for {
 					checkPath := path.Join(curr, "node_modules", pName)
-					if pkg, ok := newLock.Packages[checkPath]; ok {
+					if pkg, ok := newLock.Packages[checkPath]; ok && lockedName(pkg, pName) == realName {
 						if v, err := semver.NewVersion(pkg.Version); err == nil {
 							if c, err := semver.NewConstraint(pRange); err == nil {
 								if c.Check(v) {
@@ -669,14 +737,14 @@ func install(
 				var err error
 				var ver PackageVersion
 
-				gitUrl, isGit := isGithubRepo(pRange)
+				repo, isGit := parseGithubRepo(pRange)
 				if isGit {
-					meta, err = fetchGithubPackageMetadata(ctx, gitUrl)
+					meta, err = fetchGithubPackageMetadata(ctx, repo)
 					if err == nil {
 						ver = meta.Versions[meta.DistTags["latest"]]
 					}
 				} else {
-					meta, err = fetchPackageMetadata(pName)
+					meta, err = fetchPackageMetadata(realName)
 					if err == nil {
 						ver, err = resolveVersion(meta, pRange)
 					}
@@ -692,6 +760,11 @@ func install(
 					continue
 				}
 
+				// a version from git is the one of its commit only
+				isSame := func(pkg LockDependency) bool {
+					return pkg.Version == ver.Version && (!isGit || pkg.Resolved == ver.Dist.Tarball)
+				}
+
 				stateMu.Lock()
 
 				// 2. Check exact version satisfied in ancestor
@@ -699,8 +772,8 @@ func install(
 				curr = parentPath
 				for {
 					checkPath := path.Join(curr, "node_modules", pName)
-					if pkg, ok := newLock.Packages[checkPath]; ok {
-						if pkg.Version == ver.Version {
+					if pkg, ok := newLock.Packages[checkPath]; ok && lockedName(pkg, pName) == realName {
+						if isSame(pkg) {
 							ancestorHasExact = true
 							break
 						}
@@ -753,8 +826,8 @@ func install(
 
 				for _, anc := range ancestors {
 					candidate := path.Join(anc, "node_modules", pName)
-					if existingVer, ok := installedPaths[candidate]; ok {
-						if existingVer == ver.Version {
+					if _, ok := installedPaths[candidate]; ok {
+						if isSame(newLock.Packages[candidate]) {
 							targetPath = candidate
 							break
 						}
@@ -768,8 +841,8 @@ func install(
 					targetPath = path.Join(parentPath, "node_modules", pName)
 				}
 
-				if existingVer, ok := installedPaths[targetPath]; ok {
-					if existingVer == ver.Version {
+				if _, ok := installedPaths[targetPath]; ok {
+					if isSame(newLock.Packages[targetPath]) {
 						stateMu.Unlock()
 						continue
 					}
@@ -792,6 +865,7 @@ func install(
 				}
 
 				depEntry := LockDependency{
+					Name:                 aliasedName(realName, pName),
 					Version:              ver.Version,
 					Resolved:             ver.Dist.Tarball,
 					Integrity:            integrity,
@@ -1167,6 +1241,10 @@ func install(
 
 	// 6. Save Lockfile
 	onProgress(Progress{Stage: "Finalizing"})
+	if err := checkProject(ctx, directory); err != nil {
+		onProgress(Progress{Stage: "Error", Error: err.Error()})
+		return
+	}
 	if f, err := fs.CreateFn(packageLockPath); err == nil {
 		enc := json.NewEncoder(f)
 		enc.SetEscapeHTML(false)
@@ -1195,6 +1273,10 @@ func uninstall(ctx *types.Context, directory string, packagesName []string, onPr
 	onProgress(Progress{Stage: "Uninstalling", Progress: 0.0})
 
 	if len(packagesName) == 0 {
+		return
+	}
+	if err := checkProject(ctx, directory); err != nil {
+		onProgress(Progress{Stage: "Error", Error: err.Error()})
 		return
 	}
 
@@ -1226,7 +1308,12 @@ func uninstall(ctx *types.Context, directory string, packagesName []string, onPr
 		}
 
 		// Explicitly remove the package from disk
-		fs.RmFn(filepath.Join(directory, "node_modules", name))
+		folder := filepath.Join(directory, "node_modules", name)
+		if err := fspath.CheckParentInside(ctx, folder); err != nil {
+			onProgress(Progress{Stage: "Error", Error: err.Error()})
+			return
+		}
+		fs.RmFn(folder)
 	}
 
 	if len(pkgJSON.Dependencies) > 0 {
@@ -1253,42 +1340,14 @@ func uninstall(ctx *types.Context, directory string, packagesName []string, onPr
 	install(ctx, directory, nil, false, 10, true, onProgress)
 }
 
-func isGithubRepo(str string) (string, bool) {
-	if strings.HasSuffix(str, ".tgz") || strings.HasSuffix(str, ".tar.gz") {
-		return "", false
-	}
-
-	hashIndex := strings.Index(str, "#")
-	if hashIndex != -1 {
-		str = str[:hashIndex]
-	}
-
-	if strings.HasPrefix(str, "github:") {
-		return "https://github.com/" + strings.TrimPrefix(str, "github:"), true
-	}
-	if strings.HasPrefix(str, "https://github.com/") {
-		return str, true
-	}
-	if strings.HasPrefix(str, "git+https://github.com/") {
-		return "https://github.com/" + strings.TrimPrefix(str, "git+https://github.com/"), true
-	}
-	if strings.HasPrefix(str, "git+ssh://git@github.com/") {
-		return "https://github.com/" + strings.TrimPrefix(str, "git+ssh://git@github.com/"), true
-	}
-	if strings.HasPrefix(str, "git://github.com/") {
-		return "https://github.com/" + strings.TrimPrefix(str, "git://github.com/"), true
-	}
-	return "", false
-}
-
-func fetchGithubPackageMetadata(ctx *types.Context, url string) (PackageMetadata, error) {
+func fetchGithubPackageMetadata(ctx *types.Context, repo githubRepo) (PackageMetadata, error) {
 	tmpDir, err := os.MkdirTemp("", "git-*")
 	if err != nil {
 		return PackageMetadata{}, err
 	}
 	defer fs.RmFn(tmpDir)
 
-	err = git.CloneRepo(ctx, url, tmpDir, nil)
+	commit, err := repo.clone(ctx, nil, tmpDir)
 	if err != nil {
 		return PackageMetadata{}, err
 	}
@@ -1322,7 +1381,7 @@ func fetchGithubPackageMetadata(ctx *types.Context, url string) (PackageMetadata
 		OS:               pkgJSON.OS,
 		CPU:              pkgJSON.CPU,
 		Dist: PackageDist{
-			Tarball: url, // Store git url as tarball to identify later it's a git repo
+			Tarball: repo.resolved(commit), // which tells later that it's a git repo
 		},
 	}
 
@@ -1648,9 +1707,16 @@ func extractBundledPackages(tarballURL string, parentPath string, allowedBundled
 	return bundled, nil
 }
 
-func downloadAndExtract(url string, dest string, packageName string, onProgress func(float64)) error {
+// downloadAndExtract extracts a package's tarball into dest, checked against
+// its integrity (SRI, or a hex sha1) when there is one: a mismatch removes
+// dest and fails, as npm does.
+func downloadAndExtract(ctx *types.Context, url string, dest string, packageName string, integrity string, onProgress func(float64)) error {
+	check, err := newIntegrityCheck(integrity)
+	if err != nil {
+		return fmt.Errorf("%s: %w", packageName, err)
+	}
+
 	var resp *http.Response
-	var err error
 	for attempt := 0; attempt < 3; attempt++ {
 		resp, err = httpClient.Get(url)
 		if err == nil && resp.StatusCode == http.StatusOK {
@@ -1675,8 +1741,9 @@ func downloadAndExtract(url string, dest string, packageName string, onProgress 
 	}
 
 	total := resp.ContentLength
+	body := io.TeeReader(resp.Body, check)
 	reader := &ProgressReader{
-		Reader: resp.Body,
+		Reader: body,
 		Total:  total,
 		OnProgress: func(p float64) {
 			if onProgress != nil {
@@ -1691,7 +1758,22 @@ func downloadAndExtract(url string, dest string, packageName string, onProgress 
 	}
 	defer gzipReader.Close()
 
-	tarReader := tar.NewReader(gzipReader)
+	if err := extractTar(ctx, tar.NewReader(gzipReader), dest); err != nil {
+		return err
+	}
+
+	// the hash covers the whole download, past the end of the archive
+	if _, err := io.Copy(io.Discard, reader); err != nil {
+		return err
+	}
+	if err := check.verify(); err != nil {
+		fs.RmInside(ctx, dest)
+		return fmt.Errorf("%s: %w", packageName, err)
+	}
+	return nil
+}
+
+func extractTar(ctx *types.Context, tarReader *tar.Reader, dest string) error {
 	for {
 		header, err := tarReader.Next()
 		if err == io.EOF {
@@ -1722,6 +1804,9 @@ func downloadAndExtract(url string, dest string, packageName string, onProgress 
 		}
 
 		targetPath := filepath.Join(dest, name)
+		if err := fspath.CheckInside(ctx, targetPath); err != nil {
+			return err
+		}
 
 		switch header.Typeflag {
 		case tar.TypeDir:
@@ -1742,6 +1827,12 @@ func downloadAndExtract(url string, dest string, packageName string, onProgress 
 				return err
 			}
 			outFile.Close()
+			// executables stay executable (native binaries, bins)
+			if header.Mode&0o111 != 0 {
+				if err := os.Chmod(targetPath, 0o755); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	return nil
@@ -1764,11 +1855,19 @@ func (pr *ProgressReader) Read(p []byte) (int, error) {
 }
 
 func getTarballURL(packageName, version string) string {
-	if strings.Contains(packageName, "/") {
-		parts := strings.Split(packageName, "/")
-		if len(parts) == 2 {
-			return fmt.Sprintf("https://registry.npmjs.org/%s/%s/-/%s-%s.tgz", parts[0], parts[1], parts[1], version)
+	// "@scope/name" → @scope/name/-/name-<version>.tgz
+	return fmt.Sprintf("%s%s/-/%s-%s.tgz", registryBaseUrl, packageName, path.Base(packageName), version)
+}
+
+// InstallInto installs packages into directory, outside of any context (the
+// agents' adapters) and without their optional dependencies, and returns the
+// install's error
+func InstallInto(directory string, packagesName []string) error {
+	var failure error
+	installOmitting(nil, directory, packagesName, false, 10, false, true, func(p Progress) {
+		if p.Stage == "Error" && failure == nil {
+			failure = errors.New(p.Error)
 		}
-	}
-	return fmt.Sprintf("https://registry.npmjs.org/%s/-/%s-%s.tgz", packageName, packageName, version)
+	})
+	return failure
 }

@@ -25,6 +25,7 @@ import (
 var lib embed.FS
 
 var libModules = map[string]string{
+	"agent":               "/lib/agent/index.ts",
 	"auth":                "/lib/auth/index.ts",
 	"assert":              "/lib/assert/index.ts",
 	"async_hooks":         "/lib/unavailable/index.ts",
@@ -73,6 +74,7 @@ var libModules = map[string]string{
 	"timers/promises":     "/lib/timers/promises.ts",
 	"tls":                 "/lib/tls/index.ts",
 	"tunnel":              "/lib/tunnel/index.ts",
+	"typescript":          "/lib/typescript/index.ts",
 	"tty":                 "/lib/tty/index.ts",
 	"url":                 "/lib/url/index.ts",
 	"util":                "/lib/util/index.ts",
@@ -84,6 +86,13 @@ var libModules = map[string]string{
 	"zlib":                "/lib/zlib/index.ts",
 
 	"test": "/lib/test/index.ts",
+}
+
+// Lib modules reached only as fullstacked/<name>: their bare names are npm
+// packages a project may use itself (import ts from "typescript").
+var libPrefixOnly = map[string]bool{
+	"agent":      true,
+	"typescript": true,
 }
 
 // https://github.com/evanw/esbuild/blob/main/pkg/api/api_impl.go#L502
@@ -114,7 +123,11 @@ func Switch(
 	case BundleDir:
 		entryPoint := ctx.Directories.Root
 		if len(data) >= 1 {
-			entryPoint = fspath.ResolveWithContext(ctx, data[0].Data.(string))
+			var err error
+			entryPoint, err = fspath.Follow(ctx, data[0].Data.(string))
+			if err != nil {
+				return err
+			}
 		}
 		production := false
 		if len(data) >= 2 {
@@ -132,7 +145,11 @@ func Switch(
 	case BundleFile:
 		entryPoint := ctx.Directories.Root
 		if len(data) >= 1 {
-			entryPoint = fspath.ResolveWithContext(ctx, data[0].Data.(string))
+			var err error
+			entryPoint, err = fspath.Follow(ctx, data[0].Data.(string))
+			if err != nil {
+				return err
+			}
 		}
 
 		// in memory: served once at a path next to the file, nothing written
@@ -140,7 +157,9 @@ func Switch(
 		inMemory := len(data) >= 2 && data[1].Type == types.BOOLEAN && data[1].Data.(bool)
 
 		var result EsbuildResult
-		if inMemory {
+		if inMemory && len(data) >= 3 {
+			result = BundleTextInMemoryFn(ctx, entryPoint, data[2].Data.(string))
+		} else if inMemory {
 			result = BundleFileInMemoryFn(ctx, entryPoint)
 		} else {
 			result = BundleFileFn(ctx, entryPoint)
@@ -151,7 +170,11 @@ func Switch(
 	case PrepareTransform:
 		entryPoint := ctx.Directories.Root
 		if len(data) >= 1 {
-			entryPoint = fspath.ResolveWithContext(ctx, data[0].Data.(string))
+			var err error
+			entryPoint, err = fspath.Follow(ctx, data[0].Data.(string))
+			if err != nil {
+				return err
+			}
 		}
 
 		response.Type = types.CoreResponseStream
@@ -208,7 +231,7 @@ type EsbuildResult struct {
 
 var bundleBase = []byte("import \"fullstacked\";\n")
 
-func prepareBundleStdin(entryPoint string) (esbuild.StdinOptions, error) {
+func prepareBundleStdin(ctx *types.Context, entryPoint string) (esbuild.StdinOptions, error) {
 	stdin := esbuild.StdinOptions{}
 
 	// check if passed entry exists
@@ -232,22 +255,28 @@ func prepareBundleStdin(entryPoint string) (esbuild.StdinOptions, error) {
 		entryPoint = foundEntrypoint
 	}
 
+	if err := fspath.CheckInside(ctx, entryPoint); err != nil {
+		return stdin, err
+	}
+
 	// read the entry point
 	contents, err := fs.ReadFileFn(entryPoint)
 	if err != nil {
 		return stdin, errors.New("failed to read file: " + entryPoint)
 	}
 
-	// merge bundle base
-	contents, err = serialization.MergeBuffers(bundleBase, contents)
+	return bundleStdin(entryPoint, contents)
+}
+
+// bundleStdin is the entry point file, whose text is contents
+func bundleStdin(file string, contents []byte) (esbuild.StdinOptions, error) {
+	contents, err := serialization.MergeBuffers(bundleBase, contents)
 	if err != nil {
-		return stdin, errors.New("failed to merge buffers: " + entryPoint)
+		return esbuild.StdinOptions{}, errors.New("failed to merge buffers: " + file)
 	}
 
-	// find the right loader
-	ext := path.Ext(entryPoint)
 	loader := esbuild.LoaderJS
-	switch ext {
+	switch path.Ext(file) {
 	case ".ts":
 		loader = esbuild.LoaderTS
 	case ".tsx":
@@ -256,32 +285,29 @@ func prepareBundleStdin(entryPoint string) (esbuild.StdinOptions, error) {
 		loader = esbuild.LoaderJSX
 	}
 
-	stdin.Contents = string(contents)
-	stdin.Sourcefile = entryPoint
-	stdin.ResolveDir = filepath.Dir(entryPoint)
-	stdin.Loader = loader
-
-	return stdin, nil
+	return esbuild.StdinOptions{
+		Contents:   string(contents),
+		Sourcefile: file,
+		ResolveDir: filepath.Dir(file),
+		Loader:     loader,
+	}, nil
 }
 
-func prepareBundleOptions(entryPoint string) (esbuild.BuildOptions, error) {
-	// common options
-	esbuildBuildOptions := esbuild.BuildOptions{
+func prepareBundleOptions(ctx *types.Context, entryPoint string) (esbuild.BuildOptions, error) {
+	stdin, err := prepareBundleStdin(ctx, entryPoint)
+	return bundleOptions(stdin), err
+}
+
+// bundleOptions are the options every bundle has
+func bundleOptions(stdin esbuild.StdinOptions) esbuild.BuildOptions {
+	return esbuild.BuildOptions{
 		Format:    esbuild.FormatESModule,
 		Bundle:    true,
 		Sourcemap: esbuild.SourceMapNone,
 		Write:     false,
 		Plugins:   esbuildPluginsLib,
+		Stdin:     &stdin,
 	}
-
-	stdin, err := prepareBundleStdin(entryPoint)
-	if err != nil {
-		return esbuildBuildOptions, err
-	}
-
-	esbuildBuildOptions.Stdin = &stdin
-
-	return esbuildBuildOptions, nil
 }
 
 // productionOptions is what `fullstacked --build` adds: libraries that branch on
@@ -318,6 +344,16 @@ type BuildPluginOutputFile struct {
 	Contents   []byte `json:"contents"`
 }
 
+// writeOutput writes a file of a build. A plugin of the project names its
+// outputs, and links may change while it works on them.
+func writeOutput(ctx *types.Context, file string, contents []byte) error {
+	if err := fspath.CheckInside(ctx, file); err != nil {
+		return err
+	}
+	fs.WriteFileFn(file, contents)
+	return nil
+}
+
 // bundle a directory into a bundled html file
 // you can still pass then main entrypoint as param
 // ie.  [ . | index.ts ] 	-> /out/index.ts.js
@@ -327,7 +363,7 @@ type BuildPluginOutputFile struct {
 //	-> /out/index.html
 //	-> /out/image-xyz.png
 func BundleDirFn(ctx *types.Context, entryPoint string, production bool) EsbuildResult {
-	buildOptions, err := prepareBundleOptions(entryPoint)
+	buildOptions, err := prepareBundleOptions(ctx, entryPoint)
 	if production {
 		productionOptions(&buildOptions)
 	}
@@ -369,7 +405,7 @@ func BundleDirFn(ctx *types.Context, entryPoint string, production bool) Esbuild
 	sourceFiles := []string{buildOptions.Stdin.Sourcefile}
 	addCatchAllSourceFilePlugin(&buildOptions, &sourceFiles)
 
-	result := esbuild.Build(buildOptions)
+	result := readerFor(ctx).build(buildOptions)
 
 	esbuildResult := EsbuildResult{
 		Errors:      result.Errors,
@@ -381,6 +417,9 @@ func BundleDirFn(ctx *types.Context, entryPoint string, production bool) Esbuild
 	htmlAssets := []string{}
 
 	if len(result.Errors) == 0 {
+		if err := fspath.CheckParentInside(ctx, buildOptions.Outdir); err != nil {
+			return errorResult(err)
+		}
 		if fs.ExistsFn(buildOptions.Outdir) {
 			err := fs.RmFn(buildOptions.Outdir)
 			if err != nil {
@@ -417,7 +456,9 @@ func BundleDirFn(ctx *types.Context, entryPoint string, production bool) Esbuild
 			if strings.HasPrefix(filepath.Base(file.Path), "stdin") {
 				file.Path = filepath.Join(filepath.Dir(file.Path), entrypointBaseName+filepath.Ext(file.Path))
 			}
-			fs.WriteFileFn(file.Path, file.Contents)
+			if err := writeOutput(ctx, file.Path, file.Contents); err != nil {
+				return errorResult(err)
+			}
 
 			// relative to build dir
 			pathRel, _ := filepath.Rel(buildOptions.Outdir, file.Path)
@@ -455,7 +496,9 @@ func BundleDirFn(ctx *types.Context, entryPoint string, production bool) Esbuild
 				contents := response[i+1].Data.([]byte)
 
 				outputFilePath := filepath.Join(buildOptions.Outdir, outputName)
-				fs.WriteFileFn(outputFilePath, contents)
+				if err := writeOutput(ctx, outputFilePath, contents); err != nil {
+					return errorResult(err)
+				}
 
 				htmlAssets = append(htmlAssets, outputName)
 				esbuildResult.OutputFiles = append(esbuildResult.OutputFiles, fspath.RelativeToRoot(ctx, outputFilePath))
@@ -464,7 +507,9 @@ func BundleDirFn(ctx *types.Context, entryPoint string, production bool) Esbuild
 
 		// files must be relative to out directory
 		html, _ := generateIndexHTML(htmlAssets)
-		fs.WriteFileFn(filepath.Join(buildOptions.Outdir, "index.html"), html)
+		if err := writeOutput(ctx, filepath.Join(buildOptions.Outdir, "index.html"), html); err != nil {
+			return errorResult(err)
+		}
 		indexHTMLPathRel := fspath.RelativeToRoot(ctx, path.Join(buildOptions.Outdir, "index.html"))
 		esbuildResult.OutputFiles = append(esbuildResult.OutputFiles, indexHTMLPathRel)
 	}
@@ -475,7 +520,7 @@ func BundleDirFn(ctx *types.Context, entryPoint string, production bool) Esbuild
 // bundle a file into a single bundled file
 // ie. index.ts -> index.ts.js
 func BundleFileFn(ctx *types.Context, entryPoint string) EsbuildResult {
-	buildOptions, err := prepareBundleOptions(entryPoint)
+	buildOptions, err := prepareBundleOptions(ctx, entryPoint)
 	if err != nil {
 		return EsbuildResult{
 			Errors: []esbuild.Message{
@@ -488,7 +533,7 @@ func BundleFileFn(ctx *types.Context, entryPoint string) EsbuildResult {
 
 	buildOptions.Outfile = buildOptions.Stdin.Sourcefile + ".js"
 
-	result := esbuild.Build(buildOptions)
+	result := readerFor(ctx).build(buildOptions)
 
 	esbuildResult := EsbuildResult{
 		Errors:      result.Errors,
@@ -498,7 +543,9 @@ func BundleFileFn(ctx *types.Context, entryPoint string) EsbuildResult {
 
 	if len(result.Errors) == 0 {
 		for i := range result.OutputFiles {
-			fs.WriteFileFn(result.OutputFiles[i].Path, result.OutputFiles[i].Contents)
+			if err := writeOutput(ctx, result.OutputFiles[i].Path, result.OutputFiles[i].Contents); err != nil {
+				return errorResult(err)
+			}
 			pathRel := fspath.RelativeToCwd(ctx, result.OutputFiles[i].Path)
 			esbuildResult.OutputFiles = append(esbuildResult.OutputFiles, pathRel)
 		}
@@ -520,18 +567,13 @@ var esbuildPluginsLib = []esbuild.Plugin{
 					}, nil
 				}
 
-				// node:fs => fs
-				args.Path = strings.TrimPrefix(args.Path, "node:")
-				// process/ => process
-				args.Path = strings.TrimSuffix(args.Path, "/")
-				// fullstacked/git => git
-				args.Path = strings.TrimPrefix(args.Path, "fullstacked/")
-
-				libModulePath, isLibModule := libModules[args.Path]
-
+				// node:fs, process/, fullstacked/git => fs, process, git
+				name, isLibModule := libModuleName(args.Path)
 				if !isLibModule {
 					return esbuild.OnResolveResult{}, nil
 				}
+				args.Path = name
+				libModulePath := libModules[name]
 
 				// require() gets what Node's require gets, see libRequireAdapter
 				if args.Kind == esbuild.ResolveJSRequireCall && libRequireDefault[args.Path] {

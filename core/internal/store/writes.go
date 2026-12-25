@@ -34,8 +34,8 @@ func QueueWrite(
 	w.Mutex.Lock()
 	defer w.Mutex.Unlock()
 
-	// after the close, dropped like a write to a closed socket
-	if w.Closed {
+	// after the close or the end, dropped like a write to a closed socket
+	if w.Closed || w.Ended {
 		return false
 	}
 
@@ -68,10 +68,14 @@ func writeQueued(ctx *types.Context, streamId uint32, stream *types.StoredStream
 		if len(w.Chunks) == 0 {
 			w.Writing = false
 			closed := w.Closed
+			ended := w.Ended
 			w.Mutex.Unlock()
-			// a close came while writing, it waited for the queued writes
+			// a close or an end came while writing, it waited for the queued
+			// writes
 			if closed {
 				closeStreamNow(ctx, streamId, stream)
+			} else if ended {
+				stream.CloseWrite(ctx, streamId)
 			}
 			return
 		}
@@ -114,6 +118,25 @@ func writeQueued(ctx *types.Context, streamId uint32, stream *types.StoredStream
 		if drain {
 			StreamSignal(ctx, streamId, frames.FlagDrain)
 		}
+	}
+}
+
+// CloseWrite ends the page's side of a stream once its queued writes are
+// done, on the goroutine writing them: a socket sends its FIN and still
+// receives. The stream ends with the producer's own end, or CloseStream.
+func CloseWrite(ctx *types.Context, streamId uint32, stream *types.StoredStream) {
+	w := stream.Writes
+	w.Mutex.Lock()
+	defer w.Mutex.Unlock()
+
+	if w.Closed || w.Ended {
+		return
+	}
+	w.Ended = true
+
+	if !w.Writing {
+		w.Writing = true
+		go writeQueued(ctx, streamId, stream)
 	}
 }
 

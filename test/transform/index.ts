@@ -17,11 +17,19 @@ function libModuleNames() {
         go.indexOf("var libModules"),
         go.indexOf("\n}\n", go.indexOf("var libModules"))
     );
+    // modules reached only as fullstacked/<name> (libPrefixOnly)
+    const prefixed = go.slice(
+        go.indexOf("var libPrefixOnly"),
+        go.indexOf("\n}\n", go.indexOf("var libPrefixOnly"))
+    );
+    const prefixOnly = new Set(
+        [...prefixed.matchAll(/^\s*"([^"]+)":\s*true/gm)].map((m) => m[1])
+    );
     return (
         [...block.matchAll(/^\s*"([^"]+)":\s*"\/lib\/([^"]+)"/gm)]
             // modules that throw when used are imported, not called
             .map((m) => ({
-                name: m[1],
+                name: prefixOnly.has(m[1]) ? `fullstacked/${m[1]}` : m[1],
                 unavailable: m[2].startsWith("unavailable/")
             }))
     );

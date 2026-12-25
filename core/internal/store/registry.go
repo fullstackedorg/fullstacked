@@ -2,7 +2,10 @@ package store
 
 import (
 	"errors"
+	"fullstackedorg/fullstacked/internal/path"
 	"fullstackedorg/fullstacked/types"
+	"maps"
+	"os"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -20,20 +23,25 @@ import (
 // context it points at: a link whose serial is not the one of the context
 // now holding the id is stale, and never reaches it.
 
-// NewChildContext runs a context for parent, recorded as its child
-func NewChildContext(parent *types.Context, root string, safe bool) uint8 {
-	id := NewContext(root, root, safe)
+// NewChildContext runs a context for parent, recorded as its child: an error
+// when root isn't in the directories of parent
+func NewChildContext(parent *types.Context, root string, safe bool) (uint8, error) {
+	directories, err := path.DirectoriesInside(parent, root)
+	if err != nil {
+		return 0, err
+	}
+	id := newContext(directories, safe, false)
 
 	ctxMutex.Lock()
 	defer ctxMutex.Unlock()
 
 	child, ok := Contexts[id]
 	if !ok || parent == nil || Contexts[parent.Id] != parent {
-		return id
+		return id, nil
 	}
 	child.Parent = &types.ContextRef{Id: parent.Id, Serial: parent.Serial}
 	parent.Children[id] = child.Serial
-	return id
+	return id, nil
 }
 
 // getContextRef reads the context of ref, unless its id went to another one
@@ -119,6 +127,8 @@ type ContextInfo struct {
 	Window    bool `json:"window"`
 	Safe      bool `json:"safe"`
 	Transform bool `json:"transform"`
+	// its logs are kept (Contexts.ReadLogs)
+	Logs bool `json:"logs"`
 	// the context that asks
 	Self bool `json:"self"`
 }
@@ -159,6 +169,7 @@ func ListContexts(caller *types.Context) []ContextInfo {
 			Window:    ctx.ControlStreamId != 0,
 			Safe:      ctx.Safe,
 			Transform: ctx.Transform,
+			Logs:      ctx.Logs != nil,
 			Self:      ctx == caller,
 		}
 		if ctx.Parent != nil {
@@ -184,7 +195,7 @@ func ListContexts(caller *types.Context) []ContextInfo {
 // never match, nor caller itself. A transform run and a bundle run of the
 // same directory are the same project.
 func FindContexts(caller *types.Context, directory string) ([]ContextInfo, error) {
-	root, ok := joinUnderRoot(caller.Directories.Root, directory)
+	root, ok := path.JoinUnderRoot(caller.Directories.Root, directory)
 	if !ok {
 		return nil, errors.New(directory + " is outside the context's root")
 	}
@@ -199,16 +210,6 @@ func FindContexts(caller *types.Context, directory string) ([]ContextInfo, error
 		}
 	}
 	return found, nil
-}
-
-// joinUnderRoot is path.JoinUnderRoot (store can't import package path)
-func joinUnderRoot(root string, p string) (string, bool) {
-	root = filepath.Clean(root)
-	resolved := filepath.Clean(filepath.Join(root, p))
-	if _, ok := relativeDirectory(root, resolved); !ok {
-		return "", false
-	}
-	return resolved, true
 }
 
 // ContextFor is the context id of caller's root or under it, the context
@@ -283,6 +284,15 @@ func ReloadContext(ctx *types.Context) error {
 	return nil
 }
 
+// ReloadStyles asks the page of ctx to load its stylesheets again: the page
+// stays as it is
+func ReloadStyles(ctx *types.Context) error {
+	if !sendControl(ctx, "styles") {
+		return errors.New("context " + itoa(ctx.Id) + " has no page to reload")
+	}
+	return nil
+}
+
 // OpenControlStream records the control stream of the page of ctx; a page
 // that loads again replaces the stream of the previous one, which ends
 func OpenControlStream(ctx *types.Context, streamId uint32) {
@@ -307,7 +317,7 @@ func CloseControlStream(ctx *types.Context, streamId uint32) {
 	}
 }
 
-// sendControl sends event (exit, reload) to the page of ctx, false without
+// sendControl sends event (exit, reload, styles) to the page of ctx, false without
 // a page
 func sendControl(ctx *types.Context, event string) bool {
 	ctxMutex.Lock()
@@ -318,4 +328,51 @@ func sendControl(ctx *types.Context, event string) bool {
 	}
 	StreamEvent(ctx, streamId, event, nil, false)
 	return true
+}
+
+// KeepLogs has ctx keep its page's logs from now on, also in file when there
+// is one. Its page, if it is open already, starts to send them.
+func KeepLogs(ctx *types.Context, file *os.File) *types.Logs {
+	ctxMutex.Lock()
+	logs := ctx.Logs
+	if logs == nil {
+		logs = &types.Logs{Readers: map[uint64]types.LogReader{}, File: file}
+		ctx.Logs = logs
+		defer sendControl(ctx, "logs")
+	}
+	ctxMutex.Unlock()
+	return logs
+}
+
+// LogsOf is what ctx keeps of its page's logs, nil when it keeps none
+func LogsOf(ctx *types.Context) *types.Logs {
+	ctxMutex.Lock()
+	defer ctxMutex.Unlock()
+	return ctx.Logs
+}
+
+// Environment is a copy of the environment of ctx
+func Environment(ctx *types.Context) map[string]string {
+	ctxMutex.Lock()
+	defer ctxMutex.Unlock()
+	return maps.Clone(ctx.Env)
+}
+
+// endLogs tells the readers of the logs of ctx that it ended
+func endLogs(ctx *types.Context) {
+	logs := LogsOf(ctx)
+	if logs == nil {
+		return
+	}
+	logs.Mutex.Lock()
+	readers := logs.Readers
+	logs.Readers = map[uint64]types.LogReader{}
+	logs.Ended = true
+	if logs.File != nil {
+		logs.File.Close()
+	}
+	logs.Mutex.Unlock()
+	for _, reader := range readers {
+		reader.End()
+	}
 }

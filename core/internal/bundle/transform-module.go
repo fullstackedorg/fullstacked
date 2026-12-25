@@ -62,7 +62,7 @@ func (state *transformState) release(file string, done chan struct{}) {
 
 // prepare transforms the modules it found ahead of the page, state.mu held:
 // with the dependencies it just built, which have every package they import
-func (state *transformState) pretransform(file string, deps *depsBuild, filters []pluginFilter) {
+func (state *transformState) pretransform(file string, deps *depsBuild, filters []pluginFilter, reader *reader) {
 	stamp, _ := stampOf(file)
 	if state.cached(file, stamp) != nil {
 		return
@@ -72,7 +72,7 @@ func (state *transformState) pretransform(file string, deps *depsBuild, filters 
 		return
 	}
 	defer state.release(file, done)
-	contents, missing, errs := state.transformWith(file, deps, filters)
+	contents, missing, errs := state.transformWith(file, deps, filters, reader)
 	if len(missing) > 0 {
 		// left to the page's request, which builds the dependencies again
 		return
@@ -114,9 +114,10 @@ func (state *transformState) transform(file string) []byte {
 	state.mu.Lock()
 	deps := state.deps
 	filters := state.pluginFilters
+	reader := state.page
 	state.mu.Unlock()
 
-	contents, missing, errs := state.transformWith(file, deps, filters)
+	contents, missing, errs := state.transformWith(file, deps, filters, reader)
 	if len(missing) > 0 {
 		// a package no module imported until now (a file edited since the
 		// scan): the dependencies are built again with it
@@ -131,7 +132,7 @@ func (state *transformState) transform(file string) []byte {
 			}
 		}
 		specs = uniqueSorted(specs)
-		rebuilt, depsErrs := ensureDeps(state.root, specs, usage, state.deps)
+		rebuilt, depsErrs := ensureDeps(state.root, reader, specs, usage, state.deps)
 		if len(depsErrs) == 0 {
 			state.deps = rebuilt
 		}
@@ -140,7 +141,7 @@ func (state *transformState) transform(file string) []byte {
 		if len(depsErrs) > 0 {
 			return errorModule(file, depsErrs)
 		}
-		contents, _, errs = state.transformWith(file, deps, filters)
+		contents, _, errs = state.transformWith(file, deps, filters, reader)
 	}
 
 	if len(errs) > 0 {
@@ -162,7 +163,7 @@ func uniqueSorted(values []string) []string {
 	return out
 }
 
-func (state *transformState) transformWith(file string, deps *depsBuild, filters []pluginFilter) ([]byte, []string, []esbuild.Message) {
+func (state *transformState) transformWith(file string, deps *depsBuild, filters []pluginFilter, reader *reader) ([]byte, []string, []esbuild.Message) {
 	missingMu := sync.Mutex{}
 	missing := []string{}
 
@@ -184,7 +185,7 @@ func (state *transformState) transformWith(file string, deps *depsBuild, filters
 				if args.Kind == esbuild.ResolveEntryPoint || isGuarded(args) || args.Namespace != "file" {
 					return esbuild.OnResolveResult{}, nil
 				}
-				imp, errs := classifyImport(build, args, state.root)
+				imp, errs := classifyImport(build, args, state.root, reader)
 				if len(errs) > 0 {
 					return esbuild.OnResolveResult{Errors: errs}, nil
 				}
@@ -212,7 +213,7 @@ func (state *transformState) transformWith(file string, deps *depsBuild, filters
 		},
 	})
 
-	result := esbuild.Build(options)
+	result := reader.build(options)
 	if len(result.Errors) > 0 {
 		return nil, nil, result.Errors
 	}
@@ -305,7 +306,7 @@ throw new Error(errors[0] ? errors[0].text : "Transform failed");
 // A stylesheet of the project, bundled: its @imports inline, the imports a
 // build plugin takes empty (the plugin's output is linked in the page), and
 // its url()s left to the page, at the files' page paths.
-func cssBundle(root string, file string, filters []pluginFilter) []byte {
+func cssBundle(root string, reader *reader, file string, filters []pluginFilter) []byte {
 	options := esbuild.BuildOptions{
 		EntryPoints:   []string{file},
 		Bundle:        true,
@@ -335,14 +336,14 @@ func cssBundle(root string, file string, filters []pluginFilter) []byte {
 				}
 				pageURL, inside := urlOf(root, resolved.Path)
 				if !inside {
-					return esbuild.OnResolveResult{Errors: []esbuild.Message{{Text: "Could not resolve \"" + args.Path + "\": it is outside of the project"}}}, nil
+					return esbuild.OnResolveResult{Errors: outsideMessage(args.Path)}, nil
 				}
 				return esbuild.OnResolveResult{Path: pageURL, External: true}, nil
 			})
 		},
 	})
 
-	result := esbuild.Build(options)
+	result := reader.build(options)
 	if len(result.Errors) > 0 {
 		text := ""
 		for _, msg := range result.Errors {

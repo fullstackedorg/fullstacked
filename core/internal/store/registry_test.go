@@ -65,8 +65,8 @@ func TestRegistryParentAndChildren(t *testing.T) {
 	t.Cleanup(func() { EndContext(parentId) })
 	parent := ctxOf(t, parentId)
 
-	a := NewChildContext(parent, filepath.Join(root, "a"), false)
-	b := NewChildContext(parent, filepath.Join(root, "b"), false)
+	a := startChild(t, parent, filepath.Join(root, "a"), false)
+	b := startChild(t, parent, filepath.Join(root, "b"), false)
 	t.Cleanup(func() { EndContext(a); EndContext(b) })
 
 	infos := ListContexts(parent)
@@ -96,9 +96,9 @@ func TestRegistryEndReleasesChildren(t *testing.T) {
 
 	top := NewContext(root, root, false)
 	t.Cleanup(func() { EndContext(top) })
-	a := NewChildContext(ctxOf(t, top), filepath.Join(root, "a"), false)
+	a := startChild(t, ctxOf(t, top), filepath.Join(root, "a"), false)
 	t.Cleanup(func() { EndContext(a) })
-	b := NewChildContext(ctxOf(t, a), filepath.Join(root, "a/b"), false)
+	b := startChild(t, ctxOf(t, a), filepath.Join(root, "a/b"), false)
 	t.Cleanup(func() { EndContext(b) })
 
 	EndContext(a)
@@ -120,7 +120,7 @@ func TestRegistryReusedIdIsClean(t *testing.T) {
 	top := NewContext(root, root, false)
 	t.Cleanup(func() { EndContext(top) })
 	topCtx := ctxOf(t, top)
-	child := NewChildContext(topCtx, filepath.Join(root, "a"), false)
+	child := startChild(t, topCtx, filepath.Join(root, "a"), false)
 	childCtx := ctxOf(t, child)
 	staleChildRef := refOf(childCtx)
 
@@ -165,9 +165,9 @@ func TestRegistryExitClosesOrReleases(t *testing.T) {
 	// exit --all
 	top := NewContext(root, root, false)
 	topCtx := ctxOf(t, top)
-	a := NewChildContext(topCtx, filepath.Join(root, "a"), false)
+	a := startChild(t, topCtx, filepath.Join(root, "a"), false)
 	aCtx := ctxOf(t, a)
-	b := NewChildContext(aCtx, filepath.Join(root, "a/b"), false)
+	b := startChild(t, aCtx, filepath.Join(root, "a/b"), false)
 	bCtx := ctxOf(t, b)
 	ExitContext(top, true)
 	for _, ref := range []types.ContextRef{refOf(topCtx), refOf(aCtx), refOf(bCtx)} {
@@ -177,7 +177,7 @@ func TestRegistryExitClosesOrReleases(t *testing.T) {
 	// exit
 	top = NewContext(root, root, false)
 	topCtx = ctxOf(t, top)
-	c := NewChildContext(topCtx, filepath.Join(root, "c"), false)
+	c := startChild(t, topCtx, filepath.Join(root, "c"), false)
 	t.Cleanup(func() { EndContext(c) })
 	cCtx := ctxOf(t, c)
 	ExitContext(top, false)
@@ -201,7 +201,7 @@ func TestRegistryFindByDirectory(t *testing.T) {
 	t.Cleanup(func() { EndContext(caller) })
 	callerCtx := ctxOf(t, caller)
 
-	demo := NewChildContext(callerCtx, filepath.Join(root, "demo"), false)
+	demo := startChild(t, callerCtx, filepath.Join(root, "demo"), false)
 	t.Cleanup(func() { EndContext(demo) })
 	// an orphan (run by a context 0 that ended), and one in safe mode
 	orphan := NewContext(filepath.Join(root, "demo"), filepath.Join(root, "demo"), false)
@@ -293,19 +293,28 @@ func TestRegistryReloadKeepsTheId(t *testing.T) {
 	id := NewContext(root, root, false)
 	t.Cleanup(func() { EndContext(id) })
 	ctx := ctxOf(t, id)
-	child := NewChildContext(ctx, filepath.Join(root, "a"), false)
+	child := startChild(t, ctx, filepath.Join(root, "a"), false)
 	t.Cleanup(func() { EndContext(child) })
 
 	if err := ReloadContext(ctx); err == nil {
 		t.Fatal("reload without a page")
 	}
+	if err := ReloadStyles(ctx); err == nil {
+		t.Fatal("styles reloaded without a page")
+	}
 
 	control := openControl(t, ctx)
 	serial := ctx.Serial
-	if err := ReloadContext(ctx); err != nil {
+	if err := ReloadStyles(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if streams.count(control) != 1 {
+		t.Fatal("the page wasn't told to load its styles")
+	}
+	if err := ReloadContext(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if streams.count(control) != 2 {
 		t.Fatalf("the page got %d events", streams.count(control))
 	}
 	after := ctxOf(t, id)
@@ -340,9 +349,9 @@ func TestRegistryClose(t *testing.T) {
 
 	top := NewContext(root, root, false)
 	t.Cleanup(func() { EndContext(top) })
-	a := NewChildContext(ctxOf(t, top), filepath.Join(root, "a"), false)
+	a := startChild(t, ctxOf(t, top), filepath.Join(root, "a"), false)
 	aCtx := ctxOf(t, a)
-	b := NewChildContext(aCtx, filepath.Join(root, "a/b"), false)
+	b := startChild(t, aCtx, filepath.Join(root, "a/b"), false)
 	t.Cleanup(func() { EndContext(b) })
 	bCtx := ctxOf(t, b)
 	control := openControl(t, aCtx)
@@ -359,9 +368,9 @@ func TestRegistryClose(t *testing.T) {
 		t.Fatal("close without recursive did not release the child")
 	}
 
-	a = NewChildContext(ctxOf(t, top), filepath.Join(root, "a"), false)
+	a = startChild(t, ctxOf(t, top), filepath.Join(root, "a"), false)
 	aCtx = ctxOf(t, a)
-	b = NewChildContext(aCtx, filepath.Join(root, "a/b"), false)
+	b = startChild(t, aCtx, filepath.Join(root, "a/b"), false)
 	bCtx = ctxOf(t, b)
 	CloseContext(refOf(aCtx), true)
 	waitEnded(t, refOf(aCtx))

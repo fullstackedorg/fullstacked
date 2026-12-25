@@ -34,6 +34,7 @@ func (h *headerRoundTripper) RoundTrip(req *nethttp.Request) (*nethttp.Response,
 }
 
 type GitDirectory struct {
+	ctx        *types.Context
 	Directory  string
 	Tunnel     string
 	Proxy      *GitProxy
@@ -41,14 +42,15 @@ type GitDirectory struct {
 	worktree   *git.Worktree
 }
 
-func OpenGitDirectory(directory string) (*GitDirectory, error) {
-	repository, err := openRepository(directory)
+func OpenGitDirectory(ctx *types.Context, directory string) (*GitDirectory, error) {
+	repository, err := openRepository(ctx, directory)
 
 	if err != nil {
 		return nil, err
 	}
 
 	gitRepository := GitDirectory{
+		ctx:        ctx,
 		Directory:  directory,
 		repository: repository,
 	}
@@ -71,7 +73,7 @@ func (r *GitDirectory) Repository() (*git.Repository, error) {
 		return r.repository, nil
 	}
 
-	repository, err := openRepository(r.Directory)
+	repository, err := openRepository(r.ctx, r.Directory)
 
 	if err != nil {
 		return nil, err
@@ -87,7 +89,7 @@ func (r *GitDirectory) Worktree() (*git.Worktree, error) {
 		return r.worktree, nil
 	}
 
-	worktree, err := r.repository.Worktree()
+	worktree, err := openWorktree(r.repository)
 
 	if err != nil {
 		return nil, err
@@ -105,7 +107,7 @@ func (r *GitDirectory) getClientOptions(ctx *types.Context, urlStr string, force
 // getClientOptionsFor builds the options of a request to urlStr; remoteHost
 // tells whether urlStr is on the remote's host (a submodule may be elsewhere)
 func (r *GitDirectory) getClientOptionsFor(ctx *types.Context, urlStr string, remoteHost bool, forcePrompt bool) ([]client.Option, error) {
-	clientOptions := []client.Option{}
+	clientOptions := []client.Option{localRemotes(ctx)}
 
 	baseTransport, hasCustomClient, err := r.roundTripper(remoteHost)
 	if err != nil {
@@ -256,7 +258,7 @@ func (r *GitDirectory) LsRemote(ctx *types.Context, remoteName string) ([]*plumb
 		return nil, err
 	}
 
-	err = testHost(urlStr, r.Tunnel, r.Directory, r.Proxy)
+	err = testHost(ctx, urlStr, r.Tunnel, r.Directory, r.Proxy)
 
 	if err != nil {
 		return nil, err
@@ -398,6 +400,11 @@ func (r *GitDirectory) FindRefType(ctx *types.Context, ref string) (GitRefType, 
 
 	if err != nil {
 		return "", false, err
+	}
+
+	// a repository that is only here
+	if _, err := repository.Remote("origin"); errors.Is(err, git.ErrRemoteNotFound) {
+		return RefCommit, false, nil
 	}
 
 	refsRemote, err := r.LsRemote(ctx, "origin")

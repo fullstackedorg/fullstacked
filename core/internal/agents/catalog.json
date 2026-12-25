@@ -1,0 +1,91 @@
+[
+  {
+    "id": "claude",
+    "name": "Claude Code",
+    "subscription": "Claude (Pro, Max, Team)",
+    "install": "https://code.claude.com/docs/en/setup",
+    "command": "claude",
+    "adapter": {
+      "package": "@agentclientprotocol/claude-agent-acp@0.119.2",
+      "program": "CLAUDE_CODE_EXECUTABLE",
+      "minimum": "2.1.327"
+    },
+    "mode": "bypassPermissions",
+    "env": {
+      "DISABLE_AUTOUPDATER": "1"
+    }
+  },
+  {
+    "id": "codex",
+    "name": "Codex",
+    "subscription": "ChatGPT (Plus, Pro, Business)",
+    "install": "https://developers.openai.com/codex/cli",
+    "command": "codex",
+    "adapter": {
+      "package": "@agentclientprotocol/codex-acp@2.16.1",
+      "program": "CODEX_PATH"
+    },
+    "mode": "agent-full-access"
+  },
+  {
+    "id": "antigravity",
+    "name": "Antigravity",
+    "subscription": "Google AI",
+    "install": "https://antigravity.google/docs/cli",
+    "command": "agy",
+    "args": [
+      "acp",
+      "--process-per-session",
+      "--dangerously-skip-permissions"
+    ],
+    "mode": "default",
+    "env": {
+      "AGY_CLI_DISABLE_AUTO_UPDATE": "true"
+    }
+  },
+  {
+    "id": "grok",
+    "name": "Grok Build",
+    "subscription": "SuperGrok or X Premium+",
+    "install": "https://x.ai/cli",
+    "command": "grok",
+    "args": [
+      "agent",
+      "stdio"
+    ],
+    "mode": "default"
+  },
+  {
+    "id": "muse",
+    "name": "Muse Code",
+    "subscription": "Muse Code",
+    "install": "https://dev.meta.ai/docs/muse-code",
+    "command": "muse",
+    "args": [
+      "acp"
+    ],
+    "env": {
+      "MUSE_EXPERIMENTAL_ACP": "on"
+    }
+  },
+  {
+    "id": "vibe",
+    "name": "Mistral Vibe",
+    "subscription": "Mistral (Vibe Pro, Team)",
+    "install": "https://mistral.ai/products/vibe",
+    "command": "vibe-acp"
+  },
+  {
+    "id": "opencode",
+    "name": "OpenCode",
+    "subscription": "Free-local: a model on this computer",
+    "install": "https://opencode.ai",
+    "command": "opencode",
+    "args": [
+      "acp"
+    ],
+    "env": {
+      "OPENCODE_CONFIG_CONTENT": "{\"update\":\"disable\",\"permission\":\"allow\"}"
+    }
+  }
+]

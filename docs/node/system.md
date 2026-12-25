@@ -12,8 +12,29 @@ Every path goes through the core's `ResolveWithContext`, which resolves it again
 - A relative path is relative to the project root joined with `process.cwd()`.
 - A path that resolves outside the root (`../../etc/passwd`) is clamped to the root itself.
 - The `build:` prefix (`build:/index.js`) addresses the context's build directory instead of the project root. The runtime's own modules use it. Projects normally don't need it.
+- A [symbolic link](#links) is followed inside the root only.
 
-A project can't read or write outside its own directory through `fs`. Every platform host and the CLI apply the same rule, because the core does the resolving.
+A project can't read or write outside its own directory through `fs`, and [`bundle`](../api/bundle.md#what-a-build-reads) includes nothing from outside but packages. Every platform host and the CLI apply the same rule, because the core does the resolving.
+
+### Links
+
+A project may have symbolic links, and a cloned repository brings its own. A link that leads inside the project works as anywhere. One that leads outside is an error, `it leads outside of the project`, for whatever goes through it: `fs`, `git`, `packages`, `run`, and what `bundle` and `typescript` read and write. The page gets a 404. `exists` answers `false`, and `cp` of a folder that holds such a link fails. `rm`, `unlink` and `rename` still act on the link itself.
+
+The root of a project is the folder it was when it started. A link put in its place while it runs, or in place of a folder on the way to it, leads outside too, even to another folder of the project that runs it: every call is refused until the project runs again. A folder deleted and made again, by a build or a `git checkout`, is the same root. A project you open through a link of your own is the folder that link led to: point the link elsewhere, and the project has to be opened again.
+
+It doesn't matter who made the link: a folder you link by hand in a project isn't readable by that project either. Copy it in the project, or make it a package: the packages that `npm link` and workspaces link in `node_modules` [are bundled](../api/bundle.md#what-a-build-reads).
+
+The [CLI](../cli.md) itself (`fullstacked ./app`, a `--file` script, the shell in a terminal) follows every link, with the rights of the user who runs it.
+
+### Repositories
+
+A project's `.git` is its own to write, and it names other places. [`git`](../api/git.md) reads and writes nothing outside the project, whatever they say. These are the same error, `it leads outside of the project`:
+
+- A remote with a local path or a `file://` URL outside: `clone`, `fetch`, `pull`, `push`, `checkout`, `branch`, `tags` and `submoduleUpdate`. Local remotes in the project work.
+- A `.git` file whose `gitdir:` leads outside, or a `commondir` that does. A submodule's `.git` file leads in the `.git` of its parent: it works when the parent is in the project.
+- A link in `.git` or in the working tree that leads outside, when git goes through it. The link itself is a file like others: it can be committed, checked out and removed.
+
+A worktree made with `git worktree add` has its repository in another folder. A project run from one works, and keeps its [settings](../api/config.md#storage) in its folder, but its own `git` calls on itself fail, unless that repository is in the project too. The same goes for a project that is a submodule of a repository above it. The `git` command and the CLI itself aren't concerned.
 
 ## fs
 
@@ -30,12 +51,32 @@ A project can't read or write outside its own directory through `fs`. Every plat
 | `unlink`            | `unlinkSync`     | ✓        | ✓             |                                                                                                                                             |
 | `rename`            | `renameSync`     | ✓        | ✓             |                                                                                                                                             |
 | `cp`                | `cpSync`         | ✓        | ✓             | Files and directories, recursive                                                                                                            |
-| `realpath`          | `realpathSync`   |          |               | Same as `path.resolve`. No symlink resolution.                                                                                              |
+| `realpath`          | `realpathSync`   | ✓        | ✓             | Where the path really is, its [links](#links) followed. An error when nothing is there, or when it is outside the root.                     |
 | `createReadStream`  |                  |          |               | A core stream, read in `highWaterMark` chunks (64 KiB default), `start`/`end`, `encoding`, `signal`                                         |
 | `createWriteStream` |                  |          |               | A core stream; emits `open`, then writes in order                                                                                           |
 | `constants`         |                  |          |               | `F_OK`, `O_*`, `S_I*`, `COPYFILE_*`, … (macOS values)                                                                                       |
 
-**Not provided**: file descriptors (`open`, `read`, `write`, `close`, `FileHandle`), `lstat`, `access`, `chmod`/`chown`, `utimes`, `symlink`/`readlink`/`link`, `truncate`, `watch`/`watchFile`, `mkdtemp`, `opendir`, `copyFile` (use `cp`), `exists` (callback form), and `fs.promises.realpath`.
+### Watching files
+
+`fs.watch(path, options?, listener?)` and `fs.promises.watch(path, options?)` tell what changes in a folder, or to a file, whoever writes there: the project, another program or an agent.
+
+```ts
+const watcher = fs.watch(
+    "src",
+    { recursive: true, ignore: "node_modules" },
+    (eventType, filename) => console.log(eventType, filename)
+);
+watcher.close();
+```
+
+- `rename` is a name that appears or disappears, `change` is new contents. A folder moved in or out has an event for each file in it.
+- `filename` is relative to the watched folder. It is never `null`: after more changes than the system keeps, the folder is read again and nothing is missed.
+- Changes usually arrive within a few tens of milliseconds, together when there are many. On iOS and on network drives, the folder is read again every second instead.
+- `ignore` takes names of files or folders, at any depth, regular expressions and functions, or a list of these. Node's globs are refused with an error.
+- `ready` is an event of FullStacked's: what changes from then on is told.
+- `encoding: "buffer"` isn't there, nor are `fs.watchFile` and `fs.unwatchFile`.
+
+**Not provided**: file descriptors (`open`, `read`, `write`, `close`, `FileHandle`), `lstat`, `access`, `chmod`/`chown`, `utimes`, `symlink`/`readlink`/`link`, `truncate`, `watchFile`/`unwatchFile`, `mkdtemp`, `opendir`, `copyFile` (use `cp`), and `exists` (callback form).
 
 **Errors.** A failed core call rejects or throws an `Error` whose message is `error from bridge: [<Go error>]`, for example `error from bridge: [open /…/missing.json: no such file or directory]`. These errors have **no `code` property** (`ENOENT`, `EEXIST`, …). Only `createReadStream` and `createWriteStream` map the open error to Node's `code` and message. Use `existsSync`, or check the message, when you need to tell "missing" apart from other errors.
 

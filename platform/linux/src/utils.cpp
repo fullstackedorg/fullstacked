@@ -1,4 +1,5 @@
 #include "./utils.h"
+#include <cstdio>
 #include <algorithm>
 #include <cstring>
 #include <filesystem>
@@ -259,4 +260,21 @@ std::string gen_random(const int len) {
         tmp_s += alphanum[rand() % (sizeof(alphanum) - 1)];
     }
     return tmp_s;
+}
+
+std::string jsString(const std::string &text) {
+    std::string out = "\"";
+    for (unsigned char c : text) {
+        if (c == '"' || c == '\\') {
+            out += '\\';
+            out += c;
+        } else if (c < 0x20) {
+            char code[7];
+            snprintf(code, sizeof(code), "\\u%04x", c);
+            out += code;
+        } else {
+            out += c;
+        }
+    }
+    return out + "\"";
 }

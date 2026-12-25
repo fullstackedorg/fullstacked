@@ -4,12 +4,13 @@ import (
 	"errors"
 	"fullstackedorg/fullstacked/internal/config"
 	"fullstackedorg/fullstacked/internal/frames"
+	"fullstackedorg/fullstacked/internal/path"
+	"fullstackedorg/fullstacked/internal/process"
 	"fullstackedorg/fullstacked/internal/serialization"
 	"fullstackedorg/fullstacked/types"
 	"math"
 	"path/filepath"
 	"runtime/debug"
-	"strings"
 	"sync"
 	"time"
 )
@@ -38,6 +39,10 @@ var nextSerial uint64 = 0
 const SafeEnv = "SAFE"
 
 func NewContext(root string, build string, safe bool) uint8 {
+	return newContext(path.NewDirectories(root, build), safe, false)
+}
+
+func newContext(directories types.ContextDirectories, safe bool, host bool) uint8 {
 	ctxMutex.Lock()
 
 	id := nextCtxId
@@ -52,17 +57,16 @@ func NewContext(root string, build string, safe bool) uint8 {
 
 	ctxMutex.Unlock()
 
-	NewContextWithCtxId(id, root, build, safe)
+	startContext(id, directories, safe, host)
 	return id
 }
 
 // NewHostContext starts a context for a window of the host's own, a main
 // context (start, startSafe): the shell, or the project of initialDirectory.
 func NewHostContext(root string, build string, safe bool) uint8 {
-	id := NewContext(root, build, safe)
+	id := newContext(path.NewDirectories(root, build), safe, true)
 	ctxMutex.Lock()
 	if ctx, ok := Contexts[id]; ok {
-		ctx.Host = true
 		ctx.Unclaimed = true
 	}
 	ctxMutex.Unlock()
@@ -145,17 +149,13 @@ func NewContextWithCtxId(
 	build string,
 	safe bool,
 ) {
-	if strings.Compare(root, build) == 0 {
-		build = filepath.Join(root, "out")
-	}
+	startContext(ctxId, path.NewDirectories(root, build), safe, false)
+}
 
-	directories := types.ContextDirectories{
-		Root:  root,
-		Build: build,
-	}
-
+func startContext(ctxId uint8, directories types.ContextDirectories, safe bool, host bool) {
 	ctx := &types.Context{
 		Id:          ctxId,
+		Host:        host,
 		Directories: directories,
 
 		Cwd: "/",
@@ -206,12 +206,23 @@ func NewContextWithCtxId(
 	ctxMutex.Unlock()
 
 	if !safe {
-		initialDirectory := config.GetConfig(ctx, "initialDirectory")
-		if initialDirectory != "" {
-			targetDir := filepath.Clean(filepath.Join(root, initialDirectory))
-			NewContextWithCtxId(ctxId, targetDir, targetDir, safe)
+		if initial, ok := initialDirectory(ctx); ok {
+			startContext(ctxId, initial, safe, host)
 		}
 	}
+}
+
+// initialDirectory is the directory of its root that the config of a context
+// names to start in, false for none. A project sets its own config: one that
+// leads outside of the root is ignored.
+func initialDirectory(ctx *types.Context) (types.ContextDirectories, bool) {
+	root := filepath.Clean(ctx.Directories.Root)
+	directory := filepath.Join(root, config.GetConfig(ctx, "initialDirectory"))
+	if directory == root {
+		return types.ContextDirectories{}, false
+	}
+	directories, err := path.DirectoriesInside(ctx, directory)
+	return directories, err == nil
 }
 
 // the time a host has to close the window of a context that exits
@@ -302,6 +313,7 @@ func endContext(ctx *types.Context) {
 	}
 
 	ctx.Frames.Close()
+	endLogs(ctx)
 
 	// crypto handles hold no resources outside of memory
 	ctx.CryptoMutex.Lock()
@@ -331,6 +343,9 @@ func endContext(ctx *types.Context) {
 			stream.Close(ctx, i)
 		}
 	}
+
+	// the harnesses it started (process.Own), killed with their children
+	process.EndContext(ctxId)
 }
 
 func SetEnvironmentData(ctxId uint8, data map[string]string) {
@@ -486,6 +501,7 @@ func buildResponseStream(
 	if response.Stream.QueueWrites {
 		stored.Writes = &types.StreamWrites{}
 		stored.TryWrite = response.Stream.TryWrite
+		stored.CloseWrite = response.Stream.CloseWrite
 	}
 	ctx.Streams[storedStreamId] = stored
 

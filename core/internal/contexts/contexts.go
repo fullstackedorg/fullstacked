@@ -5,6 +5,7 @@ package contexts
 
 import (
 	"errors"
+	"fullstackedorg/fullstacked/internal/logs"
 	"fullstackedorg/fullstacked/internal/store"
 	"fullstackedorg/fullstacked/types"
 )
@@ -18,12 +19,20 @@ const (
 	Find ContextsFn = 1
 	// close a context (id, serial?, recursive?)
 	Close ContextsFn = 2
-	// reload a context's page in place (id, serial?)
+	// reload a context's page in place (id, serial?, styles?), or only its
+	// stylesheets
 	Reload ContextsFn = 3
-	// the page's control stream: "exit" and "reload" events
+	// the page's control stream: "exit", "reload" and "styles" events
 	Watch ContextsFn = 4
 	// one context (id, serial?), to check it before focusing its window
 	Get ContextsFn = 5
+	// the page's own logs (a batch, in JSON)
+	WriteLogs ContextsFn = 6
+	// the logs a context kept (id, serial?, after?, level?); it keeps them
+	// from the first time they are asked for
+	ReadLogs ContextsFn = 7
+	// the same, then the ones that come: "entries" events
+	WatchLogs ContextsFn = 8
 )
 
 func number(data []types.DeserializedData, i int) (float64, bool) {
@@ -92,7 +101,39 @@ func Switch(
 			return err
 		}
 		response.Type = types.CoreResponseData
+		if len(data) > 2 && data[2].Type == types.BOOLEAN && data[2].Data.(bool) {
+			return store.ReloadStyles(t)
+		}
 		return store.ReloadContext(t)
+	case WriteLogs:
+		if len(data) == 0 || data[0].Type != types.STRING {
+			return errors.New("logs are a batch of entries")
+		}
+		response.Type = types.CoreResponseData
+		return logs.Write(ctx, []byte(data[0].Data.(string)))
+	case ReadLogs, WatchLogs:
+		t, err := target(ctx, data)
+		if err != nil {
+			return err
+		}
+		after, _ := number(data, 2)
+		level := ""
+		if len(data) > 3 && data[3].Type == types.STRING {
+			level = data[3].Data.(string)
+		}
+		wanted, err := logs.NewFilter(uint64(after), level)
+		if err != nil {
+			return err
+		}
+		kept := store.KeepLogs(t, nil)
+		if header.Fn == ReadLogs {
+			response.Type = types.CoreResponseData
+			response.Data = logs.Read(kept, wanted)
+			return nil
+		}
+		response.Type = types.CoreResponseStream
+		response.Stream = logs.Stream(kept, wanted)
+		return nil
 	case Watch:
 		response.Type = types.CoreResponseStream
 		response.Stream = &types.ResponseStream{

@@ -18,3 +18,8 @@
 	path = tools/docs
 	url = https://github.com/fullstackedorg/docs.git
 	branch = main
+[submodule "core/typescript"]
+	path = core/typescript
+	url = https://github.com/microsoft/TypeScript.git
+	shallow = true
+	ignore = dirty

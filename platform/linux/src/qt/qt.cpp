@@ -153,6 +153,11 @@ AuthWindow::AuthWindow(QtWindow *pOpener, QWidget *parent)
     page->settings()->setAttribute(
         QWebEngineSettings::Accelerated2dCanvasEnabled, true);
 
+    // the page may answer on fullstacked-auth:// on its own, not only from a
+    // click on it (a redirect after the user signed in)
+    page->settings()->setUnknownUrlSchemePolicy(
+        QWebEngineSettings::AllowAllUnknownUrlSchemes);
+
     // Inject opener polyfill so popup can communicate via postMessage
     QWebEngineScript script;
     QString openerJs =
@@ -178,21 +183,38 @@ AuthWindow::AuthWindow(QtWindow *pOpener, QWidget *parent)
 }
 
 AuthWindow::~AuthWindow() {
-    if (!resolved && opener) {
-        resolved = true;
-        opener->evaluateJavaScript(
-            "window.postMessage(new Error(`Authentication Canceled`), \"*\");");
+    cancel();
+}
+
+// One sign-in at a time: the next one closes the window of the one before.
+void AuthWindow::startAuthFlow() {
+    if (isAuthFlow) return;
+    isAuthFlow = true;
+    if (!opener) return;
+    AuthWindow *previous = opener->authWindow;
+    opener->authWindow = this;
+    if (previous) {
+        previous->resolved = true;
+        previous->close();
     }
+}
+
+// Tells the page its sign-in was given up. A window that only opened a link in
+// the browser has none.
+void AuthWindow::cancel() {
+    if (resolved || !isAuthFlow || !opener) return;
+    resolved = true;
+    opener->evaluateJavaScript(
+        "window.postMessage(new Error(`Authentication Canceled`), \"*\");");
 }
 
 void AuthWindow::handleAuthResult(const QString &query) {
     if (resolved) return;
     resolved = true;
     if (opener) {
-        QString script = QString("window.postMessage(Object.fromEntries(new "
-                                 "URLSearchParams(`%1`)), \"*\");")
-                             .arg(query);
-        opener->evaluateJavaScript(script.toStdString());
+        opener->evaluateJavaScript(
+            "window.postMessage(Object.fromEntries(new URLSearchParams(" +
+            jsString(query.toStdString()) + ")), \"*\");");
     }
     close();
     deleteLater();
@@ -202,21 +224,18 @@ void AuthWindow::handleAuthError(const QString &error) {
     if (resolved) return;
     resolved = true;
     if (opener) {
-        QString script =
-            QString("window.postMessage(new Error(`%1`), \"*\");").arg(error);
-        opener->evaluateJavaScript(script.toStdString());
+        opener->evaluateJavaScript("window.postMessage(new Error(" +
+                                   jsString(error.toStdString()) +
+                                   "), \"*\");");
     }
     close();
     deleteLater();
 }
 
 void AuthWindow::closeEvent(QCloseEvent *event) {
-    if (!resolved && opener) {
-        resolved = true;
-        opener->evaluateJavaScript(
-            "window.postMessage(new Error(`Authentication Canceled`), \"*\");");
-    }
+    cancel();
     QMainWindow::closeEvent(event);
+    deleteLater();
 }
 
 AuthWebEnginePage::AuthWebEnginePage(QWebEngineProfile *profile,
@@ -235,7 +254,7 @@ bool AuthWebEnginePage::acceptNavigationRequest(const QUrl &url,
     if (scheme == "fullstacked-auth" || scheme == "fullstacked-ctx" ||
         scheme == "fullstacked-native") {
         if (authWin) {
-            authWin->handleAuthResult(url.query());
+            authWin->handleAuthResult(url.query(QUrl::FullyEncoded));
         }
         return false;
     }
@@ -248,13 +267,13 @@ bool AuthWebEnginePage::acceptNavigationRequest(const QUrl &url,
         (query.hasQueryItem("code") || query.hasQueryItem("token") ||
          query.hasQueryItem("access_token"))) {
         if (authWin) {
-            authWin->handleAuthResult(url.query());
+            authWin->handleAuthResult(url.query(QUrl::FullyEncoded));
         }
         return false;
     }
 
     if (query.hasQueryItem("auth")) {
-        if (authWin) authWin->isAuthFlow = true;
+        if (authWin) authWin->startAuthFlow();
         if (!query.hasQueryItem("native")) {
             QUrl nativeUrl = url;
             query.addQueryItem("native", "1");

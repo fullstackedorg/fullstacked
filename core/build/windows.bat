@@ -8,6 +8,9 @@ SET GOOS=windows
 
 set arg1=%1
 
+@REM TypeScript's compiler is compiled in from the core/typescript submodule (CLI2-9)
+node %~dp0typescript\link.mjs || exit /b 1
+
 IF "%arg1%" == "arm64" (
     SET CC=aarch64-w64-mingw32-gcc
     SET CXX=aarch64-w64-mingw32-g++

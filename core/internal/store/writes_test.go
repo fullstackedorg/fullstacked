@@ -226,3 +226,73 @@ func TestCloseAfterQueuedWrites(t *testing.T) {
 		t.Fatalf("written %q, closed at %d", s.written, s.closedAt)
 	}
 }
+
+// the end of the page's side waits for the queued writes, once, and leaves
+// the stream open: the producer still sends, a close still closes it
+func TestCloseWriteAfterQueuedWrites(t *testing.T) {
+	ctx, id, s := openSlowStream(t)
+	stream := ctx.Streams[id]
+	ended := make(chan string, 2)
+	stream.CloseWrite = func(ctx *types.Context, streamId uint32) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		ended <- string(s.written)
+	}
+
+	QueueWrite(ctx, id, stream, []byte("queued"))
+	CloseWrite(ctx, id, stream)
+	CloseWrite(ctx, id, stream)
+	QueueWrite(ctx, id, stream, []byte("after end"))
+
+	select {
+	case <-ended:
+		t.Fatal("ended before the queued write")
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	close(s.release)
+	select {
+	case written := <-ended:
+		if written != "queued" {
+			t.Fatalf("written %q before the end", written)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("not ended after the queued write")
+	}
+
+	select {
+	case <-ended:
+		t.Fatal("ended twice")
+	case <-s.closed:
+		t.Fatal("the end closed the stream")
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	CloseStream(ctx, id)
+	select {
+	case <-s.closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("not closed after its end")
+	}
+}
+
+// a close while the end waits for the queued writes closes the stream
+func TestCloseDuringCloseWrite(t *testing.T) {
+	ctx, id, s := openSlowStream(t)
+	stream := ctx.Streams[id]
+	stream.CloseWrite = func(ctx *types.Context, streamId uint32) {}
+
+	QueueWrite(ctx, id, stream, []byte("queued"))
+	CloseWrite(ctx, id, stream)
+	CloseStream(ctx, id)
+	close(s.release)
+
+	select {
+	case <-s.closed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("not closed")
+	}
+	if s.closedAt != len("queued") {
+		t.Fatalf("closed at %d", s.closedAt)
+	}
+}

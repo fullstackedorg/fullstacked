@@ -94,15 +94,15 @@ func TestPullPushAlreadyUpToDate(t *testing.T) {
 	}
 	defer os.RemoveAll(localDir)
 
-	_, err = CustomCloneContext(context.Background(), localDir, &git.CloneOptions{
+	_, err = CustomCloneContext(context.Background(), nil, localDir, &git.CloneOptions{
 		URL: remoteDir,
 	})
 	if err != nil {
 		t.Fatalf("failed to clone: %v", err)
 	}
 
-	// 4. Setup mock Context.
-	ctxId := store.NewContext(localDir, localDir, false)
+	// 4. Setup mock Context, the CLI's: the remote is outside of localDir.
+	ctxId := store.NewHostContext(localDir, localDir, false)
 	ctx := store.Contexts[ctxId]
 	if ctx == nil {
 		t.Fatalf("failed to create store context")
@@ -126,7 +126,7 @@ func TestPullPushAlreadyUpToDate(t *testing.T) {
 	ctx.StreamsMutex.Unlock()
 
 	// 5. Test Pull (already up to date).
-	pullStream, err := pull(localDir, "")
+	pullStream, err := pull(ctx, localDir, "")
 	if err != nil {
 		t.Fatalf("pull failed to initialize: %v", err)
 	}
@@ -147,7 +147,7 @@ func TestPullPushAlreadyUpToDate(t *testing.T) {
 	ctx.StreamsMutex.Unlock()
 
 	// 6. Test Push (already up to date).
-	pushStream, err := push(localDir, "")
+	pushStream, err := push(ctx, localDir, "", "")
 	if err != nil {
 		t.Fatalf("push failed to initialize: %v", err)
 	}
@@ -162,7 +162,7 @@ func TestPullPushAlreadyUpToDate(t *testing.T) {
 	}
 
 	// 7. Test FetchBranch (already up to date).
-	dir, err := OpenGitDirectory(localDir)
+	dir, err := OpenGitDirectory(nil, localDir)
 	if err != nil {
 		t.Fatalf("failed to open git directory: %v", err)
 	}

@@ -190,8 +190,8 @@ func TestConfigSubmodule(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Verify file was written to the resolved git directory, not submodule/.git/config.json
-	expectedPath := filepath.Join(gitModulesDir, "config.json")
+	// Verify file was written in the project: the resolved git directory is outside of it
+	expectedPath := filepath.Join(submoduleDir, ".fullstacked", "config.json")
 	content, err := os.ReadFile(expectedPath)
 	if err != nil {
 		t.Fatalf("failed to read %s: %v", expectedPath, err)

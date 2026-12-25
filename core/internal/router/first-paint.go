@@ -2,7 +2,10 @@ package router
 
 import (
 	"bytes"
+	"fullstackedorg/fullstacked/internal/logs"
+	"fullstackedorg/fullstacked/internal/store"
 	"fullstackedorg/fullstacked/types"
+	"slices"
 	"strings"
 	"time"
 
@@ -104,10 +107,11 @@ func isScript(mimeType string) bool {
 	return strings.Contains(mimeType, "javascript")
 }
 
-// Where the script goes: at the top of <head>, else of <html>, else after
-// the doctype (before it, the page would render in quirks mode). False when
-// the page can't wait for its first paint.
+// Where a script of the core goes in a page: at the top of <head>, else of
+// <html>, else after the doctype (before it, the page would render in quirks
+// mode). False when the page can't wait for its first paint.
 func firstPaintInsertAt(page []byte) (int, bool) {
+	canWait := true
 	z := html.NewTokenizer(bytes.NewReader(page))
 	offset := 0
 	head, root, doctype := -1, -1, -1
@@ -142,11 +146,11 @@ func firstPaintInsertAt(page []byte) (int, bool) {
 				}
 			case "script":
 				if blocksParsing(attrs) {
-					return 0, false
+					canWait = false
 				}
 			case "meta":
 				if strings.EqualFold(attrs["http-equiv"], "content-security-policy") {
-					return 0, false
+					canWait = false
 				}
 			}
 		}
@@ -155,10 +159,21 @@ func firstPaintInsertAt(page []byte) (int, bool) {
 
 	for _, at := range []int{head, root, doctype} {
 		if at >= 0 {
-			return at, true
+			return at, canWait
 		}
 	}
-	return 0, true
+	return 0, canWait
+}
+
+// The page of a context that keeps its logs, with the script that sends them
+// before any other of the page's.
+func logsPage(ctx *types.Context, page []byte) []byte {
+	if store.LogsOf(ctx) == nil {
+		return page
+	}
+	at, _ := firstPaintInsertAt(page)
+	script := `<script src="` + logs.ScriptPath + `"></script>`
+	return slices.Concat(page[:at], []byte(script), page[at:])
 }
 
 // a classic script loaded from a file, run as the parser meets it

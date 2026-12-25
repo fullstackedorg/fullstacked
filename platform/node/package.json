@@ -43,6 +43,9 @@
         ".": {
             "types": "./types/fullstacked/index.d.ts"
         },
+        "./agent": {
+            "types": "./types/agent/index.d.ts"
+        },
         "./auth": {
             "types": "./types/auth/index.d.ts"
         },
@@ -78,6 +81,9 @@
         },
         "./tunnel": {
             "types": "./types/tunnel/index.d.ts"
+        },
+        "./typescript": {
+            "types": "./types/typescript/index.d.ts"
         }
     }
 }

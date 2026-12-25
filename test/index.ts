@@ -31,6 +31,7 @@ let tests = [
     "./multi-bundle/index.ts",
     "./readline/index.ts",
     "./config/index.ts",
+    "./auth/index.ts",
     "./deeplink/index.ts",
     "./fullstacked/index.ts",
     "./shim/index.ts",
@@ -39,7 +40,12 @@ let tests = [
     "./transform/index.ts",
     "./run/index.ts",
     "./contexts/index.ts",
+    "./logs/index.ts",
     "./pin/index.ts",
+    "./agent/index.ts",
+    "./typescript/index.ts",
+    "./command/index.ts",
+    "./script/index.ts",
     ...pluginTests(),
     ...shellTests()
 ];
@@ -68,9 +74,10 @@ const definedTests = process.argv
 if (definedTests.length > 0) {
     tests = definedTests.map((test) => {
         // plugins/<name>/test is a plugin's own suite, outside test/
-        let t = test.startsWith("plugins/") || test.startsWith("shell/")
-            ? "../" + test
-            : "." + test.replace(/^test/, "");
+        let t =
+            test.startsWith("plugins/") || test.startsWith("shell/")
+                ? "../" + test
+                : "." + test.replace(/^test/, "");
         if (!t.endsWith(".ts")) {
             if (!t.endsWith("/")) t += "/";
             t += "index.ts";

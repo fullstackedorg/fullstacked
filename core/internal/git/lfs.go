@@ -138,7 +138,7 @@ func (s lfsStore) write(p lfsPointer, r io.Reader) error {
 
 // lfsPullDirectory runs lfsPull on the repository at directory
 func lfsPullDirectory(ctx *types.Context, directory string, tunnel string, proxy *GitProxy, progress io.Writer) error {
-	dir, err := OpenGitDirectory(directory)
+	dir, err := OpenGitDirectory(ctx, directory)
 	if err != nil {
 		return err
 	}
@@ -421,7 +421,7 @@ func (r *GitDirectory) lfsStoreAdded(addPath string) error {
 		return nil
 	}
 
-	worktree, err := repository.Worktree()
+	worktree, err := openWorktree(repository)
 	if err != nil {
 		return err
 	}
@@ -482,8 +482,8 @@ type GitLFSFile struct {
 
 // lfsFiles lists the files of the index committed as LFS pointers, like
 // `git lfs ls-files`
-func lfsFiles(directory string) ([]GitLFSFile, error) {
-	dir, err := OpenGitDirectory(directory)
+func lfsFiles(ctx *types.Context, directory string) ([]GitLFSFile, error) {
+	dir, err := OpenGitDirectory(ctx, directory)
 	if err != nil {
 		return nil, err
 	}

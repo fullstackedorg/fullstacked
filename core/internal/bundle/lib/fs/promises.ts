@@ -20,9 +20,11 @@ import {
     WriteFile,
     AppendFile,
     Rename,
-    Copy
+    Copy,
+    RealPath
 } from "../@types/fs.ts";
 import { Fs } from "../@types/index.ts";
+import { watchChanges as watch } from "./watch.ts";
 
 export async function readFile(path: PathLike): Promise<Buffer<ArrayBuffer>>;
 export async function readFile(
@@ -129,6 +131,17 @@ export function cp(src: PathLike, dst: PathLike) {
     });
 }
 
+/** Where a path really is, its links followed: an error when there is nothing. */
+export function realpath(path: PathLike): Promise<string> {
+    return globalThis.fullstacked.bridge({
+        mod: Fs,
+        fn: RealPath,
+        data: [formatPathLike(path)]
+    });
+}
+
+export { watch };
+
 export default {
     stat,
     readFile,
@@ -139,5 +152,7 @@ export default {
     writeFile,
     appendFile,
     rename,
-    cp
+    cp,
+    realpath,
+    watch
 };

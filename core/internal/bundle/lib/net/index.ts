@@ -62,6 +62,7 @@ type SocketOpts = {
 
 export class Socket extends RealDuplex {
     private duplex: Duplex = null;
+    connecting = false;
     private isConnected = false;
     // its stream ended in the core: closing its id again could close a newer
     // stream that reuses it
@@ -80,6 +81,7 @@ export class Socket extends RealDuplex {
     connect(optionsOrPort: Partial<ConnectOpts> | number, maybeHost?: string) {
         const { host, port } = parseOptions(optionsOrPort, maybeHost);
 
+        this.connecting = true;
         globalThis.fullstacked
             .bridge({
                 mod: Net,
@@ -122,6 +124,7 @@ export class Socket extends RealDuplex {
                 // bridge: concurrent connects do not wait for each other
                 await this.duplex.connected();
                 if (this.destroyed) return;
+                this.connecting = false;
                 this.isConnected = true;
                 this.emit("connect");
                 this.emit("ready");
@@ -170,14 +173,24 @@ export class Socket extends RealDuplex {
         this._write(data, "buffer", callback);
     }
 
+    // ends this side only: what the server still sends is received, its own
+    // end then closes the socket
     _final(callback: (error?: Error | null) => void) {
-        if (this.duplex && !this.remoteClosed) {
-            this.duplex.end();
+        if (this.connecting) {
+            this.once("connect", () => this._final(callback));
+            return;
         }
-        callback();
+
+        if (!this.duplex || this.remoteClosed) {
+            callback();
+            return;
+        }
+
+        this.duplex.closeWrite().then(() => callback(), callback);
     }
 
     _destroy(error: Error | null, callback: (error: Error | null) => void) {
+        this.connecting = false;
         if (this.duplex && !this.remoteClosed) {
             this.duplex.end();
         }

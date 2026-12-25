@@ -5,12 +5,20 @@ import {
     Checkout,
     Clone,
     Commit,
+    CreateBranch,
+    DeleteBranch,
+    DeleteRemoteBranch,
+    Diff,
     Fetch,
+    GetConfig,
     type GitAuthor,
     type GitBranch,
     type GitCommit,
+    type GitDiff,
+    type GitDiffOptions,
     type GitHead,
     type GitLFSFile,
+    type GitLocalBranch,
     type GitProxy,
     type GitStatus,
     type GitTag,
@@ -18,18 +26,35 @@ import {
     Head,
     Init,
     LFSFiles,
+    LocalBranches,
     Log,
     Merge,
     Pull,
     Push,
     Reset,
+    ResetTo,
     Restore,
     SetConfig,
+    SetCredentials,
     Status,
     SubmoduleUpdate,
     Tags
 } from "../@types/git.ts";
 import type { Duplex } from "../bridge/duplex.ts";
+
+export type {
+    GitAuthor,
+    GitBranch,
+    GitCommit,
+    GitDiff,
+    GitDiffOptions,
+    GitHead,
+    GitLFSFile,
+    GitLocalBranch,
+    GitProxy,
+    GitStatus,
+    GitTag
+};
 
 // 2026-06-30: removed
 export async function createGitAuthManager() {
@@ -53,7 +78,8 @@ export function hasGit(directory: string): Promise<boolean> {
     });
 }
 
-export function init(directory: string, url: string) {
+/** Without a url, the repository has no remote. */
+export function init(directory: string, url = "") {
     return globalThis.fullstacked.bridge({
         mod: Git,
         fn: Init,
@@ -69,11 +95,15 @@ export function head(directory: string): Promise<GitHead> {
     });
 }
 
-export function status(directory: string): Promise<GitStatus> {
+/**
+ * `folders`: a folder git follows no file of is one entry of `untracked`,
+ * with a / at its end, like in `git status`.
+ */
+export function status(directory: string, folders = false): Promise<GitStatus> {
     return globalThis.fullstacked.bridge({
         mod: Git,
         fn: Status,
-        data: [directory]
+        data: [directory, folders]
     });
 }
 
@@ -85,11 +115,16 @@ export function add(directory: string, path: string) {
     });
 }
 
-export function log(directory: string): Promise<GitCommit[]> {
+/** The last commits of a revision (a branch, a tag, a hash, HEAD~2...). */
+export function log(
+    directory: string,
+    count = 10,
+    revision = "HEAD"
+): Promise<GitCommit[]> {
     return globalThis.fullstacked.bridge({
         mod: Git,
         fn: Log,
-        data: [directory, 10]
+        data: [directory, count, revision === "HEAD" ? "" : revision]
     });
 }
 
@@ -99,6 +134,9 @@ export function clone(
     opts?: {
         tunnel?: string;
         proxy?: GitProxy;
+        /** in the directory itself when it exists, empty (else in a new
+         * folder of it, named by the url) */
+        into?: boolean;
     }
 ): Promise<Duplex> {
     // backward compat, 2026-07-08
@@ -106,7 +144,7 @@ export function clone(
     return globalThis.fullstacked.bridge({
         mod: Git,
         fn: Clone,
-        data: [url, directory, options?.tunnel, options?.proxy]
+        data: [url, directory, options?.tunnel, options?.proxy, !!options?.into]
     });
 }
 
@@ -142,11 +180,16 @@ export function fetch(directory: string, tunnel?: string): Promise<Duplex> {
     });
 }
 
-export function push(directory: string, tunnel?: string): Promise<Duplex> {
+/** Pushes one branch, or all of them without one. */
+export function push(
+    directory: string,
+    tunnel?: string,
+    branch?: string
+): Promise<Duplex> {
     return globalThis.fullstacked.bridge({
         mod: Git,
         fn: Push,
-        data: [directory, tunnel]
+        data: [directory, tunnel || "", branch || ""]
     });
 }
 
@@ -155,6 +198,19 @@ export function reset(directory: string, hard: boolean, ...files: string[]) {
         mod: Git,
         fn: Reset,
         data: [directory, hard, ...(files || [])]
+    });
+}
+
+/** Moves the current branch to a revision, like `git reset --<mode>`. */
+export function resetTo(
+    directory: string,
+    mode: "soft" | "mixed" | "hard",
+    revision = "HEAD"
+): Promise<void> {
+    return globalThis.fullstacked.bridge({
+        mod: Git,
+        fn: ResetTo,
+        data: [directory, mode, revision]
     });
 }
 
@@ -168,11 +224,15 @@ export async function branch(directory: string): Promise<GitBranch[]> {
     return JSON.parse(new TextDecoder().decode(data));
 }
 
-export async function tags(directory: string): Promise<GitTag[]> {
+/** `local`: without asking origin for its tags */
+export async function tags(
+    directory: string,
+    local = false
+): Promise<GitTag[]> {
     const duplex = (await globalThis.fullstacked.bridge({
         mod: Git,
         fn: Tags,
-        data: [directory]
+        data: [directory, local]
     })) as Duplex;
     const data = await duplex.promise();
     return JSON.parse(new TextDecoder().decode(data));
@@ -228,24 +288,124 @@ export function submoduleUpdate(
     return globalThis.fullstacked.bridge({
         mod: Git,
         fn: SubmoduleUpdate,
-        data: [
-            directory,
-            !!opts?.init,
-            !!opts?.recursive,
-            opts?.tunnel || ""
-        ]
+        data: [directory, !!opts?.init, !!opts?.recursive, opts?.tunnel || ""]
     });
 }
 
+/** `global`: in the user's ~/.gitconfig, from the CLI only. */
 export function setConfig(
     directory: string,
     key: string,
-    value: string
+    value: string,
+    global = false
 ): Promise<void> {
     return globalThis.fullstacked.bridge({
         mod: Git,
         fn: SetConfig,
-        data: [directory, key, value]
+        data: [directory, key, value, global]
+    });
+}
+
+/**
+ * A value of the repository's config, null when it has none. In the CLI, the
+ * user's ~/.gitconfig is read after it.
+ */
+export async function getConfig(
+    directory: string,
+    key: string
+): Promise<string | null> {
+    const value = await globalThis.fullstacked.bridge({
+        mod: Git,
+        fn: GetConfig,
+        data: [directory, key]
+    });
+    return value ?? null;
+}
+
+/**
+ * What changed, as a unified diff: between the index and the working tree by
+ * default, see GitDiffOptions for the others.
+ */
+export function diff(
+    directory: string,
+    options: GitDiffOptions = {}
+): Promise<GitDiff> {
+    return globalThis.fullstacked.bridge({
+        mod: Git,
+        fn: Diff,
+        data: [directory, options]
+    });
+}
+
+/**
+ * The branches known here, without reaching the remote: the local ones, and
+ * the remote's (`remote`, origin/main) as last fetched.
+ */
+export function localBranches(directory: string): Promise<GitLocalBranch[]> {
+    return globalThis.fullstacked.bridge({
+        mod: Git,
+        fn: LocalBranches,
+        data: [directory]
+    });
+}
+
+/** Creates a branch at a revision (HEAD by default), without switching to it. */
+export function createBranch(
+    directory: string,
+    name: string,
+    revision = ""
+): Promise<void> {
+    return globalThis.fullstacked.bridge({
+        mod: Git,
+        fn: CreateBranch,
+        data: [directory, name, revision]
+    });
+}
+
+/** Refuses a branch that isn't merged in HEAD, unless forced. */
+export function deleteBranch(
+    directory: string,
+    name: string,
+    force = false
+): Promise<void> {
+    return globalThis.fullstacked.bridge({
+        mod: Git,
+        fn: DeleteBranch,
+        data: [directory, name, force]
+    });
+}
+
+/**
+ * Deletes a branch on origin, like `git push origin --delete <name>`. A local
+ * branch of that name stays.
+ */
+export function deleteRemoteBranch(
+    directory: string,
+    name: string,
+    tunnel?: string
+): Promise<Duplex> {
+    return globalThis.fullstacked.bridge({
+        mod: Git,
+        fn: DeleteRemoteBranch,
+        data: [directory, name, tunnel || ""]
+    });
+}
+
+/**
+ * Who the CLI is for a git host (github.com): for this run, and the next ones
+ * with `save`. An empty username forgets the host. A project registers a
+ * git-auth plugin instead.
+ */
+export function setCredentials(
+    host: string,
+    username: string,
+    password: string,
+    save = false
+): Promise<void> {
+    return globalThis.fullstacked.bridge({
+        mod: Git,
+        fn: SetCredentials,
+        data: [host, username, password, save]
     });
 }
 
@@ -262,6 +422,7 @@ const git = {
     fetch,
     push,
     reset,
+    resetTo,
     branch,
     tags,
     checkout,
@@ -270,6 +431,13 @@ const git = {
     lfsFiles,
     submoduleUpdate,
     setConfig,
+    getConfig,
+    setCredentials,
+    diff,
+    localBranches,
+    createBranch,
+    deleteBranch,
+    deleteRemoteBranch,
     createGitAuthManager
 };
 

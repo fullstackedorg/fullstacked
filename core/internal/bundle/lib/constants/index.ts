@@ -1,5 +1,5 @@
 // Node's require("constants") on macOS, generated once (improvements/shim/plan.md 5.4), from
-// the Node of the CLI archives (platform/node/build-cli.ts NODE_VERSION, v24.24.0, OpenSSL 3.5.10):
+// the Node of the CLI archives (platform/node/build-cli.ts NODE_VERSION, v26.15.1, OpenSSL 3.5.10):
 // the merged fs, os.signals, os.errno, os.priority, dlopen and crypto
 // tables of the deprecated `constants` module, without defaultCipherList
 // (it depends on the OpenSSL of the Node it is read from). Regenerate with:

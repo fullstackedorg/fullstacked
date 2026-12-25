@@ -4,7 +4,9 @@
 import git from "fullstacked/git";
 ```
 
-Git in the core, built on [go-git](https://github.com/go-git/go-git) v6. No `git` binary is needed. Every `directory` is a path in the project, resolved like an [`fs` path](../node/system.md#the-project-sandbox). Remotes are HTTP(S). Credentials come from a [`git-auth` plugin](#authentication).
+Git in the core, built on [go-git](https://github.com/go-git/go-git) v6. No `git` binary is needed. Every `directory` is a path in the project, resolved like an [`fs` path](../node/system.md#the-project-sandbox). Remotes are HTTP(S). A local remote (a path of the computer or a `file://` URL) must be [in the project](../node/system.md#repositories). Credentials come from a [`git-auth` plugin](#authentication).
+
+The types (`GitCommit`, `GitStatus`…) are exported too: `import type { GitCommit } from "fullstacked/git"`.
 
 Functions marked _stream_ return a [Duplex](index.md#streams-and-event-emitters) of progress text (the lines `git` prints on stderr) that must be consumed for the operation to run:
 
@@ -20,23 +22,26 @@ progress.on("error", (e) => console.error(e));
 
 ## Repository
 
-| Function                           | Returns            | Notes                                                                                                              |
-| ---------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| `hasGit(directory)`                | `Promise<boolean>` | Whether `directory` is a repository                                                                                |
-| `init(directory, url)`             | `Promise<void>`    | `git init` with default branch `main`, and `origin` set to `url`                                                   |
-| `setConfig(directory, key, value)` | `Promise<void>`    | Writes `.git/config`. `key` is `section.option` or `section.subsection.option` (`user.name`, `remote.origin.url`). |
+| Function                                    | Returns                   | Notes                                                                                                                                                                                                                                                              |
+| ------------------------------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `hasGit(directory)`                         | `Promise<boolean>`        | Whether `directory` is a repository                                                                                                                                                                                                                                |
+| `init(directory, url?)`                     | `Promise<void>`           | `git init` with default branch `main`, and `origin` set to `url` if there is one                                                                                                                                                                                   |
+| `setConfig(directory, key, value, global?)` | `Promise<void>`           | Writes `.git/config`. `key` is `section.option` or `section.subsection.option` (`user.name`, `remote.origin.url`). It replaces every value of the key, and rejects one that git couldn't read back. `global` adds it to `~/.gitconfig` instead, from the CLI only. |
+| `getConfig(directory, key)`                 | `Promise<string \| null>` | A value of `.git/config`, then of `~/.gitconfig` in the CLI                                                                                                                                                                                                        |
 
 ## Working tree
 
-| Function                             | Returns                | Notes                                                             |
-| ------------------------------------ | ---------------------- | ----------------------------------------------------------------- |
-| `status(directory)`                  | `Promise<GitStatus>`   | See below                                                         |
-| `add(directory, path)`               | `Promise<void>`        | `"."` adds everything                                             |
-| `restore(directory, ...files)`       | `Promise<void>`        | Restores the index and the working tree for `files`               |
-| `reset(directory, hard, ...files)`   | `Promise<void>`        | Mixed, or hard when `hard` is `true`, optionally for `files` only |
-| `commit(directory, message, author)` | `Promise<string>`      | The new commit's hash. `author` is `{ name, email }`.             |
-| `head(directory)`                    | `Promise<GitHead>`     | `{ branch, hash, type }`                                          |
-| `log(directory)`                     | `Promise<GitCommit[]>` | The **last 10** commits from HEAD                                 |
+| Function                              | Returns                | Notes                                                                                   |
+| ------------------------------------- | ---------------------- | --------------------------------------------------------------------------------------- |
+| `status(directory, folders?)`         | `Promise<GitStatus>`   | See below                                                                               |
+| `add(directory, path)`                | `Promise<void>`        | `"."` adds everything                                                                   |
+| `restore(directory, ...files)`        | `Promise<void>`        | Restores the index and the working tree for `files`                                     |
+| `reset(directory, hard, ...files)`    | `Promise<void>`        | Mixed, or hard when `hard` is `true`, optionally for `files` only                       |
+| `resetTo(directory, mode, revision?)` | `Promise<void>`        | Moves the branch to a revision. `mode` is `"soft"`, `"mixed"` or `"hard"`.              |
+| `commit(directory, message, author)`  | `Promise<string>`      | The new commit's hash. `author` is `{ name, email }`.                                   |
+| `head(directory)`                     | `Promise<GitHead>`     | `{ branch, hash, type }`                                                                |
+| `log(directory, count?, revision?)`   | `Promise<GitCommit[]>` | The last `count` commits (10) of a revision (`HEAD`): a branch, a tag, a hash, `HEAD~2` |
+| `diff(directory, opts?)`              | `Promise<GitDiff>`     | See [Changes](#changes)                                                                 |
 
 ```ts
 type GitStatus = {
@@ -55,20 +60,43 @@ type GitCommit = {
 };
 ```
 
+`status` and `add(".")` leave out what the `.gitignore` files and `.git/info/exclude` (this computer's own list) ignore.
+
+### Changes
+
+`diff` compares the index and the working tree. `{ staged: true }` compares `HEAD` and the index, `{ from }` a revision and the working tree, `{ from, to }` two revisions, `{ commit }` a commit and its parent. `paths` keeps some files or folders only, named from the repository's root.
+
+```ts
+type GitDiff = {
+    files: {
+        path: string;
+        status: "added" | "deleted" | "modified";
+        binary?: boolean;
+        additions: number;
+        deletions: number;
+    }[];
+    patch: string; // a unified diff, what `git apply` reads
+};
+```
+
 ## Remotes
 
-| Function                                     | Returns                | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| -------------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `clone(url, directory, opts?)`               | _stream_               | If `directory` exists, clones into `directory/<repo name>`. Empty repositories are allowed. A failed clone removes the directory.                                                                                                                                                                                                                                                                                                           |
-| `pull(directory, tunnel?)`                   | _stream_               | Pulls the current branch from `origin`. "Already up to date" isn't an error.                                                                                                                                                                                                                                                                                                                                                                |
-| `fetch(directory, tunnel?)`                  | _stream_               | Updates every remote-tracking branch and tag. The working tree is left alone.                                                                                                                                                                                                                                                                                                                                                               |
-| `push(directory, tunnel?)`                   | _stream_               | Pushes to `origin`                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `checkout(directory, ref, create?, tunnel?)` | _stream_               | `ref` is a branch, tag or commit. A branch or tag that exists only on the remote is fetched first. `create: true` makes a new branch at HEAD and keeps local changes, like `git checkout -b`. Switching to an existing branch, tag or commit with uncommitted changes to tracked files fails with `worktree contains unstaged changes` and leaves HEAD where it was. An unknown ref fails with `cannot find branch, tag or commit "<ref>"`. |
-| `merge(directory, branch)`                   | `Promise<void>`        | go-git's merge (fast-forward), then a hard reset of the working tree to the result                                                                                                                                                                                                                                                                                                                                                          |
-| `branch(directory)`                          | `Promise<GitBranch[]>` | `{ name, remote, local }[]`, local branches merged with `origin`'s (**needs the network**)                                                                                                                                                                                                                                                                                                                                                  |
-| `tags(directory)`                            | `Promise<GitTag[]>`    | `{ name, hash, remote, local }[]`, also from `origin` (**needs the network**)                                                                                                                                                                                                                                                                                                                                                               |
+| Function                                       | Returns                     | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ---------------------------------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `clone(url, directory, opts?)`                 | _stream_                    | If `directory` exists, clones into `directory/<repo name>`, or in `directory` itself with `into: true`, when it is empty. Empty repositories are allowed. A failed clone removes what it wrote.                                                                                                                                                                                                                                             |
+| `pull(directory, tunnel?)`                     | _stream_                    | Pulls the current branch from `origin`. "Already up to date" isn't an error.                                                                                                                                                                                                                                                                                                                                                                |
+| `fetch(directory, tunnel?)`                    | _stream_                    | Updates every remote-tracking branch and tag. The working tree is left alone.                                                                                                                                                                                                                                                                                                                                                               |
+| `push(directory, tunnel?, branch?)`            | _stream_                    | Pushes to `origin`: every branch, or only `branch`                                                                                                                                                                                                                                                                                                                                                                                          |
+| `checkout(directory, ref, create?, tunnel?)`   | _stream_                    | `ref` is a branch, tag or commit. A branch or tag that exists only on the remote is fetched first. `create: true` makes a new branch at HEAD and keeps local changes, like `git checkout -b`. Switching to an existing branch, tag or commit with uncommitted changes to tracked files fails with `worktree contains unstaged changes` and leaves HEAD where it was. An unknown ref fails with `cannot find branch, tag or commit "<ref>"`. |
+| `merge(directory, branch)`                     | `Promise<void>`             | go-git's merge (fast-forward), then a hard reset of the working tree to the result. `branch` is a local one, or `origin/<name>` as last fetched.                                                                                                                                                                                                                                                                                            |
+| `branch(directory)`                            | `Promise<GitBranch[]>`      | `{ name, remote, local }[]`, local branches merged with `origin`'s (**needs the network**)                                                                                                                                                                                                                                                                                                                                                  |
+| `localBranches(directory)`                     | `Promise<GitLocalBranch[]>` | `{ name, hash, remote }[]`, the local branches and `origin`'s as last fetched, without the network                                                                                                                                                                                                                                                                                                                                          |
+| `createBranch(directory, name, revision?)`     | `Promise<void>`             | At a revision (`HEAD`), without switching to it                                                                                                                                                                                                                                                                                                                                                                                             |
+| `deleteBranch(directory, name, force?)`        | `Promise<void>`             | Refuses a branch that isn't merged in `HEAD`, unless forced                                                                                                                                                                                                                                                                                                                                                                                 |
+| `deleteRemoteBranch(directory, name, tunnel?)` | _stream_                    | Deletes a branch on `origin`, and `origin/<name>` here. A local branch of that name stays. A branch `origin` doesn't have, or refuses to delete (its default one, usually), is an error.                                                                                                                                                                                                                                                    |
+| `tags(directory, local?)`                      | `Promise<GitTag[]>`         | `{ name, hash, remote, local }[]`, also from `origin` (**needs the network**) unless `local`                                                                                                                                                                                                                                                                                                                                                |
 
-`clone`'s `opts` is `{ tunnel?: string; proxy?: { url: string; headers: Record<string, string> } }`. For backward compatibility, a plain string is taken as the tunnel name.
+`clone`'s `opts` is `{ tunnel?: string; proxy?: { url: string; headers: Record<string, string> }; into?: boolean }`. For backward compatibility, a plain string is taken as the tunnel name.
 
 - **`tunnel`**: the name of a registered [tunnel](tunnel.md). The git HTTP traffic goes through it.
 - **`proxy`**: a reverse proxy URL and extra headers. They are saved in the clone's `.git/config` (`http.proxy`, `http.extraHeader`), so later pulls and pushes use them too.
@@ -125,7 +153,7 @@ await plugin.register("git-auth", {
 });
 ```
 
-A context can have one `git-auth` plugin. With none, an authenticated remote fails with `no git auth plugins`. The FullStacked app's shell registers one that prompts in the terminal and stores credentials in `/.git-credentials`.
+A context can have one `git-auth` plugin. With none, an authenticated remote fails with `no git auth plugins`. The CLI and the scripts it runs (`-f`) have no plugin: they use the credentials saved for [`fullstacked git`](../cli.md#git-fullstacked-git), and `setCredentials(host, username, password, save?)` sets them. The FullStacked app's shell registers one that prompts in the terminal and stores credentials in `/.git-credentials`.
 
 ## Removed
 

@@ -109,8 +109,8 @@ void WebkitGTKWindow::onAuthMessage(WebKitUserContentManager *manager,
 
     if (!payload.empty()) {
         std::string script =
-            "window.postMessage(Object.fromEntries(new URLSearchParams(`" +
-            payload + "`)), \"*\");";
+            "window.postMessage(Object.fromEntries(new URLSearchParams(" +
+            jsString(payload) + ")), \"*\");";
         win->evaluateJavaScript(script);
         win->authResolved = true;
         win->closeAuthWindow(false);
@@ -468,8 +468,8 @@ bool WebkitGTKWindow::checkAuthUri(const std::string &u) {
         std::string query =
             (qPos != std::string::npos) ? u.substr(qPos + 1) : "";
         std::string script =
-            "window.postMessage(Object.fromEntries(new URLSearchParams(`" +
-            query + "`)), \"*\");";
+            "window.postMessage(Object.fromEntries(new URLSearchParams(" +
+            jsString(query) + ")), \"*\");";
         evaluateJavaScript(script);
         authResolved = true;
         closeAuthWindow(false);
@@ -484,8 +484,8 @@ bool WebkitGTKWindow::checkAuthUri(const std::string &u) {
         std::string query =
             (qPos != std::string::npos) ? u.substr(qPos + 1) : "";
         std::string script =
-            "window.postMessage(Object.fromEntries(new URLSearchParams(`" +
-            query + "`)), \"*\");";
+            "window.postMessage(Object.fromEntries(new URLSearchParams(" +
+            jsString(query) + ")), \"*\");";
         evaluateJavaScript(script);
         authResolved = true;
         closeAuthWindow(false);

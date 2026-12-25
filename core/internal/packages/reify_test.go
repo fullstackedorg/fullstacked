@@ -45,10 +45,11 @@ func newReifyRegistry(t *testing.T, missing ...string) *reifyRegistry {
 }
 
 func (r *reifyRegistry) dep(name, version string) LockDependency {
+	tb, _ := createMockTarball(map[string]string{"package/index.js": name + version})
 	return LockDependency{
 		Version:   version,
 		Resolved:  r.URL + "/" + name + "-" + version + ".tgz",
-		Integrity: "sha512-" + name + version,
+		Integrity: integrityOf(tb),
 	}
 }
 

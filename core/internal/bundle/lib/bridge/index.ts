@@ -51,6 +51,8 @@ type FullStacked = {
     // hosts that exit once nothing runs (Node): +1 while a stream is open,
     // -1 once it ended (see bridge/duplex)
     keepAlive?: (delta: 1 | -1) => void;
+    // the CLI's: a folder with this very `fullstacked`, for what it starts
+    bin?: () => string;
 
     // Node: import() loads the bundles the core keeps in memory
     // (fullstacked --file), see platform/node/src/index.ts
@@ -86,6 +88,8 @@ type FullStacked = {
     focus?: (ctx: number) => Promise<boolean>;
     // the page watches its control stream (see contexts/index.ts)
     controlStream?: boolean;
+    // the page's logs are kept (core/internal/logs/script.js)
+    logs?: { wrapFetch(fetch: typeof fetchCore): typeof fetchCore };
 };
 
 globalThis.__dirname = "/";
@@ -195,7 +199,8 @@ async function init() {
     }
     globalThis.fullstacked.onStreamData = onStreamData;
 
-    globalThis.fetch = fetchCore;
+    globalThis.fetch =
+        globalThis.fullstacked.logs?.wrapFetch(fetchCore) ?? fetchCore;
 
     if (typeof window !== "undefined" || !globalThis.process?.versions?.node) {
         globalThis.WebSocket = WebSocketCore as any;

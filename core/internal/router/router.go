@@ -3,6 +3,7 @@ package router
 import (
 	"encoding/json"
 	"errors"
+	"fullstackedorg/fullstacked/internal/agents"
 	"fullstackedorg/fullstacked/internal/bundle"
 	"fullstackedorg/fullstacked/internal/config"
 	"fullstackedorg/fullstacked/internal/contexts"
@@ -14,6 +15,7 @@ import (
 	"fullstackedorg/fullstacked/internal/fs"
 	"fullstackedorg/fullstacked/internal/git"
 	"fullstackedorg/fullstacked/internal/links"
+	"fullstackedorg/fullstacked/internal/logs"
 	"fullstackedorg/fullstacked/internal/net"
 	"fullstackedorg/fullstacked/internal/os"
 	"fullstackedorg/fullstacked/internal/packages"
@@ -25,9 +27,11 @@ import (
 	"fullstackedorg/fullstacked/internal/stream"
 	"fullstackedorg/fullstacked/internal/test"
 	"fullstackedorg/fullstacked/internal/tunnel"
+	"fullstackedorg/fullstacked/internal/typescript"
 	"fullstackedorg/fullstacked/internal/websocket"
 	"fullstackedorg/fullstacked/internal/zlib"
 	"fullstackedorg/fullstacked/types"
+	stdos "os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -174,27 +178,29 @@ func processCall(
 }
 
 var modules = map[types.CoreModule]types.ModuleSwitch{
-	types.Core:      Switch,
-	types.Stream:    stream.Switch,
-	types.Path:      path.Switch,
-	types.Fs:        fs.Switch,
-	types.Os:        os.Switch,
-	types.Fetch:     fetch.Switch,
-	types.Bundle:    bundle.Switch,
-	types.Net:       net.Switch,
-	types.Tunnel:    tunnel.Switch,
-	types.Dns:       dns.Switch,
-	types.Git:       git.Switch,
-	types.Packages:  packages.Switch,
-	types.Dgram:     dgram.Switch,
-	types.Test:      test.Switch,
-	types.Plugin:    plugin.Switch,
-	types.WebSocket: websocket.Switch,
-	types.Config:    config.Switch,
-	types.Crypto:    crypto.Switch,
-	types.Zlib:      zlib.Switch,
-	types.Contexts:  contexts.Switch,
-	types.Pins:      pins.Switch,
+	types.Core:       Switch,
+	types.Stream:     stream.Switch,
+	types.Path:       path.Switch,
+	types.Fs:         fs.Switch,
+	types.Os:         os.Switch,
+	types.Fetch:      fetch.Switch,
+	types.Bundle:     bundle.Switch,
+	types.Net:        net.Switch,
+	types.Tunnel:     tunnel.Switch,
+	types.Dns:        dns.Switch,
+	types.Git:        git.Switch,
+	types.Packages:   packages.Switch,
+	types.Dgram:      dgram.Switch,
+	types.Test:       test.Switch,
+	types.Plugin:     plugin.Switch,
+	types.WebSocket:  websocket.Switch,
+	types.Config:     config.Switch,
+	types.Crypto:     crypto.Switch,
+	types.Zlib:       zlib.Switch,
+	types.Contexts:   contexts.Switch,
+	types.Pins:       pins.Switch,
+	types.Agents:     agents.Switch,
+	types.Typescript: typescript.Switch,
 }
 
 func callProcess(
@@ -240,7 +246,10 @@ func Switch(
 		}
 
 		// recorded as a child of the caller (store/registry.go)
-		id := store.NewChildContext(ctx, root, safe)
+		id, err := store.NewChildContext(ctx, root, safe)
+		if err != nil {
+			return err
+		}
 		response.Data = id
 
 		// transform mode: the page is served from the sources (bundle/transform.go).
@@ -249,8 +258,26 @@ func Switch(
 			if newCtx, ok := store.GetContext(id); ok {
 				if _, _, err := bundle.TransformRoot(newCtx.Directories.Root); err == nil {
 					newCtx.Transform = true
+					bundle.RunTransform(ctx, newCtx.Directories.Root)
 				}
 			}
+		}
+
+		// the page's logs are kept from its start (package logs), also in the
+		// file named, in the caller's root
+		if len(data) > 4 && data[4].Type == types.STRING {
+			newCtx, ok := store.GetContext(id)
+			if !ok {
+				return errors.New("run: the context ended")
+			}
+			var file *stdos.File
+			if name := data[4].Data.(string); name != "" {
+				if file, err = logs.OpenFile(ctx, name); err != nil {
+					store.CloseContext(types.ContextRef{Id: id, Serial: newCtx.Serial}, false)
+					return err
+				}
+			}
+			store.KeepLogs(newCtx, file)
 		}
 
 		if len(data) > 1 && data[1].Type == types.OBJECT {

@@ -55,6 +55,8 @@ class WebView: WebViewExtended, WKNavigationDelegate, WKDownloadDelegate, Codabl
     private let scriptLock = NSLock()
     private var pendingScript = ""
     private var scriptFlushScheduled = false
+    // the sign-in window open for this page, if any
+    private var authSession: ASWebAuthenticationSession?
     // a frame's document being printed (printDocument), one at a time
     private var printingDocument: PrintDocument?
     
@@ -247,17 +249,27 @@ class WebView: WebViewExtended, WKNavigationDelegate, WKDownloadDelegate, Codabl
                 urlComponents?.queryItems?.append(URLQueryItem(name: "callback_scheme", value: "fullstacked-auth"))
 
                 let authUrl = urlComponents?.url!
-                // Initialize the session.
-                let session = ASWebAuthenticationSession(url: authUrl!, callbackURLScheme: "fullstacked-auth")
-                { callbackURL, error in
+                // one sign-in at a time: the next one closes the window of the one before
+                let previous = self.authSession
+                self.authSession = nil
+                previous?.cancel()
+
+                var session: ASWebAuthenticationSession!
+                session = ASWebAuthenticationSession(url: authUrl!, callbackURLScheme: "fullstacked-auth")
+                { [weak self] callbackURL, error in
                     DispatchQueue.main.async {
+                        guard let self = self, self.authSession === session else { return }
+                        self.authSession = nil
                         if(error != nil) {
                             self.evaluateJavaScript("window.postMessage(new Error(`Authentication Canceled`), \"*\")")
                         } else {
-                            self.evaluateJavaScript("window.postMessage(Object.fromEntries(new URLSearchParams(`\(callbackURL?.query() ?? "")`)), \"*\")")
+                            // a JSON string: the query comes from the sign-in page, never as code
+                            let query = try! JSONEncoder().encode(callbackURL?.query() ?? "")
+                            self.evaluateJavaScript("window.postMessage(Object.fromEntries(new URLSearchParams(\(String(decoding: query, as: UTF8.self)))), \"*\")")
                         }
                     }
                 }
+                self.authSession = session
                 session.presentationContextProvider = self
                 session.start()
             }

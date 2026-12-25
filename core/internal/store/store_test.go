@@ -19,6 +19,15 @@ func streamResponse(closed *int) types.CoreCallResponse {
 	}
 }
 
+func startChild(t *testing.T, parent *types.Context, root string, safe bool) uint8 {
+	t.Helper()
+	id, err := NewChildContext(parent, root, safe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
 func streamIdOf(t *testing.T, payload []byte) uint32 {
 	if payload[0] != types.CoreResponseStream {
 		t.Fatalf("expected a stream response, got %v", payload)
@@ -163,7 +172,7 @@ func TestHostContextTakesOneOpenLink(t *testing.T) {
 		t.Fatal("a host context took a second open link")
 	}
 
-	child := NewChildContext(ctxOf(t, host), filepath.Join(root, "demo"), false)
+	child := startChild(t, ctxOf(t, host), filepath.Join(root, "demo"), false)
 	t.Cleanup(func() { EndContext(child) })
 	plain := NewContext(root, root, false)
 	t.Cleanup(func() { EndContext(plain) })

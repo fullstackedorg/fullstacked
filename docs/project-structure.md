@@ -78,11 +78,13 @@ The same `tsconfig.json` can set `jsxImportSource` for Preact or Solid, and `pat
 
 ### TypeScript
 
-TypeScript is stripped, not type-checked. For editor support and `tsc --noEmit`, install the runtime's types:
+TypeScript is stripped, not type-checked: [`fullstacked tsc`](cli.md#type-checking-fullstacked-tsc) checks it. It has the types of `fullstacked/*` built in, those of the release that runs it. Node's are to install:
 
 ```bash
-npm install --save-dev fullstacked @types/node
+fullstacked npm install --save-dev @types/node
 ```
+
+An editor runs its own TypeScript, which doesn't know `fullstacked/*`. Copy the types the CLI ships, in `types/` next to its `index.js`, or map them in the `tsconfig.json`'s `paths`.
 
 A matching `tsconfig.json`:
 
@@ -176,7 +178,7 @@ A project that needs a build setup FullStacked doesn't run (other esbuild option
 }
 ```
 
-- **On a device**, the app's shell installs with `npm install` (or `npm i <pkg>`, `npm uninstall`, `npm audit`), which uses the core's [package installer](api/packages.md). `npm run <script>` and `npm start` run `package.json` scripts in the shell, with their `pre` hooks.
+- **On a device**, the app's shell installs with `npm install` (or `npm i <pkg>`, `npm uninstall`, `npm audit`), which uses the core's [package installer](api/packages.md). `npm run <script>` and `npm start` run `package.json` scripts in the shell, with their `pre` and `post` hooks. It is the CLI's [`fullstacked npm`](cli.md#packages-and-scripts-fullstacked-npm), whose scripts run the shell's own commands.
 - **On a desktop**, plain `npm install` works just as well. The output is the same `node_modules` layout and lockfile.
 
 Install scripts (`postinstall`, …) don't run, and native addons (`*.node`) can't load. Packages that are pure JavaScript, or that have a browser build, work. See [Node.js compatibility](node/index.md) for the built-ins those packages can use.
@@ -221,7 +223,7 @@ const worker = new Worker("/worker.ts.js", { type: "module" });
 
 ## Per-project settings
 
-[`config`](api/config.md) stores device-local settings in `.git/config.json`. One key matters to the runtime: `initialDirectory` makes the project start in a subdirectory, for repositories that keep their app below the root. [`parentWindow`](api/parent-window.md) stores the window size in `.git/window-size.txt`.
+[`config`](api/config.md) stores device-local settings in `.git/config.json` (in `.fullstacked/` for a [worktree or submodule](api/config.md#storage)). One key matters to the runtime: `initialDirectory` makes the project start in a subdirectory, for repositories that keep their app below the root. [`parentWindow`](api/parent-window.md) stores the window size in `.git/window-size.txt`.
 
 ## Multiple projects
 
@@ -236,3 +238,4 @@ A project can open others: [`bundle`](api/bundle.md) a directory, [`run`](api/ru
 | `node_modules/`                            | `npm install`                                                 | No                              |
 | `package-lock.json`                        | `npm install`                                                 | Yes                             |
 | `.git/config.json`, `.git/window-size.txt` | `config`, `parentWindow`                                      | Never committed (inside `.git`) |
+| `.fullstacked/`                            | `config`, when `.git` leads outside the project               | No (it ignores itself)          |

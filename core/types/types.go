@@ -2,6 +2,7 @@ package types
 
 import (
 	"fullstackedorg/fullstacked/internal/frames"
+	"os"
 	"sync"
 	"time"
 )
@@ -9,27 +10,29 @@ import (
 type CoreModule = uint8
 
 const (
-	Core      CoreModule = 0
-	Stream    CoreModule = 1
-	Test      CoreModule = 2
-	Fs        CoreModule = 3
-	Path      CoreModule = 4
-	Os        CoreModule = 5
-	Net       CoreModule = 6
-	Tunnel    CoreModule = 7
-	Fetch     CoreModule = 8
-	Bundle    CoreModule = 9
-	Dns       CoreModule = 10
-	Git       CoreModule = 11
-	Packages  CoreModule = 12
-	Dgram     CoreModule = 13
-	Plugin    CoreModule = 14
-	WebSocket CoreModule = 15
-	Config    CoreModule = 16
-	Crypto    CoreModule = 17
-	Zlib      CoreModule = 18
-	Contexts  CoreModule = 19
-	Pins      CoreModule = 20
+	Core       CoreModule = 0
+	Stream     CoreModule = 1
+	Test       CoreModule = 2
+	Fs         CoreModule = 3
+	Path       CoreModule = 4
+	Os         CoreModule = 5
+	Net        CoreModule = 6
+	Tunnel     CoreModule = 7
+	Fetch      CoreModule = 8
+	Bundle     CoreModule = 9
+	Dns        CoreModule = 10
+	Git        CoreModule = 11
+	Packages   CoreModule = 12
+	Dgram      CoreModule = 13
+	Plugin     CoreModule = 14
+	WebSocket  CoreModule = 15
+	Config     CoreModule = 16
+	Crypto     CoreModule = 17
+	Zlib       CoreModule = 18
+	Contexts   CoreModule = 19
+	Pins       CoreModule = 20
+	Agents     CoreModule = 21
+	Typescript CoreModule = 22
 )
 
 type ModuleSwitch = func(*Context, CoreCallHeader, []DeserializedData, *CoreCallResponse) error
@@ -52,7 +55,10 @@ type ResponseStream struct {
 	// with QueueWrites, writes what the producer takes now without waiting
 	// (the bytes written, all of them once failed), when no write is queued:
 	// no goroutine hop for a socket that keeps up
-	TryWrite   func(ctx *Context, streamId uint32, data []byte) int
+	TryWrite func(ctx *Context, streamId uint32, data []byte) int
+	// with QueueWrites, ends the page's side once its queued writes are done:
+	// the producer still sends, until its own end (see store.CloseWrite)
+	CloseWrite func(ctx *Context, streamId uint32)
 	WriteEvent func(ctx *Context, streamId uint32, event string, data []DeserializedData)
 	Close      func(ctx *Context, streamId uint32)
 }
@@ -80,8 +86,9 @@ type StoredStream struct {
 	Ended      bool
 	Error      error
 	// queued writes, nil unless ResponseStream.QueueWrites
-	Writes   *StreamWrites
-	TryWrite func(ctx *Context, streamId uint32, data []byte) int
+	Writes     *StreamWrites
+	TryWrite   func(ctx *Context, streamId uint32, data []byte) int
+	CloseWrite func(ctx *Context, streamId uint32)
 	// signals (drain, connected) queued for the per chunk callback, see
 	// store.StreamSignal
 	Signals []uint8
@@ -97,6 +104,8 @@ type StreamWrites struct {
 	Writing bool
 	// the page waits for a drain chunk
 	DrainRequested bool
+	// the page ended its side, CloseWrite runs once the queued writes are done
+	Ended bool
 	// closed, or closing once the queued writes are done
 	Closed bool
 }
@@ -109,6 +118,9 @@ type StoredResponse struct {
 type ContextDirectories struct {
 	Root  string
 	Build string
+	// where they really were when the context started, links followed: see
+	// path.CheckInside
+	Places []string
 }
 
 type PluginType = string
@@ -200,6 +212,9 @@ type Context struct {
 	// (see bundle/transform.go). Chosen at run(), bundle mode otherwise.
 	Transform bool
 
+	// what the page logs, nil unless kept (see package logs)
+	Logs *Logs
+
 	// opened with startSafe or run({ safe: true }): a lookup by directory
 	// never finds it (see store.FindContexts)
 	Safe bool
@@ -248,6 +263,45 @@ type FirstPaint struct {
 	Served   bool // the context answered its first page
 	Open     chan struct{}
 	Released bool
+}
+
+// LogEntry is one line of a context's logs (see package logs)
+type LogEntry struct {
+	// 1, 2, 3... in the context
+	Id uint64 `json:"id"`
+	// milliseconds since 1970
+	Time int64 `json:"time"`
+	// debug, log, info, warn or error
+	Level string `json:"level"`
+	// console, error (uncaught), request (failed), resource (one that didn't
+	// load), load (the page loaded, again after a reload)
+	Kind string `json:"kind"`
+	Text string `json:"text"`
+	// where, in the project: src/app.ts:12, or src/app.ts alone
+	Source string `json:"source,omitempty"`
+	// that line's code, as it ran
+	Code string `json:"code,omitempty"`
+}
+
+// Logs is what a context keeps of its page's logs
+type Logs struct {
+	Mutex   sync.Mutex
+	Entries []LogEntry
+	// bytes of Entries
+	Size   int
+	LastId uint64
+	// called with each new batch, by reader's number
+	Readers    map[uint64]LogReader
+	NextReader uint64
+	// also written to this file, one entry in JSON on each line
+	File  *os.File
+	Ended bool
+}
+
+type LogReader struct {
+	Entries func([]LogEntry)
+	// the context ended
+	End func()
 }
 
 type PendingDeepLink struct {

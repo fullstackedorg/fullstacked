@@ -29,16 +29,29 @@ var memoryFileLifetime = 5 * time.Minute
 const memoryFileMarker = ".fullstacked-"
 
 func BundleFileInMemoryFn(ctx *types.Context, entryPoint string) EsbuildResult {
-	buildOptions, err := prepareBundleOptions(entryPoint)
+	buildOptions, err := prepareBundleOptions(ctx, entryPoint)
 	if err != nil {
 		return errorResult(err)
 	}
+	return bundleInMemory(ctx, buildOptions)
+}
 
+// BundleTextInMemoryFn bundles a script that isn't on the disk (fullstacked
+// exec, of a URL) as if it were file
+func BundleTextInMemoryFn(ctx *types.Context, file string, contents string) EsbuildResult {
+	stdin, err := bundleStdin(file, []byte(contents))
+	if err != nil {
+		return errorResult(err)
+	}
+	return bundleInMemory(ctx, bundleOptions(stdin))
+}
+
+func bundleInMemory(ctx *types.Context, buildOptions esbuild.BuildOptions) EsbuildResult {
 	id := make([]byte, 8)
 	rand.Read(id)
 	buildOptions.Outfile = buildOptions.Stdin.Sourcefile + memoryFileMarker + hex.EncodeToString(id) + ".js"
 
-	result := esbuild.Build(buildOptions)
+	result := readerFor(ctx).build(buildOptions)
 
 	esbuildResult := EsbuildResult{
 		Errors:      result.Errors,

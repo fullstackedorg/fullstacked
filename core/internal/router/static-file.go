@@ -3,6 +3,7 @@ package router
 import (
 	"fullstackedorg/fullstacked/internal/bundle"
 	"fullstackedorg/fullstacked/internal/fs"
+	"fullstackedorg/fullstacked/internal/path"
 	"fullstackedorg/fullstacked/internal/serialization"
 	"fullstackedorg/fullstacked/types"
 	"mime"
@@ -76,7 +77,7 @@ func resolveStaticFile(ctx *types.Context, pathname string) (string, []byte, boo
 			continue
 		}
 
-		foundPath, contents, err := resolveFile(file)
+		foundPath, contents, err := resolveFile(ctx, file)
 		if err != nil {
 			continue
 		}
@@ -107,7 +108,11 @@ func joinInside(dir string, pathname string) (string, bool) {
 	return joined, true
 }
 
-func resolveFile(pathname string) (string, []byte, error) {
+func resolveFile(ctx *types.Context, pathname string) (string, []byte, error) {
+	if err := path.CheckInside(ctx, pathname); err != nil {
+		return "", nil, err
+	}
+
 	stats, err := fs.StatsFn(pathname)
 
 	if err != nil {
@@ -115,7 +120,7 @@ func resolveFile(pathname string) (string, []byte, error) {
 	}
 
 	if stats.IsDir {
-		return resolveFile(filepath.Join(pathname, "index.html"))
+		return resolveFile(ctx, filepath.Join(pathname, "index.html"))
 	}
 
 	return resolvedFileContents(pathname)

@@ -7,15 +7,8 @@ import * as nodePath from "node:path";
 suite("config - e2e", () => {
     let gitDir = nodePath.join(process.cwd(), ".git");
     if (nodeFs.existsSync(gitDir) && nodeFs.statSync(gitDir).isFile()) {
-        const content = nodeFs.readFileSync(gitDir, "utf-8");
-        for (const line of content.split("\n")) {
-            const trimmed = line.trim();
-            if (trimmed.toLowerCase().startsWith("gitdir:")) {
-                const target = trimmed.slice("gitdir:".length).trim();
-                gitDir = nodePath.resolve(process.cwd(), target);
-                break;
-            }
-        }
+        // a worktree: its git directory is outside of the project
+        gitDir = nodePath.join(process.cwd(), ".fullstacked");
     }
     const configFile = nodePath.join(gitDir, "config.json");
 

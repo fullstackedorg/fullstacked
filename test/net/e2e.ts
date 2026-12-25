@@ -282,6 +282,157 @@ suite("net - e2e", () => {
         }
     });
 
+    // the events of a socket on a server that keeps its side open and replies
+    // with what it received once the client ended
+    async function halfOpenEvents(
+        lib: { connect: any },
+        use: (socket: net.Socket) => void
+    ) {
+        const server = net.createServer({ allowHalfOpen: true }, (peer) => {
+            let received = 0;
+            peer.on("error", () => {});
+            peer.on("data", (chunk) => (received += chunk.length));
+            peer.on("end", () => peer.end(`received ${received}`));
+        });
+        await new Promise<void>((resolve) =>
+            server.listen(0, "127.0.0.1", resolve)
+        );
+        const { port } = server.address() as net.AddressInfo;
+
+        const events: string[] = [];
+        const socket: net.Socket = lib.connect(port, "127.0.0.1");
+        try {
+            for (const event of ["connect", "finish", "end"]) {
+                socket.on(event, () => events.push(event));
+            }
+            socket.on("data", (chunk) => events.push(`data ${chunk}`));
+            socket.on("error", (err) => events.push(`error ${err.message}`));
+            const closed = new Promise<void>((resolve) =>
+                socket.on("close", () => {
+                    events.push("close");
+                    resolve();
+                })
+            );
+            use(socket);
+            await Promise.race([
+                closed,
+                new Promise((resolve) => setTimeout(resolve, 3000))
+            ]);
+            return events;
+        } finally {
+            socket.destroy();
+            server.close();
+        }
+    }
+
+    const halfOpenCases: {
+        name: string;
+        use: (socket: net.Socket) => void;
+        events: string[];
+    }[] = [
+        {
+            name: "end before connect",
+            use: (socket) => socket.end(),
+            events: ["connect", "finish", "data received 0", "end", "close"]
+        },
+        {
+            name: "end with data before connect",
+            use: (socket) => socket.end("x"),
+            events: ["connect", "finish", "data received 1", "end", "close"]
+        },
+        {
+            name: "end once connected",
+            use: (socket) => socket.once("connect", () => socket.end()),
+            events: ["connect", "finish", "data received 0", "end", "close"]
+        },
+        {
+            name: "end with data once connected",
+            use: (socket) => socket.once("connect", () => socket.end("x")),
+            events: ["connect", "finish", "data received 1", "end", "close"]
+        },
+        {
+            name: "end after a large write",
+            use: (socket) => {
+                socket.write(new Uint8Array(8 * 1024 * 1024));
+                socket.end("x");
+            },
+            events: [
+                "connect",
+                "finish",
+                "data received 8388609",
+                "end",
+                "close"
+            ]
+        }
+    ];
+
+    for (const { name, use, events } of halfOpenCases) {
+        test(`${name} - the server's reply arrives, like node:net`, async () => {
+            assert.deepEqual(await halfOpenEvents(net, use), events);
+            assert.deepEqual(await halfOpenEvents(netGo, use), events);
+        });
+    }
+
+    test("end before connect - refused connection", async () => {
+        const closed = net.createServer();
+        await new Promise<void>((resolve) => closed.listen(0, resolve));
+        const { port } = closed.address() as net.AddressInfo;
+        await new Promise<void>((resolve) => closed.close(() => resolve()));
+
+        const events: string[] = [];
+        const socket = netGo.connect(port, "127.0.0.1");
+        for (const event of ["connect", "finish", "end", "error"]) {
+            socket.on(event, () => events.push(event));
+        }
+        const socketClosed = new Promise((resolve) =>
+            socket.on("close", resolve)
+        );
+        socket.end();
+        await socketClosed;
+        assert.deepEqual(events, ["error"]);
+    });
+
+    test(
+        "destroy after end - closes a connection the server keeps",
+        {
+            timeout: 5000
+        },
+        async () => {
+            const server = net.createServer({ allowHalfOpen: true });
+            await new Promise<void>((resolve) =>
+                server.listen(0, "127.0.0.1", resolve)
+            );
+            try {
+                const { port } = server.address() as net.AddressInfo;
+                const accepted = new Promise<net.Socket>((resolve) =>
+                    server.once("connection", resolve)
+                );
+                const socket = netGo.connect(port, "127.0.0.1");
+                socket.end();
+                const peer = await accepted;
+                peer.on("error", () => {});
+                peer.resume();
+                await new Promise((resolve) => peer.once("end", resolve));
+                assert.equal(socket.destroyed, false);
+
+                const closed = new Promise((resolve) =>
+                    socket.once("close", resolve)
+                );
+                socket.destroy();
+                await closed;
+                // the connection is gone: writing to it fails
+                const peerClosed = new Promise((resolve) =>
+                    peer.once("close", resolve)
+                );
+                const writes = setInterval(() => peer.write("x"), 10);
+                await peerClosed;
+                clearInterval(writes);
+            } finally {
+                server.close();
+            }
+        }
+    );
+
     test("ssh", { timeout: 300000 }, async () => {
         containerName = `openssh-server-test-${Date.now()}`;
 
