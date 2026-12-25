@@ -117,6 +117,13 @@ type transformState struct {
 // for one waits for it. Unknown hosts: before.
 var PretransformBeforePage = true
 
+// Whether the page preloads the project's modules and its dependencies, or
+// the lib alone. WebKit (the Apple apps, Linux with GTK, Safari on a page of
+// the CLI) keeps answering a module it preloaded from its memory, on the next
+// pages of the window too and whatever its Cache-Control: a reload would run
+// the code from before an edit. Only for the hosts that are always Chromium.
+var PreloadModules = false
+
 type fileStamp struct {
 	modTime time.Time
 	size    int64
@@ -656,6 +663,10 @@ func (state *transformState) html() []byte {
 	// every module the page will import, asked for at once instead of
 	// one level of imports after the other
 	for _, preload := range preloads {
+		// the lib never changes while the core runs
+		if !PreloadModules && !strings.HasPrefix(preload, transformLibPrefix) {
+			continue
+		}
 		doc.addInHead(`<link rel="modulepreload" href="` + preload + `" />`)
 	}
 	// the plugins' outputs come after the project's stylesheets, as in a

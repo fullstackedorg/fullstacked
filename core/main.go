@@ -210,6 +210,7 @@ func setPlatform(name *C.char, binaryCalls C.int) {
 	// the Node host answers the page's requests on its event loop: transform
 	// mode transforms a project's modules before its page opens there
 	bundle.PretransformBeforePage = router.Platform == "node"
+	bundle.PreloadModules = router.Platform == "android" || router.Platform == "windows"
 	// the CLI is the only host of coding agents, the apps connect to one
 	process.Packaged = router.Platform != "node"
 }

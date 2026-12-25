@@ -71,7 +71,7 @@ _Experimental._ Bundle mode builds the whole project, its npm packages included,
 
 ```mermaid
 flowchart LR
-    Page["Page"] -->|"GET /"| HTML["Generated index.html<br/>modulepreload of every module"]
+    Page["Page"] -->|"GET /"| HTML["Generated index.html<br/>modulepreload"]
     Page -->|"GET /@fullstacked/entry.js"| Entry["The lib's prelude,<br/>then the project's entry"]
     Page -->|"GET /index.tsx, /src/App.tsx"| T["esbuild, one file at a time<br/>cached by mtime and size"]
     Page -->|"GET /@lib/fs/index.js"| L["The lib: one prelude file<br/>and facades, cached per lib"]
@@ -104,7 +104,7 @@ A module outside of the project that it imports by path (`../shared/greet.ts`, w
 
 **CommonJS packages** keep a bundle's interop. Each dependency facade's default export is the package as a bundle's interop sees it, marked `__esModule`. A module of the project reaches it through a tiny CommonJS proxy (`module.exports = require(<esm proxy>).default`), so esbuild writes the same interop code it writes in a bundle: `import { useState } from "react"`, `import cx from "classnames"` (`module.exports = fn`), `import * as R`, `import()` and `require()` all get what they get in a bundle. No `require` runs in the page.
 
-**The page** is a generated `index.html`. It links the dependencies' and the project's stylesheets, then the plugins' outputs. It preloads (`modulepreload`) every module it will load, so the browser asks for them at once instead of one level of imports after the other. Then it loads `/@fullstacked/entry.js`, which imports the lib's prelude, waits for it (the bridge initializes with a top-level await), then imports the project's entry. Only the entry waits for the [first paint](project-structure.md#first-paint). A worker created with `worker_threads` loads `/@fullstacked/worker/<path>`, the same prelude around its module.
+**The page** is a generated `index.html`. It links the dependencies' and the project's stylesheets, then the plugins' outputs. It preloads (`modulepreload`) the lib and, in the Android and Windows apps, every other module it will load, so the browser asks for them at once instead of one level of imports after the other. WebKit (iOS, macOS, Linux with GTK, Safari) keeps answering a module it preloaded from its memory, so a reload would run the code from before an edit: there, the project's modules and its dependencies are never preloaded. Then it loads `/@fullstacked/entry.js`, which imports the lib's prelude, waits for it (the bridge initializes with a top-level await), then imports the project's entry. Only the entry waits for the [first paint](project-structure.md#first-paint). A worker created with `worker_threads` loads `/@fullstacked/worker/<path>`, the same prelude around its module.
 
 **Edits.** A request transforms a module again when its file changed. Reloading the page scans the project again if one of its files changed: an import of a package or name not seen yet rebuilds the dependencies, and the build plugins run again while the context that registered them runs. A module that fails to build is served as a module that logs its errors and shows them over the page, instead of a blank page.
 

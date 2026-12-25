@@ -123,6 +123,9 @@ func TestTransformLibBuildBesideSameNamedFiles(t *testing.T) {
 }
 
 func TestTransformPrepareAndServe(t *testing.T) {
+	PreloadModules = true
+	defer func() { PreloadModules = false }()
+
 	root := writeProject(t, map[string]string{
 		"index.ts": `import { b } from "./src/b";
 import fn from "cjs-fn";
@@ -285,6 +288,25 @@ func TestTransformModuleCache(t *testing.T) {
 	}
 	if dep := serve(t, root, "/@deps/cjs-fn.js"); !strings.Contains(dep, "cjsFn") {
 		t.Fatalf("cjs-fn: %s", dep)
+	}
+}
+
+// WebKit keeps answering a module it preloaded from its memory: a page there
+// that preloaded the project's modules would run them as they were before an edit
+func TestTransformPreloadsLibOnly(t *testing.T) {
+	root := writeProject(t, map[string]string{
+		"index.ts": `import fn from "cjs-fn"; import fs from "fs"; console.log(fn, fs);`,
+	})
+	prepareOK(t, root)
+
+	html := serve(t, root, "/")
+	if !strings.Contains(html, `<link rel="modulepreload" href="/@lib/fs/index.js"/>`) {
+		t.Error("the lib is not preloaded")
+	}
+	for _, path := range []string{"/@deps/cjs-fn.js", "/index.ts"} {
+		if strings.Contains(html, `<link rel="modulepreload" href="`+path+`"/>`) {
+			t.Errorf("%s is preloaded", path)
+		}
 	}
 }
 
@@ -503,7 +525,8 @@ const old = __require("required");
 
 func TestTransformInBackground(t *testing.T) {
 	PretransformBeforePage = false
-	defer func() { PretransformBeforePage = true }()
+	PreloadModules = true
+	defer func() { PretransformBeforePage, PreloadModules = true, false }()
 
 	files := map[string]string{"index.ts": ""}
 	for i := 0; i < 40; i++ {
