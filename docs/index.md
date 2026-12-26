@@ -33,7 +33,7 @@ It works without shipping Node or a JavaScript engine. The project runs in the p
     - [Crypto and zlib](node/crypto-zlib.md)
     - [Workers and terminals](node/workers.md): `worker_threads`, `readline`, `tty`
     - [Unavailable modules](node/unavailable.md): `http`, `child_process`, `vm`, … and what to use instead
-- [Runtime API](api/index.md): [`bundle`](api/bundle.md), [`packages`](api/packages.md), [`git`](api/git.md), [`run`](api/run.md), [`config`](api/config.md), [`tunnel`](api/tunnel.md), [`plugin`](api/plugin.md), [`contexts`](api/contexts.md), [`pin`](api/pin.md), [`auth`](api/auth.md), [`parentWindow`](api/parent-window.md), [`typescript`](api/typescript.md), [`fullstacked`](api/fullstacked.md)
+- [Runtime API](api/index.md): [`bundle`](api/bundle.md), [`packages`](api/packages.md), [`git`](api/git.md), [`run`](api/run.md), [`config`](api/config.md), [`tunnel`](api/tunnel.md), [`plugin`](api/plugin.md), [`contexts`](api/contexts.md), [`pin`](api/pin.md), [`auth`](api/auth.md), [`parentWindow`](api/parent-window.md), [`typescript`](api/typescript.md), [`agent`](api/agent.md), [`fullstacked`](api/fullstacked.md)
 
 ## Contributing
 

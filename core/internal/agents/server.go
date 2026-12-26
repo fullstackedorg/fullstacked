@@ -93,6 +93,10 @@ type Scope struct {
 	Harnesses []string `json:"harnesses"`
 	// thread ids
 	Threads []string `json:"threads"`
+	// a program's name for itself, such as "app": the threads it starts carry
+	// it (ThreadInfo.Source), and it reaches those only. "": every thread, as
+	// the user's own clients
+	Source string `json:"source"`
 }
 
 // Authorization is a plugin's answer to a ConnectionRequest
@@ -294,7 +298,8 @@ func (s Scope) project(project string) bool {
 
 func (s Scope) thread(t ThreadInfo) bool {
 	return s.harness(t.Harness) && s.project(t.Project) &&
-		(s.Threads == nil || slices.Contains(s.Threads, t.Id))
+		(s.Threads == nil || slices.Contains(s.Threads, t.Id)) &&
+		(s.Source == "" || s.Source == t.Source)
 }
 
 // listen takes the first free port from base up. Without a host, it listens
@@ -450,9 +455,11 @@ type AgentInfo struct {
 	Harness string `json:"harness"`
 	// the largest file a prompt takes, in bytes; an older agent takes none
 	MaxFile int64 `json:"maxFile"`
+	// it knows Scope.Source; an older agent would show a program every thread
+	Sources bool `json:"sources"`
 }
 
 func (s *Server) agent() AgentInfo {
 	settings, _ := ReadSettings()
-	return AgentInfo{ServerInfo: s.Info, Platform: runtime.GOOS, Harness: settings.Harness, MaxFile: MaxFile}
+	return AgentInfo{ServerInfo: s.Info, Platform: runtime.GOOS, Harness: settings.Harness, MaxFile: MaxFile, Sources: true}
 }

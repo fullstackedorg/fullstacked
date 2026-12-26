@@ -64,7 +64,7 @@ func serveMessage(t *testing.T, size int) (string, <-chan websocket.StatusCode) 
 func TestDialReadsMessagesFarAboveTheLibraryDefault(t *testing.T) {
 	const size = 4_500_000 // a multi-megabyte JSON frame; coder/websocket alone caps at 32 KiB
 	url, _ := serveMessage(t, size)
-	c, err := dial(context.Background(), url, nil)
+	c, err := dial(context.Background(), url, nil, nil)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -80,7 +80,7 @@ func TestDialReadsMessagesFarAboveTheLibraryDefault(t *testing.T) {
 
 func TestCloseInfoReportsOversizedMessagesAs1009(t *testing.T) {
 	url, status := serveMessage(t, 64)
-	c, err := dial(context.Background(), url, nil)
+	c, err := dial(context.Background(), url, nil, nil)
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -103,5 +103,24 @@ func TestCloseInfoKeepsPeerCloseCodesAndAbnormalDrops(t *testing.T) {
 	}
 	if code, _ := closeInfo(errors.New("connection reset")); code != 1006 {
 		t.Fatalf("drop = %d, want 1006", code)
+	}
+}
+
+func TestDialSendsHeaders(t *testing.T) {
+	got := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got <- r.Header.Get("Authorization")
+		if c, err := websocket.Accept(w, r, nil); err == nil {
+			c.CloseNow()
+		}
+	}))
+	defer srv.Close()
+	c, err := dial(t.Context(), "ws"+strings.TrimPrefix(srv.URL, "http"), nil, map[string]string{"Authorization": "Bearer key"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.CloseNow()
+	if sent := <-got; sent != "Bearer key" {
+		t.Fatalf("sent %q", sent)
 	}
 }

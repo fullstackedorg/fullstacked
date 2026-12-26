@@ -18,6 +18,12 @@ const GlobalCloseEvent =
               }
           };
 
+export type WebSocketOptions = {
+    protocols?: string | string[];
+    /** sent with the opening request */
+    headers?: Record<string, string>;
+};
+
 export class WebSocketCore extends EventTarget {
     static readonly CONNECTING = 0;
     static readonly OPEN = 1;
@@ -49,8 +55,16 @@ export class WebSocketCore extends EventTarget {
         close: [number, string, boolean];
     }> | null = null;
 
-    constructor(url: string | URL, protocols?: string | string[]) {
+    /** As in Node, options can take the place of the protocols. */
+    constructor(
+        url: string | URL,
+        protocols?: string | string[] | WebSocketOptions
+    ) {
         super();
+        const options: WebSocketOptions =
+            typeof protocols === "object" && !Array.isArray(protocols)
+                ? protocols
+                : { protocols };
 
         let parsedUrl: URL;
         try {
@@ -94,21 +108,21 @@ export class WebSocketCore extends EventTarget {
         this.url = parsedUrl.toString();
 
         let parsedProtocols: string[] = [];
-        if (typeof protocols === "string") {
-            parsedProtocols = [protocols];
-        } else if (Array.isArray(protocols)) {
-            parsedProtocols = [...protocols];
+        if (typeof options.protocols === "string") {
+            parsedProtocols = [options.protocols];
+        } else if (Array.isArray(options.protocols)) {
+            parsedProtocols = [...options.protocols];
         }
 
-        this.#init(parsedProtocols);
+        this.#init(parsedProtocols, options.headers ?? {});
     }
 
-    async #init(protocols: string[]) {
+    async #init(protocols: string[], headers: Record<string, string>) {
         try {
             this.#duplex = (await globalThis.fullstacked.bridge({
                 mod: WebSocketModule,
                 fn: Connect,
-                data: [this.url, protocols]
+                data: [this.url, protocols, headers]
             })) as Duplex;
 
             this.#ee = this.#duplex.eventEmitter();

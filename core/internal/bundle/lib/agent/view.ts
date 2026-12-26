@@ -51,6 +51,7 @@ export class View implements FollowHandlers {
     // the prompt this client sent, on screen already
     private sent: string | null = null;
     private atLineStart = true;
+    private lost = false;
     private tools = new Map<string, string>();
     // the last event that happened before the thread was followed
     private past = 0;
@@ -124,8 +125,10 @@ export class View implements FollowHandlers {
     }
 
     onState(state: ConnectionState, reason?: string) {
+        const known = this.lost;
+        this.lost = state === "reconnecting";
         if (state === "reconnecting") {
-            this.notice("(connection lost, coming back…)");
+            if (!known) this.notice("(connection lost, coming back…)");
         } else if (state === "connected") {
             this.notice("(connected again)");
         } else {

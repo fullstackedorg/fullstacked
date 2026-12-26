@@ -21,7 +21,7 @@ import {
     readLine,
     type Terminal
 } from "../../core/internal/bundle/lib/agent/terminal.ts";
-import { createBrowser } from "../browser.ts";
+import { createBrowser, launchBrowser } from "../browser.ts";
 
 // The agent server and its clients as the user runs them: CLI processes, and
 // the client of fullstacked/agent, with a harness of ours on PATH in place of
@@ -66,14 +66,22 @@ const catalog = JSON.parse(
 const running = new Set<ChildProcess>();
 
 function start(home: string, args: string[]) {
+    return run(home, ["agent", ...args]);
+}
+
+/** Runs the CLI in a home of its own */
+function run(home: string, args: string[], added: Record<string, string> = {}) {
     const own = path.join(root, home);
     const env: Record<string, string> = {
         ...process.env,
+        // killed while it writes its coverage, one would fail the report
+        NODE_V8_COVERAGE: "",
         FULLSTACKED_AGENT_DIR: path.join(own, "config"),
         HOME: own,
         USERPROFILE: own,
         LOCALAPPDATA: path.join(own, "cache"),
-        XDG_CACHE_HOME: path.join(own, "cache")
+        XDG_CACHE_HOME: path.join(own, "cache"),
+        ...added
     };
     const pathKey =
         Object.keys(env).find((k) => k.toUpperCase() === "PATH") ?? "PATH";
@@ -81,11 +89,12 @@ function start(home: string, args: string[]) {
         os.platform() === "win32"
             ? [path.join(process.env.SystemRoot!, "System32")]
             : ["/usr/bin", "/bin"];
-    env[pathKey] = [bin, ...system].join(path.delimiter);
+    const programs = home === "no-harness" ? system : [bin, ...system];
+    env[pathKey] = programs.join(path.delimiter);
     const child = child_process.spawn(
         process.execPath,
         // the token some start it with, npm start for one
-        [cli, "fullstacked", "agent", ...args],
+        [cli, "fullstacked", ...args],
         { env, cwd: root, stdio: ["pipe", "pipe", "pipe"] }
     );
     running.add(child);
@@ -558,13 +567,197 @@ suite("agent", () => {
 
         const client = await connect(`${server.url}?token=good`);
         assert.deepStrictEqual(await client.projects(), ["demo"]);
-        await assert.rejects(client.start("opencode"), /no project/);
-        const { id } = await client.start("opencode", "demo");
+        await assert.rejects(client.start("opencode", "other"), /no project/);
+        // its only project, without naming it
+        const { id, project } = await client.start("opencode");
+        assert.strictEqual(project, "demo");
         await until(() => server.output().includes("sam"));
         const reader = await read(client, id);
         await client.prompt(id, "note");
         await reader.says("changed in demo");
         client.close();
+        await server.stop();
+    });
+
+    // what a project's own code sees of `agent`, run as a script
+    async function project(
+        name: string,
+        home: string,
+        code: string,
+        env: Record<string, string> = {}
+    ) {
+        fs.writeFileSync(
+            path.join(root, name),
+            `import { agent } from "fullstacked/agent";
+            const told = () => new Promise((resolve) => agent.on("change", resolve));
+            const print = (value) => console.log("> " + JSON.stringify(value));
+            ${code}
+            agent.close();`
+        );
+        const script = run(home, ["-f", name], env);
+        script.child.stdin.end();
+        const stuck = setTimeout(() => script.child.kill(), 30_000);
+        const exit = await script.exited;
+        clearTimeout(stuck);
+        assert.strictEqual(exit, 0, script.output());
+        return script
+            .output()
+            .split(/\r?\n/)
+            .filter((line) => line.startsWith("> "))
+            .map((line) => JSON.parse(line.slice(2)));
+    }
+
+    /** The same in its page, opened by the CLI */
+    async function projectPage(
+        name: string,
+        home: string,
+        code: string,
+        env: Record<string, string> = {}
+    ) {
+        fs.mkdirSync(path.join(root, name));
+        fs.writeFileSync(
+            path.join(root, name, "index.ts"),
+            `import { agent } from "fullstacked/agent";
+            const printed = [];
+            const print = (value) => printed.push(value);
+            if (!agent.available) await new Promise((resolve) => agent.on("change", resolve));
+            print([agent.available, agent.reason]);
+            try {
+                ${code}
+            } catch (e) {
+                print(String(e));
+            }
+            globalThis.printed = printed;`
+        );
+        const values = Object.entries(env).flatMap(([key, value]) => [
+            "-e",
+            `${key}=${value}`
+        ]);
+        // not the default port: a page left open there in a browser of this
+        // computer would take this one's stream
+        const port = String((nextPort += 20));
+        const served = run(home, [
+            ...values,
+            "--no-open",
+            "--port",
+            port,
+            "./" + name
+        ]);
+        const browser = await launchBrowser();
+        try {
+            const [url] = await until(() =>
+                served.output().match(/http:\/\/localhost:\d+/)
+            );
+            const page = await browser.newPage();
+            await page.goto(url);
+            await page.waitForFunction("globalThis.printed", {
+                timeout: 30_000
+            });
+            return await page.evaluate("globalThis.printed");
+        } finally {
+            await browser.close();
+            served.child.kill();
+            await served.exited;
+        }
+    }
+
+    const WORK = `
+        const first = await agent.prompt("say hello", { key: "greet" });
+        const heard = [];
+        first.on("text", (text) => heard.push(text));
+        print(await first.done);
+        print(heard);
+        const next = await agent.prompt("say again", { thread: first.thread });
+        print([next.thread === first.thread, (await next.done).text]);
+
+        const [one, other] = await Promise.all([
+            agent.prompt("work", { key: "slow" }),
+            agent.prompt("work", { key: "slow" })
+        ]);
+        print(one === other);
+        await agent.prompt("say no", { thread: one.thread }).catch((e) => print(e.message));
+        await one.cancel();
+        print((await one.done).status);
+
+        // the same key again, right after it failed or ended
+        const back = await agent.prompt("lost", { key: "k", thread: "none" })
+            .catch(() => agent.prompt("say back", { key: "k" }));
+        await back.done;
+        const again = await agent.prompt("say more", { key: "k" });
+        print([(await back.done).text, (await again.done).text]);
+
+        const asks = await agent.prompt("ask");
+        asks.on("request", ({ id, params }) => asks.answer(id, {
+            outcome: { outcome: "selected", optionId: params.options[1].optionId }
+        }));
+        print((await asks.done).text);
+        print(await (await agent.prompt("fail")).done);`;
+    const DONE = [
+        { status: "done", text: "hello" },
+        ["hello"],
+        [true, "again"],
+        true,
+        "the agent is still working on the previous prompt",
+        "cancelled",
+        ["back", "more"],
+        "chose no",
+        { status: "failed", text: "", error: "it failed" }
+    ];
+
+    test("a project prompts this computer's agent", async () => {
+        useOurHarness("local");
+        const printed = await project(
+            "local.ts",
+            "local",
+            `await told();
+            print([agent.available, agent.reason]);
+            ${WORK}`
+        );
+        assert.deepStrictEqual(printed, [[true, ""], ...DONE]);
+        assert.deepStrictEqual(
+            await projectPage("local-page", "local", WORK),
+            printed
+        );
+    });
+
+    test("a project prompts the agent server of its environment", async () => {
+        const allowed = path.join(root, "allowed");
+        fs.writeFileSync(
+            path.join(root, "app-plugin.ts"),
+            `import fs from "node:fs";
+            export default {
+                authorize: ({ headers }) =>
+                    headers.authorization === "Bearer key" && fs.existsSync("allowed") && "app",
+                scope: () => ({ projects: ["demo"], source: "app" })
+            };`
+        );
+        const server = await serveAgent("served", {
+            args: ["--plugin", "app-plugin.ts"]
+        });
+        const env = {
+            FULLSTACKED_AGENT: server.url,
+            FULLSTACKED_AGENT_TOKEN: "key"
+        };
+        // refused at first, then allowed while it runs
+        const printed = await project(
+            "served.ts",
+            "no-harness",
+            `import fs from "node:fs";
+            await agent.prompt("say no").catch((e) => print(e.message));
+            print(agent.available);
+            fs.writeFileSync("allowed", "");
+            await told();
+            print([agent.available, agent.reason]);
+            ${WORK}`,
+            env
+        );
+        assert.match(printed.shift(), /refused/);
+        assert.deepStrictEqual(printed, [false, [true, ""], ...DONE]);
+        assert.deepStrictEqual(
+            await projectPage("served-page", "no-harness", WORK, env),
+            printed.slice(1)
+        );
+        fs.rmSync(allowed);
         await server.stop();
     });
 

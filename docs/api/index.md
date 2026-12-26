@@ -16,6 +16,7 @@ Besides Node's built-ins, the runtime provides its own modules for what a develo
 | [`auth`](auth.md)                  | `fullstacked/auth`         | Popup sign-in flow                                                                                                   |
 | [`parentWindow`](parent-window.md) | `fullstacked/parentWindow` | Remember and restore the window size                                                                                 |
 | [`typescript`](typescript.md)      | `fullstacked/typescript`   | TypeScript's compiler: type-check a project                                                                          |
+| [`agent`](agent.md)                | `fullstacked/agent`        | Have a coding agent work on the project (in development)                                                             |
 | [`fullstacked`](fullstacked.md)    | `fullstacked`              | The CLI as a function: `execute("fullstacked -b ./app")`                                                             |
 | `fetch`                            | `fullstacked/fetch`        | The core's fetch, also installed as `globalThis.fetch` (see [Networking](../node/networking.md#fetch-and-websocket)) |
 | `websocket`                        | `fullstacked/websocket`    | The core's WebSocket, also `globalThis.WebSocket`                                                                    |

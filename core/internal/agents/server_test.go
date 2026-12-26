@@ -19,7 +19,7 @@ import (
 	"github.com/coder/websocket"
 )
 
-func startFakeHarness(harness, root, load, mode string) (*Session, error) {
+func startFakeHarness(harness, root, load, mode, source string) (*Session, error) {
 	return StartSession(Options{
 		Harness:  harness,
 		Root:     root,
@@ -417,7 +417,7 @@ func TestPluginRefusesAndScopes(t *testing.T) {
 	all.call("start", params{Harness: "fake", Project: "other"}, &other)
 	mine.call("start", params{Harness: "fake", Project: "mine"}, &own)
 
-	for _, project := range []string{"", "other", "mine/../other"} {
+	for _, project := range []string{"other", "mine/../other"} {
 		if err := mine.try("start", params{Harness: "fake", Project: project}, nil); err == nil {
 			t.Errorf("started in %q outside of its scope", project)
 		}
@@ -436,6 +436,47 @@ func TestPluginRefusesAndScopes(t *testing.T) {
 	mine.call("projects", nil, &projects)
 	if len(projects) != 1 || projects[0] != "mine" {
 		t.Fatalf("projects %v", projects)
+	}
+}
+
+// A program sees the threads it started, not the user's; the user sees both
+func TestSourceSeesItsOwnThreads(t *testing.T) {
+	useConfigDir(t)
+	folder := t.TempDir()
+	os.MkdirAll(filepath.Join(folder, "sam", "todo"), 0o755)
+	s := serveFake(t, folder, func(_ context.Context, r ConnectionRequest) (Authorization, error) {
+		scope := Scope{}
+		if r.Url == "/?app" {
+			scope = Scope{Projects: []string{"sam/todo"}, Source: "app"}
+		}
+		return Authorization{Allowed: true, Scope: scope}, nil
+	})
+	user, app := connect(t, s, "/"), connect(t, s, "/?app")
+
+	var own, its ThreadInfo
+	user.call("start", params{Harness: "fake", Project: "sam/todo"}, &own)
+	// the only project it has, without naming it
+	app.call("start", params{Harness: "fake"}, &its)
+	if its.Project != "sam/todo" || its.Source != "app" || own.Source != "" {
+		t.Fatalf("started %+v and %+v", own, its)
+	}
+	if err := app.try("follow", params{Thread: own.Id}, nil); err == nil {
+		t.Error("the app reads the user's thread")
+	}
+	var seen, all []ThreadInfo
+	app.call("threads", nil, &seen)
+	user.call("threads", nil, &all)
+	if len(seen) != 1 || seen[0].Id != its.Id || len(all) != 2 {
+		t.Fatalf("the app sees %+v, the user %+v", seen, all)
+	}
+
+	// saved with it: still its own after a restart
+	again, err := openThreads(s.Folder, ServeOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kept, ok := again.get(its.Id); !ok || kept.info.Source != "app" {
+		t.Fatal("its source wasn't saved")
 	}
 }
 

@@ -69,8 +69,16 @@ func Switch(
 			}
 		}
 
+		// headers of the opening request
+		var headers map[string]string
+		if len(data) > 2 && data[2].Type == types.OBJECT {
+			if err := json.Unmarshal(data[2].Data.(types.DeserializedRawObject).Data, &headers); err != nil {
+				return errors.New("websocket headers must be strings")
+			}
+		}
+
 		response.Type = types.CoreResponseStream
-		response.Stream = createWebSocketStream(urlStr, protocols)
+		response.Stream = createWebSocketStream(urlStr, protocols, headers)
 		return nil
 	}
 
@@ -78,8 +86,13 @@ func Switch(
 }
 
 // dial opens a connection whose incoming messages may be up to maxMessageSize.
-func dial(ctx context.Context, urlStr string, protocols []string) (*websocket.Conn, error) {
+func dial(ctx context.Context, urlStr string, protocols []string, headers map[string]string) (*websocket.Conn, error) {
+	header := http.Header{}
+	for name, value := range headers {
+		header.Set(name, value)
+	}
 	c, _, err := websocket.Dial(ctx, urlStr, &websocket.DialOptions{
+		HTTPHeader:   header,
 		Subprotocols: protocols,
 		HTTPClient:   httpClient,
 	})
@@ -103,7 +116,7 @@ func closeInfo(err error) (int, string) {
 	return 1006, ""
 }
 
-func createWebSocketStream(urlStr string, protocols []string) *types.ResponseStream {
+func createWebSocketStream(urlStr string, protocols []string, headers map[string]string) *types.ResponseStream {
 	var wsConn *websocket.Conn
 	var connMutex sync.Mutex
 	var writeMutex sync.Mutex
@@ -111,7 +124,7 @@ func createWebSocketStream(urlStr string, protocols []string) *types.ResponseStr
 
 	return &types.ResponseStream{
 		Open: func(coreCtx *types.Context, streamId uint32) {
-			c, err := dial(ctx, urlStr, protocols)
+			c, err := dial(ctx, urlStr, protocols, headers)
 			if err != nil {
 				store.StreamEvent(coreCtx, streamId, "error", []types.SerializableData{err.Error()}, false)
 				store.StreamEvent(coreCtx, streamId, "close", []types.SerializableData{float64(1006), err.Error(), false}, true)

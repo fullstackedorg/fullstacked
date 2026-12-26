@@ -296,6 +296,10 @@ func (c *connection) start(p params) (*ThreadInfo, error) {
 	if err != nil {
 		return nil, err
 	}
+	// limited to one project, it doesn't have to know its folder
+	if project == "" && len(c.scope.Projects) == 1 {
+		project = c.scope.Projects[0]
+	}
 	if !c.scope.project(project) {
 		return nil, fmt.Errorf("no project %q", p.Project)
 	}
@@ -306,7 +310,7 @@ func (c *connection) start(p params) (*ThreadInfo, error) {
 	if c.scope.Threads != nil {
 		return nil, errors.New("this connection can't start a thread")
 	}
-	t, err := c.server.threads.create(p.Harness, project)
+	t, err := c.server.threads.create(p.Harness, project, c.scope.Source)
 	if err != nil {
 		return nil, err
 	}

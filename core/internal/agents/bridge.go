@@ -26,9 +26,10 @@ const (
 	// fetch what an installed harness (id) needs besides its program: its
 	// adapter, if it has one. Starting it does it too.
 	Prepare AgentsFn = 1
-	// start a session (harness id, owned) in the caller's context root: its
-	// info. Owned, the session ends with the caller's context (the shell's
-	// `agent`).
+	// start a session (harness id, owned, program) in the caller's context
+	// root: its info. Owned, the session ends with the caller's context (the
+	// shell's `agent`). With program, the caller's code writes the prompts,
+	// not a person (SourceBriefing).
 	Start AgentsFn = 2
 	// a session's events after an id (session id, after): one "event" per
 	// event, until the harness exits
@@ -85,6 +86,9 @@ type HarnessInfo struct {
 	Needs string `json:"needs,omitempty"`
 	// nothing is left to fetch before it starts (see Prepare)
 	Prepared bool `json:"prepared"`
+	// the one the user picked for this computer (Settings.Harness), told here
+	// because a project can't read the settings
+	Default bool `json:"default,omitempty"`
 }
 
 type SessionInfo struct {
@@ -148,6 +152,7 @@ type readerKey struct {
 }
 
 func harnessInfo(e Entry) HarnessInfo {
+	settings, _ := ReadSettings()
 	h := HarnessInfo{
 		Id:           e.Id,
 		Name:         e.Name,
@@ -155,6 +160,7 @@ func harnessInfo(e Entry) HarnessInfo {
 		Mode:         e.Mode,
 		Install:      e.Install,
 		Prepared:     true,
+		Default:      e.Id == settings.Harness,
 	}
 	h.Path, h.Installed = Find(e)
 	if h.Installed {
@@ -222,6 +228,10 @@ func Switch(
 			return err
 		}
 		owned := len(data) > 1 && data[1].Data == true
+		briefing := Briefing
+		if len(data) > 2 && data[2].Data == true {
+			briefing = briefingWith(SourceBriefing)
+		}
 		e, ok := Harness(id)
 		if !ok {
 			return fmt.Errorf("no harness %s", id)
@@ -237,7 +247,7 @@ func Switch(
 			Harness:  e.Id,
 			Spec:     spec,
 			Root:     ctx.Directories.Root,
-			Briefing: Briefing,
+			Briefing: briefing,
 			Mode:     e.Mode,
 		})
 		if err != nil {

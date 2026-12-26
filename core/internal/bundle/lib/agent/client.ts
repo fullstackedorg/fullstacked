@@ -63,14 +63,22 @@ export interface AgentConnection {
     setMode(thread: string, mode: string): Promise<void>;
     /** Ends the thread's harness; the thread can be resumed. */
     closeThread(thread: string): Promise<void>;
+    /**
+     * Makes sure the connection still works: a network that vanished, or a
+     * device that slept, tells nothing. It comes back by itself if it doesn't.
+     */
+    check(): Promise<boolean>;
     /** Leaves; the threads go on. */
     close(): void;
+    /** With why, when it isn't connected and the server told. */
     onState?: (state: ConnectionState, reason?: string) => void;
 }
 
 export type ConnectOptions = {
     /** how long it tries to come back once the connection drops, in ms */
     reconnectFor?: number;
+    /** what it signs in with, when the server asks for it (a bearer token) */
+    token?: string;
 };
 
 type Message = {
@@ -98,10 +106,13 @@ export async function connect(
     url: string,
     options?: ConnectOptions
 ): Promise<AgentConnection> {
-    const client = new Client(url, options?.reconnectFor ?? 5 * 60_000);
+    const client = new Client(url, options);
     await client.open();
     return client;
 }
+
+// how long a connection that works takes to answer, in ms
+const ANSWER_WITHIN = 8_000;
 
 // how much of a file goes in a message: the others wait for it
 const FILE_PART = 256 * 1024;
@@ -125,6 +136,8 @@ class Client implements AgentConnection {
     private socket: WebSocketCore;
     private closed = false;
     private reconnecting = false;
+    // why the server left, when it told
+    private left = "";
     private nextId = 1;
     private waiting = new Map<
         number,
@@ -136,10 +149,14 @@ class Client implements AgentConnection {
 
     url: string;
     private reconnectFor: number;
+    private headers: Record<string, string>;
 
-    constructor(url: string, reconnectFor: number) {
+    constructor(url: string, options: ConnectOptions = {}) {
         this.url = url;
-        this.reconnectFor = reconnectFor;
+        this.reconnectFor = options.reconnectFor ?? 5 * 60_000;
+        this.headers = options.token
+            ? { Authorization: `Bearer ${options.token}` }
+            : {};
     }
 
     async open() {
@@ -159,8 +176,11 @@ class Client implements AgentConnection {
 
     private dial() {
         return new Promise<void>((resolve, reject) => {
-            const socket = new WebSocketCore(webSocketUrl(this.url));
+            const socket = new WebSocketCore(webSocketUrl(this.url), {
+                headers: this.headers
+            });
             this.socket = socket;
+            this.left = "";
             let opened = false;
             let failure = "";
             socket.onopen = () => {
@@ -169,26 +189,27 @@ class Client implements AgentConnection {
             };
             socket.onerror = (e: any) => (failure = e.message ?? "");
             socket.onmessage = (e: any) => this.receive(JSON.parse(e.data));
-            socket.onclose = () => {
+            socket.onclose = ({ reason }) => {
                 if (!opened) {
                     reject(new Error(connectFailure(this.url, failure)));
                 } else if (socket === this.socket) {
-                    this.leaveSocket();
-                    this.reconnect();
+                    this.leaveSocket(reason);
+                    this.reconnect(reason);
                 }
             };
         });
     }
 
     // what waited for an answer on this socket gets none
-    private leaveSocket() {
+    private leaveSocket(reason?: string) {
         const socket = this.socket;
         this.socket = undefined;
+        this.left = reason ?? "";
         socket?.close();
         const waiting = [...this.waiting.values()];
         this.waiting.clear();
         waiting.forEach(({ reject }) =>
-            reject(new Error("the connection to the agent was lost"))
+            reject(new Error(reason || "the connection to the agent was lost"))
         );
     }
 
@@ -199,13 +220,13 @@ class Client implements AgentConnection {
         );
     }
 
-    private async reconnect() {
-        if (this.closed || this.reconnecting) return;
+    private async reconnect(reason = "") {
+        // before its first answer, open tells
+        if (this.closed || this.reconnecting || !this.agent) return;
         this.reconnecting = true;
-        this.onState?.("reconnecting");
+        this.onState?.("reconnecting", reason);
         const giveUp = Date.now() + this.reconnectFor;
         let wait = 500;
-        let reason = "";
         while (!this.closed && Date.now() < giveUp) {
             await new Promise((resolve) => setTimeout(resolve, wait));
             wait = Math.min(wait * 2, 10_000);
@@ -226,6 +247,7 @@ class Client implements AgentConnection {
             } catch (e: any) {
                 reason = e?.message ?? String(e);
                 this.leaveSocket();
+                if (!this.closed) this.onState?.("reconnecting", reason);
             }
         }
         if (this.closed) return;
@@ -269,7 +291,7 @@ class Client implements AgentConnection {
         return new Promise((resolve, reject) => {
             const socket = this.socket;
             if (socket?.readyState !== WebSocketCore.OPEN) {
-                reject(new Error("not connected to the agent"));
+                reject(new Error(this.left || "not connected to the agent"));
                 return;
             }
             const id = this.nextId++;
@@ -389,6 +411,26 @@ class Client implements AgentConnection {
     }
     closeThread(thread: string) {
         return this.call("close", { thread });
+    }
+
+    async check() {
+        const socket = this.socket;
+        if (this.lost()) return false;
+        let timer: ReturnType<typeof setTimeout>;
+        const late = new Promise<false>((resolve) => {
+            timer = setTimeout(() => resolve(false), ANSWER_WITHIN);
+        });
+        const answered = this.call("agent").then(
+            () => true,
+            () => false
+        );
+        const works = await Promise.race([answered, late]);
+        clearTimeout(timer);
+        if (!works && socket === this.socket && !this.closed) {
+            this.leaveSocket();
+            this.reconnect();
+        }
+        return works;
     }
 
     close() {

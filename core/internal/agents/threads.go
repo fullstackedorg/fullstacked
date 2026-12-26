@@ -42,6 +42,8 @@ type ThreadInfo struct {
 	CreatedAt int64       `json:"createdAt"`
 	UpdatedAt int64       `json:"updatedAt"`
 	State     ThreadState `json:"state"`
+	// the program that started it (Scope.Source), absent for the user
+	Source string `json:"source,omitempty"`
 }
 
 // thread outlives its harness: what is saved is enough to resume it
@@ -75,7 +77,7 @@ type savedThread struct {
 type threads struct {
 	folder string
 	// starts a harness's session in a thread's folder
-	start func(harness, root, load, mode string) (*Session, error)
+	start func(harness, root, load, mode, source string) (*Session, error)
 
 	mutex  sync.Mutex
 	list   map[string]*thread
@@ -89,12 +91,16 @@ func folderId(folder string) string {
 }
 
 func openThreads(folder string, serve ServeOptions) (*threads, error) {
-	start := func(harness, root, load, mode string) (*Session, error) {
+	start := func(harness, root, load, mode, source string) (*Session, error) {
+		lines := serve.Briefing
+		if source != "" {
+			lines += "\n" + SourceBriefing
+		}
 		return startHarness(harness, serve.Path, Options{
 			Root:       root,
 			Load:       load,
 			Mode:       mode,
-			Briefing:   briefingWith(serve.Briefing),
+			Briefing:   briefingWith(lines),
 			McpServers: serve.McpServers,
 		})
 	}
@@ -187,15 +193,16 @@ func (t *threads) root(project string) string {
 	return filepath.Join(t.folder, filepath.FromSlash(project))
 }
 
-// create starts a thread in project (cleaned)
-func (t *threads) create(harness, project string) (*thread, error) {
-	s, err := t.start(harness, t.root(project), "", "")
+// create starts a thread in project (cleaned), for a program when it has a
+// source
+func (t *threads) create(harness, project, source string) (*thread, error) {
+	s, err := t.start(harness, t.root(project), "", "", source)
 	if err != nil {
 		return nil, err
 	}
 	now := time.Now().UnixMilli()
 	created := &thread{
-		info:    ThreadInfo{Id: newId(), Harness: harness, Project: project, CreatedAt: now, UpdatedAt: now},
+		info:    ThreadInfo{Id: newId(), Harness: harness, Project: project, CreatedAt: now, UpdatedAt: now, Source: source},
 		acpId:   s.AcpId(),
 		session: s,
 	}
@@ -263,7 +270,7 @@ func (t *threads) resume(th *thread) (*Session, error) {
 	if s, ok := t.running(th); ok {
 		return s, nil
 	}
-	s, err := t.start(th.info.Harness, t.root(th.info.Project), th.acpId, th.mode)
+	s, err := t.start(th.info.Harness, t.root(th.info.Project), th.acpId, th.mode, th.info.Source)
 	if err != nil {
 		return nil, fmt.Errorf("the thread can't be resumed: %w", err)
 	}
